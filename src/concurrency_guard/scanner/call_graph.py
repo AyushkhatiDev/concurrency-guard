@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
+from concurrency_guard.source_io import read_python_source
+
 
 @dataclass(frozen=True)
 class FunctionNode:
@@ -138,7 +140,7 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None) -> C
     parsed: list[tuple[Path, str, ast.Module]] = []
     for path in files:
         try:
-            parsed.append((path, _module_name(path, roots), ast.parse(path.read_text(encoding="utf-8"), filename=str(path))))
+            parsed.append((path, _module_name(path, roots), ast.parse(read_python_source(path), filename=str(path))))
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
             continue
 

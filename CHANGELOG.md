@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.3.2
+
+- Require AsyncSession evidence for CG-031 and distinguish sequential TaskGroup joins from concurrent use.
+- Recognize more complete task joins before session exit and skip unreachable task launches in CG-034.
+- Honor Python source encoding declarations in project and single-file scans.
+
 ## 4.3.1
 
 - Recognize direct task joins in assignments and returns.

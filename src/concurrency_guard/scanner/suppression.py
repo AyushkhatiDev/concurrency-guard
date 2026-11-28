@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
+from concurrency_guard.source_io import read_python_source
+
 if TYPE_CHECKING:
     from concurrency_guard.scanner.ast_rules import ASTFinding
 
@@ -134,8 +136,8 @@ class SuppressionFilter:
     def parse_file(self, filepath: Path) -> FileSuppressionRecord:
         """Read and parse suppression directives for a file on disk."""
         try:
-            source_code = filepath.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            source_code = read_python_source(filepath)
+        except (OSError, UnicodeDecodeError, SyntaxError):
             source_code = ""
         return self.parse_source(source_code, filepath=filepath)
 

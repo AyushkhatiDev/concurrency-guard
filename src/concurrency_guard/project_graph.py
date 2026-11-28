@@ -20,6 +20,7 @@ from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
 )
+from concurrency_guard.source_io import read_python_source
 
 logger = logging.getLogger(__name__)
 
@@ -194,13 +195,13 @@ class ProjectSymbolGraph:
                     tree, code = pm
                 else:
                     try:
-                        code = resolved_path.read_text(encoding="utf-8-sig")
+                        code = read_python_source(resolved_path)
                         tree = ast.parse(code, filename=str(resolved_path))
                     except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
                         continue
             else:
                 try:
-                    code = resolved_path.read_text(encoding="utf-8-sig")
+                    code = read_python_source(resolved_path)
                     tree = ast.parse(code, filename=str(resolved_path))
                 except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
                     continue

@@ -36,18 +36,71 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
 
 def session_symbols(module: ast.AST | None) -> dict[str, str]:
     symbols = {"AsyncSession": "session", "async_sessionmaker": "maker"}
-    if isinstance(module, ast.Module):
-        for stmt in module.body:
-            if isinstance(stmt, ast.ImportFrom) and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
-                for alias in stmt.names:
-                    if alias.name in symbols:
-                        symbols[alias.asname or alias.name] = symbols[alias.name]
-            if (isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call)
-                    and symbols.get(qualified(stmt.value.func, {}).split(".")[-1]) == "maker"):
-                for target in stmt.targets:
-                    if isinstance(target, ast.Name):
-                        symbols[target.id] = "factory"
+    if not isinstance(module, ast.Module):
+        return symbols
+
+    for stmt in module.body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            for alias in stmt.names:
+                name = alias.asname or alias.name.split(".")[0]
+                if isinstance(stmt, ast.ImportFrom) and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
+                    kind = {"AsyncSession": "session", "async_sessionmaker": "maker"}.get(alias.name)
+                    symbols[name] = kind or "unknown"
+                elif isinstance(stmt, ast.Import) and alias.name.split(".")[0] in {"sqlalchemy", "sqlmodel"}:
+                    symbols[name] = "orm_module"
+                else:
+                    symbols[name] = "unknown"
+        elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            kind = "unknown"
+            if isinstance(stmt.value, ast.Call) and session_kind(stmt.value.func, symbols) == "maker":
+                kind = "factory"
+            elif isinstance(stmt.value, ast.Name):
+                kind = symbols.get(stmt.value.id, "unknown")
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    symbols[target.id] = kind
+        elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            symbols[stmt.name] = "unknown"
     return symbols
+
+
+def session_kind(expr: ast.expr, symbols: dict[str, str]) -> str | None:
+    name = qualified(expr, {})
+    if "." not in name:
+        return symbols.get(name)
+    root, _, tail = name.partition(".")
+    if symbols.get(root) == "orm_module":
+        return {"AsyncSession": "session", "async_sessionmaker": "maker"}.get(tail.split(".")[-1])
+    return None
+
+
+def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[str]:
+    if not isinstance(value, ast.Await):
+        return set()
+    awaitable = value.value
+    if isinstance(awaitable, ast.Name):
+        return {awaitable.id}
+    if not isinstance(awaitable, ast.Call):
+        return set()
+
+    callee = qualified(awaitable.func, aliases)
+    keywords = {kw.arg: kw.value for kw in awaitable.keywords}
+    if None in keywords:
+        return set()
+    if callee == "asyncio.gather":
+        returns = keywords.get("return_exceptions")
+        if len(awaitable.args) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
+            return {arg.id for arg in awaitable.args if isinstance(arg, ast.Name)}
+    if callee == "asyncio.wait" and len(awaitable.args) == 1:
+        tasks = awaitable.args[0]
+        timeout = keywords.get("timeout")
+        mode = keywords.get("return_when")
+        if (isinstance(tasks, (ast.List, ast.Tuple, ast.Set))
+                and (timeout is None or isinstance(timeout, ast.Constant) and timeout.value is None)
+                and (mode is None or qualified(mode, aliases) == "asyncio.ALL_COMPLETED")):
+            return {task.id for task in tasks.elts if isinstance(task, ast.Name)}
+    return set()
 
 
 def shared_sessions(
@@ -57,10 +110,14 @@ def shared_sessions(
     # Each binding carries its allocation site, including through local aliases.
     bindings: dict[str, tuple[str, ast.AST]] = {}
     for arg in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
-        annotation = ast.unparse(arg.annotation).strip("'\u0022") if arg.annotation else "Any"
-        if (symbols.get(annotation.split(".")[-1]) == "session" or
-                annotation in {"Any", "typing.Any"} and arg.arg in {"db", "session", "async_session"}):
-            bindings[arg.arg] = ("session", arg)
+        annotation = arg.annotation
+        if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+            try:
+                annotation = ast.parse(annotation.value, mode="eval").body
+            except (SyntaxError, ValueError):
+                annotation = None
+        kind = session_kind(annotation, symbols) if annotation is not None else None
+        bindings[arg.arg] = ("session" if kind == "session" else "unknown", arg)
 
     results: list[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]] = []
     guards: dict[ast.If, bool] = {}
@@ -74,8 +131,7 @@ def shared_sessions(
         """Return True for a join, False for an unsafe exit, None for fallthrough."""
         for stmt in statements:
             value = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)) else None
-            if (isinstance(value, ast.Await) and isinstance(value.value, ast.Name)
-                    and value.value.id == handle):
+            if handle in joined_task_names(value, aliases):
                 return True
             if isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
@@ -121,22 +177,31 @@ def shared_sessions(
         return False
 
     history: dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]] = {}
+    handles: dict[str, ast.Call] = {}
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
     def bind(name: ast.expr, value: ast.expr | None) -> None:
         if not isinstance(name, ast.Name):
             return
+        alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
+        handles.pop(name.id, None)
+        if alias_handle is not None:
+            handles[name.id] = alias_handle
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
         if isinstance(value, ast.Call):
-            callee = qualified(value.func, {}).split(".")[-1]
-            kind = bindings[callee][0] if callee in bindings else symbols.get(callee)
-            if kind in {"session", "factory", "maker"}:
+            callee = qualified(value.func, {})
+            root = callee.split(".")[0]
+            kind = bindings[root][0] if root in bindings else session_kind(value.func, symbols)
+            if kind in {"session", "factory", "maker"} and (root not in bindings or "." not in callee):
                 binding = ("factory" if kind == "maker" else "session", name)
+            if (isinstance(value.func, ast.Attribute) and isinstance(value.func.value, ast.Name)
+                    and value.func.attr == "create_task" and value.func.value.id in groups):
+                handles[name.id] = value
         if binding:
             bindings[name.id] = binding
         else:
-            bindings.pop(name.id, None)
+            bindings[name.id] = ("unknown", name)
 
     def check_escape(site: ast.Call, group: ast.AsyncWith | None, group_name: str = "") -> None:
         if on_escape is None or not site.args or not isinstance(site.args[0], ast.Call):
@@ -179,7 +244,19 @@ def shared_sessions(
                     reported.add(key)
                     break
             if not prior or prior[-1][0] is not site:
-                prior.append((site, guards.copy()))
+                history[key] = [*prior, (site, guards.copy())]
+
+    def retire(sites: set[ast.AST]) -> None:
+        if not sites:
+            return
+        for key, pending in history.items():
+            history[key] = [entry for entry in pending if entry[0] not in sites]
+
+    def walk_block(statements: list[ast.stmt]) -> None:
+        for stmt in statements:
+            walk(stmt)
+            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                break
 
     def walk(node: ast.AST) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
@@ -187,14 +264,20 @@ def shared_sessions(
         if isinstance(node, ast.If):
             walk(node.test)
             if isinstance(node.test, ast.Constant):
-                for stmt in node.body if node.test.value else node.orelse:
-                    walk(stmt)
+                walk_block(node.body if node.test.value else node.orelse)
                 return
             before = bindings.copy()
             before_groups = groups.copy()
+            before_handles = handles.copy()
+            before_history = history.copy()
             guards[node] = True
-            for stmt in node.body:
-                walk(stmt)
+            walk_block(node.body)
+            left_history = history.copy()
+            left_handles = handles.copy()
+            handles.clear()
+            handles.update(before_handles)
+            history.clear()
+            history.update(before_history)
             left = bindings.copy()
             left_groups = groups.copy()
             groups.clear()
@@ -202,12 +285,19 @@ def shared_sessions(
             bindings.clear()
             bindings.update(before)
             guards[node] = False
-            for stmt in node.orelse:
-                walk(stmt)
+            walk_block(node.orelse)
             del guards[node]
+            for key, entries in left_history.items():
+                pending = history.setdefault(key, [])
+                history[key] = entries + [entry for entry in pending if entry not in entries]
+            for name in list(handles):
+                if handles[name] is not left_handles.get(name):
+                    del handles[name]
             for name in list(bindings):
                 if bindings[name] != left.get(name):
-                    del bindings[name]
+                    bindings[name] = ("unknown", node)
+            for name in left.keys() - bindings.keys():
+                bindings[name] = ("unknown", node)
             for name in list(groups):
                 if groups[name] != left_groups.get(name):
                     del groups[name]
@@ -227,8 +317,7 @@ def shared_sessions(
                         and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                     groups[item.optional_vars.id] = node
                     group_items[node][item.optional_vars.id] = index
-            for stmt in node.body:
-                walk(stmt)
+            walk_block(node.body)
             scope_items.clear()
             scope_items.update(previous_scopes)
             for name in [name for name, group in groups.items() if group is node]:
@@ -245,16 +334,27 @@ def shared_sessions(
                 group_name = node.func.value.id
                 record(groups[group_name], node, node.args[0])
                 check_escape(node, groups[group_name], group_name)
-        for child in ast.iter_child_nodes(node):
-            walk(child)
+        for field, value in ast.iter_fields(node):
+            if field in {"body", "orelse", "finalbody"} and isinstance(value, list):
+                walk_block(value)
+            elif isinstance(value, ast.AST):
+                walk(value)
+            elif isinstance(value, list):
+                for child in value:
+                    if isinstance(child, ast.AST):
+                        walk(child)
+        if isinstance(node, ast.Await):
+            completed: set[ast.AST] = {handles[name] for name in joined_task_names(node, aliases) if name in handles}
+            if isinstance(node.value, ast.Call):
+                completed.add(node.value)
+            retire(completed)
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 bind(target, node.value)
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             bind(node.target, node.value)
 
-    for stmt in function.body:
-        walk(stmt)
+    walk_block(function.body)
     yield from results
 
 
