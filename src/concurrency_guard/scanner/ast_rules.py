@@ -2794,7 +2794,22 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     "Re-raise asyncio.CancelledError before handling broad exceptions.",
                 )
             self._check_cg_032(node)
-            for site, session, sites in shared_sessions(node, self.asyncio_aliases, self.session_symbols):
+            def add_escape(site: ast.Call, session: str, origin: ast.AST, scope: ast.AsyncWith) -> None:
+                self._add(
+                    "CG-034", site, node.name, f"Task may outlive AsyncSession '{session}'.",
+                    "Join the task before leaving the session scope or open a session inside the task.",
+                    evidence=[
+                        EvidenceStep(self.filename, getattr(origin, "lineno", 1),
+                                     getattr(origin, "col_offset", 0), "Session origin"),
+                        EvidenceStep(self.filename, site.lineno, site.col_offset, "Task launch"),
+                        EvidenceStep(self.filename, scope.end_lineno or scope.lineno,
+                                     scope.col_offset, "Session scope ends"),
+                    ],
+                )
+
+            for site, session, sites in shared_sessions(
+                node, self.asyncio_aliases, self.session_symbols, on_escape=add_escape,
+            ):
                 self._add(
                     "CG-031", site, node.name,
                     f"Concurrent tasks share AsyncSession '{session}'.",

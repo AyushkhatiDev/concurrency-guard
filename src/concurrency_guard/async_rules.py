@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 
 def local_nodes(root: ast.AST) -> Iterator[ast.AST]:
@@ -52,6 +52,7 @@ def session_symbols(module: ast.AST | None) -> dict[str, str]:
 
 def shared_sessions(
     function: ast.AsyncFunctionDef, aliases: dict[str, str], symbols: dict[str, str],
+    on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     # Each binding carries its allocation site, including through local aliases.
     bindings: dict[str, tuple[str, ast.AST]] = {}
@@ -64,6 +65,54 @@ def shared_sessions(
     results: list[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]] = []
     guards: dict[ast.If, bool] = {}
     groups: dict[str, ast.AsyncWith] = {}
+    scope_items: dict[ast.AST, tuple[ast.AsyncWith, int]] = {}
+    group_items: dict[ast.AsyncWith, dict[str, int]] = {}
+    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    escapes: set[tuple[ast.Call, ast.AST]] = set()
+
+    def joined(statements: list[ast.stmt], handle: str) -> bool | None:
+        """Return True for a join, False for an unsafe exit, None for fallthrough."""
+        for stmt in statements:
+            if (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Await)
+                    and isinstance(stmt.value.value, ast.Name) and stmt.value.value.id == handle):
+                return True
+            if isinstance(stmt, ast.If):
+                branches = (joined(stmt.body, handle), joined(stmt.orelse, handle))
+                if False in branches:
+                    return False
+                if branches == (True, True):
+                    return True
+            elif isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue, ast.Try,
+                                   ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)) or any(isinstance(n, ast.Name) and n.id == handle
+                     and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(stmt)):
+                return False
+        return None
+
+    def joined_before_exit(site: ast.Call, scope: ast.AsyncWith) -> bool:
+        parent = parents.get(site)
+        if isinstance(parent, ast.Await):
+            return True
+        if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+            target = parent.targets[0]
+        elif isinstance(parent, ast.AnnAssign):
+            target = parent.target
+        else:
+            return False
+        if not isinstance(target, ast.Name):
+            return False
+        current: ast.AST = parent
+        while current in parents:
+            outer = parents[current]
+            for _, statements in ast.iter_fields(outer):
+                if isinstance(statements, list) and current in statements:
+                    outcome = joined(statements[statements.index(current) + 1:], target.id)
+                    if outcome is not None:
+                        return outcome
+            if outer is scope or not isinstance(outer, ast.If):
+                return False
+            current = outer
+        return False
+
     history: dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]] = {}
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
@@ -80,6 +129,27 @@ def shared_sessions(
             bindings[name.id] = binding
         else:
             bindings.pop(name.id, None)
+
+    def check_escape(site: ast.Call, group: ast.AsyncWith | None, group_name: str = "") -> None:
+        if on_escape is None or not site.args or not isinstance(site.args[0], ast.Call):
+            return
+        coroutine = site.args[0]
+        for arg in (*coroutine.args, *(kw.value for kw in coroutine.keywords)):
+            if not isinstance(arg, ast.Name) or arg.id not in bindings:
+                continue
+            kind, origin = bindings[arg.id]
+            if kind != "session" or origin not in scope_items or (site, origin) in escapes:
+                continue
+            scope, index = scope_items[origin]
+            if group is scope and group_items[group][group_name] > index:
+                continue
+            ancestor = parents.get(group) if group is not None else None
+            while ancestor is not None and ancestor is not scope:
+                ancestor = parents.get(ancestor)
+            if ancestor is scope or joined_before_exit(site, scope):
+                continue
+            escapes.add((site, origin))
+            on_escape(site, arg.id, origin, scope)
 
     def record(owner: ast.AST, site: ast.AST, coroutine: ast.expr) -> None:
         if not isinstance(coroutine, ast.Call):
@@ -125,25 +195,37 @@ def shared_sessions(
             return
         if isinstance(node, ast.AsyncWith):
             previous = groups.copy()
-            for item in node.items:
+            group_items[node] = {}
+            for index, item in enumerate(node.items):
                 walk(item.context_expr)
                 if item.optional_vars is not None:
                     bind(item.optional_vars, item.context_expr)
+                    if isinstance(item.optional_vars, ast.Name):
+                        binding = bindings.get(item.optional_vars.id)
+                        if binding is not None and binding[0] == "session":
+                            scope_items[binding[1]] = (node, index)
                 if (isinstance(item.optional_vars, ast.Name) and isinstance(item.context_expr, ast.Call)
                         and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                     groups[item.optional_vars.id] = node
+                    group_items[node][item.optional_vars.id] = index
             for stmt in node.body:
                 walk(stmt)
+            for origin in [origin for origin, (scope, _) in scope_items.items() if scope is node]:
+                del scope_items[origin]
             groups.clear()
             groups.update(previous)
             return
         if isinstance(node, ast.Call):
+            if qualified(node.func, aliases) == "asyncio.create_task":
+                check_escape(node, None)
             if qualified(node.func, aliases) == "asyncio.gather":
                 for coroutine in node.args:
                     record(node, coroutine, coroutine)
             elif (isinstance(node.func, ast.Attribute) and node.func.attr == "create_task"
                   and isinstance(node.func.value, ast.Name) and node.func.value.id in groups and node.args):
-                record(groups[node.func.value.id], node, node.args[0])
+                group_name = node.func.value.id
+                record(groups[group_name], node, node.args[0])
+                check_escape(node, groups[group_name], group_name)
         for child in ast.iter_child_nodes(node):
             walk(child)
         if isinstance(node, ast.Assign):
@@ -174,45 +256,37 @@ def is_async_lock_name(name: str) -> bool:
 
 
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
-    def outcomes(statements: list[ast.stmt]) -> set[str]:
+    def outcomes(statements: list[ast.stmt], original_active: bool = True) -> set[str]:
         paths = {"next"}
         for stmt in statements:
             if "next" not in paths:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = stmt.exc is None or isinstance(stmt.exc, ast.Name) and stmt.exc.id == exception_name
+                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == exception_name
                 paths.add("raise" if same else "stop")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
             elif isinstance(stmt, ast.Try):
-                attempted = outcomes(stmt.body)
+                attempted = outcomes(stmt.body, original_active)
                 if "next" in attempted:
                     attempted.remove("next")
-                    attempted.update(outcomes(stmt.orelse))
+                    attempted.update(outcomes(stmt.orelse, original_active))
                 for handler in stmt.handlers:
-                    attempted.update(outcomes(handler.body))
-                cleanup = outcomes(stmt.finalbody)
+                    attempted.update(outcomes(handler.body, False))
+                cleanup = outcomes(stmt.finalbody, original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
             elif isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
-                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse))
+                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse, original_active))
                 else:
-                    paths.update(outcomes(stmt.body) | outcomes(stmt.orelse))
-            elif isinstance(stmt, ast.Try):
-                inner = outcomes(stmt.body)
-                if "next" in inner:
-                    inner = (inner - {"next"}) | outcomes(stmt.orelse)
-                for handler in stmt.handlers:
-                    inner.update(outcomes(handler.body))
-                final = outcomes(stmt.finalbody)
-                paths.update((inner if "next" in final else set()) | (final - {"next"}))
+                    paths.update(outcomes(stmt.body, original_active) | outcomes(stmt.orelse, original_active))
             else:
                 paths.add("next")
                 if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
-                    paths.update(outcomes(stmt.body) - {"next"})
+                    paths.update(outcomes(stmt.body, original_active) - {"next"})
         return paths
 
     return outcomes(body) == {"raise"}

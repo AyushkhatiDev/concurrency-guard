@@ -59,6 +59,18 @@ The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, 
 cguard scan . --select CG-028,CG-029,CG-030
 ```
 
+### Keep tasks inside the session scope
+
+CG-034 flags a task that can keep using an async database session after its context exits. Keep the task group inside the session scope so it joins before the session closes, or open a separate session inside the task.
+
+```python
+async with session_factory() as db:
+    async with asyncio.TaskGroup() as group:
+        group.create_task(load(db))
+```
+
+Run `cguard explain CG-034` for a paired example and remediation guidance.
+
 ## CI and reports
 
 ```sh

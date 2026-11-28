@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.3.0
+
+- Add CG-034 for tasks that may use an async database session after its context exits.
+- Distinguish a nested handler's bare raise from propagation of the original cancellation.
+- Decode editor file URIs and use UTF-16 diagnostic columns with ordered ranges.
+
 ## 4.2.0
 
 - Reuse the full project symbol graph for diff scans and limit findings to impacted files.

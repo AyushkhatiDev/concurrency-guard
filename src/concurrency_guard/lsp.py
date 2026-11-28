@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from typing import IO, Any, Optional, Union
+from urllib.parse import unquote, urlsplit
 
 from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
@@ -98,11 +99,17 @@ def _severity_for_finding(finding: ASTFinding) -> int:
     return 2  # LOW -> Warning
 
 
-def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]] = None) -> Diagnostic:
+def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]] = None, uri: Optional[str] = None) -> Diagnostic:
     """Convert an ASTFinding to an LSP Diagnostic."""
     start_line = max(0, finding.lineno - 1)  # 1-based -> 0-based
     end_line = max(start_line, (finding.end_lineno or finding.lineno) - 1)
-    col = finding.col_offset or 0
+    def utf16_column(line: int, column: int) -> int:
+        if source_lines is None or not 0 <= line < len(source_lines):
+            return column
+        prefix = source_lines[line].encode()[:column].decode(errors="ignore")
+        return len(prefix.encode("utf-16-le")) // 2
+
+    col = utf16_column(start_line, finding.col_offset or 0)
 
     message_parts = [finding.message]
     if finding.suggested_fix_hint:
@@ -110,18 +117,18 @@ def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]]
 
     related = []
     for step in finding.evidence:
-        column = step.column
-        if source_lines and step.file == finding.filename and 0 < step.line <= len(source_lines):
-            prefix = source_lines[step.line - 1].encode()[:column].decode(errors="ignore")
-            column = len(prefix.encode("utf-16-le")) // 2
+        same_file = step.file == finding.filename
+        column = utf16_column(step.line - 1, step.column) if same_file else step.column
         point = {"line": step.line - 1, "character": column}
-        related.append({"location": {"uri": Path(step.file).resolve().as_uri(),
+        location_uri = uri if same_file and uri else Path(step.file).resolve().as_uri()
+        related.append({"location": {"uri": location_uri,
                                      "range": {"start": point, "end": point}}, "message": step.message})
 
     return Diagnostic(
-        related=related,        range=Range(
+        related=related,
+        range=Range(
             start=Position(line=start_line, character=col),
-            end=Position(line=end_line, character=0),
+            end=Position(line=end_line, character=col if end_line == start_line else 0),
         ),
         severity=_severity_for_finding(finding),
         code=finding.rule_id,
@@ -199,11 +206,11 @@ class DocumentStore:
 
 def _uri_to_filepath(uri: str) -> str:
     """Convert a file:// URI to a local filesystem path."""
-    if uri.startswith("file:///"):
-        return uri[7:]
-    if uri.startswith("file://"):
-        return uri[7:]
-    return uri
+    if not uri.startswith("file://"):
+        return uri
+    parts = urlsplit(uri)
+    host = f"//{parts.netloc}" if parts.netloc and parts.netloc != "localhost" else ""
+    return host + unquote(parts.path)
 
 
 def generate_code_actions(
@@ -402,7 +409,7 @@ class LanguageServer:
             findings = []
 
         source_lines = source_code.splitlines()
-        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, source_lines)) for f in findings]
+        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, source_lines, uri)) for f in findings]
 
         # Cache diagnostics for code action requests
         self._cached_diagnostics[uri] = diagnostics

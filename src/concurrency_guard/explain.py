@@ -38,6 +38,7 @@ EXAMPLES = {
     "CG-030": ("before = shared[key]\nawait work()\nshared[key] = before + 1", "await work()\nasync with lock:\n    shared[key] += 1"),
     "CG-031": ("await asyncio.gather(load(db), save(db))", "async with factory() as reader, factory() as writer:\n    await asyncio.gather(load(reader), save(writer))"),
     "CG-032": ("async with lock:\n    async with lock: update()", "async with lock:\n    update()"),
+    "CG-034": ("async with factory() as db:\n    asyncio.create_task(work(db))", "async with factory() as db:\n    async with asyncio.TaskGroup() as group:\n        group.create_task(work(db))"),
     "CG-033": ("try: await work()\nexcept asyncio.CancelledError: pass", "try: await work()\nexcept asyncio.CancelledError:\n    await cleanup()\n    raise"),
 }
 
@@ -47,6 +48,7 @@ IMPACT = {
     "CG-030": "Another coroutine can change the value while this task is suspended.",
     "CG-031": "An AsyncSession owns mutable transaction state. Overlapping operations can interrupt a flush or commit.",
     "CG-032": "The task waits for a lock that only it can release.",
+    "CG-034": "The session can close or release its transaction while a scheduled task still uses it.",
     "CG-033": "A task can continue after cancellation, delaying shutdown or a TaskGroup exit.",
 }
 
