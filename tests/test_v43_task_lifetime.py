@@ -60,3 +60,15 @@ def test_cancellation_nested_handlers(cleanup: str, reported: bool) -> None:
     source = "async def run():\n    try: await work()\n    except asyncio.CancelledError:\n" + indent(cleanup, "        ")
     findings = [f for f in scan_source_code(source) if f.rule_id == "CG-033"]
     assert bool(findings) == reported
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ("task = asyncio.create_task(work(db))\nresult = await task", False),
+    ("task = asyncio.create_task(work(db))\nreturn await task", False),
+    ("if False:\n    asyncio.create_task(work(db))", False),
+    ("async with db as alias:\n    pass\nasyncio.create_task(work(db))", True),
+    ("async with asyncio.TaskGroup() as group:\n    group = other\n    group.create_task(work(db))", False),
+])
+def test_task_scope_precision(body: str, expected: bool) -> None:
+    source = "async def run():\n    async with AsyncSession() as db:\n" + indent(body, "        ")
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) == expected

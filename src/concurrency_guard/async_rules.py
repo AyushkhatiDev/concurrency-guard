@@ -73,10 +73,17 @@ def shared_sessions(
     def joined(statements: list[ast.stmt], handle: str) -> bool | None:
         """Return True for a join, False for an unsafe exit, None for fallthrough."""
         for stmt in statements:
-            if (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Await)
-                    and isinstance(stmt.value.value, ast.Name) and stmt.value.value.id == handle):
+            value = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)) else None
+            if (isinstance(value, ast.Await) and isinstance(value.value, ast.Name)
+                    and value.value.id == handle):
                 return True
             if isinstance(stmt, ast.If):
+                if isinstance(stmt.test, ast.Constant):
+                    branch = stmt.body if stmt.test.value else stmt.orelse
+                    outcome = joined(branch, handle)
+                    if outcome is not None:
+                        return outcome
+                    continue
                 branches = (joined(stmt.body, handle), joined(stmt.orelse, handle))
                 if False in branches:
                     return False
@@ -119,6 +126,7 @@ def shared_sessions(
     def bind(name: ast.expr, value: ast.expr | None) -> None:
         if not isinstance(name, ast.Name):
             return
+        groups.pop(name.id, None)
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
         if isinstance(value, ast.Call):
             callee = qualified(value.func, {}).split(".")[-1]
@@ -178,11 +186,19 @@ def shared_sessions(
             return
         if isinstance(node, ast.If):
             walk(node.test)
+            if isinstance(node.test, ast.Constant):
+                for stmt in node.body if node.test.value else node.orelse:
+                    walk(stmt)
+                return
             before = bindings.copy()
+            before_groups = groups.copy()
             guards[node] = True
             for stmt in node.body:
                 walk(stmt)
             left = bindings.copy()
+            left_groups = groups.copy()
+            groups.clear()
+            groups.update(before_groups)
             bindings.clear()
             bindings.update(before)
             guards[node] = False
@@ -192,9 +208,12 @@ def shared_sessions(
             for name in list(bindings):
                 if bindings[name] != left.get(name):
                     del bindings[name]
+            for name in list(groups):
+                if groups[name] != left_groups.get(name):
+                    del groups[name]
             return
         if isinstance(node, ast.AsyncWith):
-            previous = groups.copy()
+            previous_scopes = scope_items.copy()
             group_items[node] = {}
             for index, item in enumerate(node.items):
                 walk(item.context_expr)
@@ -210,10 +229,10 @@ def shared_sessions(
                     group_items[node][item.optional_vars.id] = index
             for stmt in node.body:
                 walk(stmt)
-            for origin in [origin for origin, (scope, _) in scope_items.items() if scope is node]:
-                del scope_items[origin]
-            groups.clear()
-            groups.update(previous)
+            scope_items.clear()
+            scope_items.update(previous_scopes)
+            for name in [name for name, group in groups.items() if group is node]:
+                del groups[name]
             return
         if isinstance(node, ast.Call):
             if qualified(node.func, aliases) == "asyncio.create_task":
