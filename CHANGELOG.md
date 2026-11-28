@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.3.1
+
+- Recognize direct task joins in assignments and returns.
+- Skip constant dead branches and stop treating rebound names as active TaskGroups.
+- Preserve the outer session boundary after scanning nested session contexts.
+- Restore the original markdown-it-py lockfile pin and its matching artifact metadata.
+
 ## 4.3.0
 
 - Add CG-034 for tasks that may use an async database session after its context exits.
