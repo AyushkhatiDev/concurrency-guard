@@ -528,6 +528,7 @@ for _id, _name, _title, _cwe in (
     ("CG-030", "AsyncSharedStateAcrossAwait", "Shared-state mutation across await", "cwe-362"),
     ("CG-031", "SharedAsyncSession", "Concurrent AsyncSession sharing", "cwe-362"),
     ("CG-032", "AsyncLockSelfDeadlock", "Non-reentrant async lock self-deadlock", "cwe-833"),
+    ("CG-034", "AsyncSessionTaskLifetime", "Task may outlive async session scope", "cwe-664"),
     ("CG-033", "SwallowedCancellation", "Swallowed asyncio cancellation", "cwe-662"),
 ):
     RULE_REGISTRY[_id] = {
