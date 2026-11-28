@@ -59,6 +59,8 @@ The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, 
 cguard scan . --select CG-028,CG-029,CG-030
 ```
 
+CG-031 requires evidence that a shared value is an `AsyncSession`, such as a type annotation or a recognized session factory. Untyped parameters named `db` or `session` alone do not trigger the rule.
+
 ### Keep tasks inside the session scope
 
 CG-034 flags a task that can keep using an async database session after its context exits. Keep the task group inside the session scope so it joins before the session closes, or open a separate session inside the task.

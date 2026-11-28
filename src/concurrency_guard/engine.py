@@ -26,6 +26,7 @@ from concurrency_guard.scanner.ast_rules import (
 from concurrency_guard.scanner.call_graph import build_call_graph
 from concurrency_guard.scanner.suppression import SuppressionFilter
 from concurrency_guard.scanner.taint_tracker import find_tainted_shared_state_mutations
+from concurrency_guard.source_io import read_python_source
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class ParsedModule:
         """Read and parse a file from disk into a ParsedModule, or return None on error."""
         try:
             resolved = path.resolve()
-            source = resolved.read_text(encoding="utf-8-sig")
+            source = read_python_source(resolved)
             tree = ast.parse(source, filename=str(resolved))
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             return cls(path=resolved, source=source, tree=tree, sha256=digest)

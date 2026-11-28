@@ -30,6 +30,7 @@ from concurrency_guard.scanner.taint_tracker import (
     find_tainted_shared_state_mutations_in_source,
 )
 from concurrency_guard.shared_state import shared_writes
+from concurrency_guard.source_io import read_python_source
 
 EXCLUDED_DIRS: frozenset[str] = frozenset({
     ".venv",
@@ -3049,13 +3050,13 @@ def scan_file(
             parsed_tree, source_code = parsed_module
         else:
             try:
-                source_code = file_path.read_text(encoding="utf-8-sig")
-            except (UnicodeDecodeError, OSError):
+                source_code = read_python_source(file_path)
+            except (UnicodeDecodeError, OSError, SyntaxError):
                 return []
     else:
         try:
-            source_code = file_path.read_text(encoding="utf-8-sig")
-        except (UnicodeDecodeError, OSError):
+            source_code = read_python_source(file_path)
+        except (UnicodeDecodeError, OSError, SyntaxError):
             return []
 
     try:

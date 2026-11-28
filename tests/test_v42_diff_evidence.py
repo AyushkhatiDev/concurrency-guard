@@ -39,7 +39,7 @@ def test_diff_matches_full_with_unchanged_helper(tmp_path: Path) -> None:
 
 def test_evidence_round_trip_and_renderers(tmp_path: Path) -> None:
     path = tmp_path / "app.py"
-    source = "async def run(db):\n    await asyncio.gather(load(db), save(db))\n"
+    source = "async def run(db: AsyncSession):\n    await asyncio.gather(load(db), save(db))\n"
     path.write_text(source)
     finding, = (f for f in scan_source_code(source, filename=str(path)) if f.rule_id == "CG-031")
     assert dict_to_finding(finding_to_dict(finding)) == finding

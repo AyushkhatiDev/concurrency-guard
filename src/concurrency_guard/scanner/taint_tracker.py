@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Union
 
 from concurrency_guard.scanner.call_graph import CallGraph, FunctionNode
+from concurrency_guard.source_io import read_python_source
 
 _MUTATORS = frozenset({
     "add",
@@ -182,7 +183,7 @@ def _function_ast_by_key(
     by_location = {(node.filename, node.name): key for key, node in graph.functions.items()}
     for path in files:
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            tree = ast.parse(read_python_source(path), filename=str(path))
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
             continue
         sources = _module_sources(tree)
