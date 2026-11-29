@@ -101,3 +101,8 @@ def test_explicit_wait_options_session_lifetime() -> None:
 def test_dynamic_gather_options_session_lifetime() -> None:
     source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.gather(task, **options)\n'
     assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is True
+
+
+def test_first_exception_wait_session_lifetime() -> None:
+    source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.wait([task, other], return_when=asyncio.FIRST_EXCEPTION)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is True
