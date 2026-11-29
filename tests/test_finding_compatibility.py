@@ -7,3 +7,7 @@ def test_legacy_cache_record_defaults_evidence() -> None:
     assert finding.evidence == []
     assert finding.rule_id == "CG-031"
     assert finding.lineno == 3
+
+
+def test_localhost_editor_uri_decodes_reserved_characters() -> None:
+    assert _uri_to_filepath("file://localhost/work/tasks%20%231.py") == "/work/tasks #1.py"
