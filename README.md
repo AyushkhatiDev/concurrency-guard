@@ -56,7 +56,7 @@ The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, 
 **New in 3.9.0:** CG-028 finds branch paths that can mutate and commit without the lock held on another path. CG-029 traces cross-file lock-order cycles to their acquisition sites. CG-030 detects when a coroutine reads shared module or class state, awaits, and then writes to it without continuous lock protection.
 
 ```sh
-cguard scan . --select CG-028,CG-029,CG-030
+cguard scan . --select-rule CG-028,CG-029,CG-030
 ```
 
 CG-031 requires evidence that a shared value is an `AsyncSession`, such as a type annotation or a recognized session factory. Untyped parameters named `db` or `session` alone do not trigger the rule.
@@ -83,7 +83,7 @@ cguard scan . --format sarif --output cguard.sarif
 cguard report . --format html --output cguard-report.html
 ```
 
-The scan exits with status 1 when it reports findings. For a GitHub Actions setup, see the [example Code Scanning workflow](./examples/github-code-scanning.yml). To scan only files changed against a Git base branch, use `cguard scan . --base-ref origin/main`.
+The scan exits with status 1 when it reports findings. For a GitHub Actions setup, see the [example Code Scanning workflow](./examples/github-code-scanning.yml). Use `cguard scan . --base-ref origin/main` to scan changed files. Use `cguard scan . --diff-base origin/main` to include transitive importers of committed changes.
 
 Version 3.9.1 improves self-scan accuracy. Deadlock checks resolve local functions and methods by their receiver and class. Redis checks distinguish Redis operations from generic file-cache calls and match the receiver and key.
 
@@ -114,15 +114,15 @@ mypy --strict .
 
 Browse the [example projects](./examples), [open an issue](https://github.com/AyushkhatiDev/concurrency-guard/issues), or review the [release history on PyPI](https://pypi.org/project/concurrency-guard/#history).
 
-## Async checks in v4.0.0
+## Async checks
 
 | Rule | What to review | CWE |
 | --- | --- | --- |
 | CG-031 | Multiple coroutines in `asyncio.gather` or a `TaskGroup` use one async database session. Give each task its own session. | CWE-362 |
 | CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
-| CG-033 | A bare or `BaseException` handler can swallow cancellation. Re-raise `asyncio.CancelledError` before the broad handler. | CWE-662 |
+| CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
 
-Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`.
+Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`. Broad handlers with cleanup and explicit cancellation handlers require manual review.
 
 ### Scan changes and their callers
 

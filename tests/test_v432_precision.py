@@ -86,3 +86,23 @@ def test_task_overlap_on_reachable_paths(body: str, expected: bool) -> None:
 def test_task_lifetime_on_session_methods(body: str, expected: bool) -> None:
     source = "async def run():\n    async with AsyncSession() as db:\n" + indent(body, "        ")
     assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) == expected
+
+
+def test_aliased_gather_session_lifetime() -> None:
+    source = 'from asyncio import gather as join\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await join(task)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is False
+
+
+def test_explicit_wait_options_session_lifetime() -> None:
+    source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.wait([task], timeout=None, return_when=asyncio.ALL_COMPLETED)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is False
+
+
+def test_dynamic_gather_options_session_lifetime() -> None:
+    source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.gather(task, **options)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is True
+
+
+def test_first_exception_wait_session_lifetime() -> None:
+    source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.wait([task, other], return_when=asyncio.FIRST_EXCEPTION)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is True
