@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.3.3
+
+- Improve CG-031 reachability across terminating branches and preserve possible task overlap when a loop may run zero times.
+- Detect detached session method calls in CG-034 and skip task launches inside constant-false loops.
+
 ## 4.3.2
 
 - Require AsyncSession evidence for CG-031 and distinguish sequential TaskGroup joins from concurrent use.

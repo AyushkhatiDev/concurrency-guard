@@ -207,7 +207,10 @@ def shared_sessions(
         if on_escape is None or not site.args or not isinstance(site.args[0], ast.Call):
             return
         coroutine = site.args[0]
-        for arg in (*coroutine.args, *(kw.value for kw in coroutine.keywords)):
+        arguments = [*coroutine.args, *(kw.value for kw in coroutine.keywords)]
+        if isinstance(coroutine.func, ast.Attribute):
+            arguments.append(coroutine.func.value)
+        for arg in arguments:
             if not isinstance(arg, ast.Name) or arg.id not in bindings:
                 continue
             kind, origin = bindings[arg.id]
@@ -252,26 +255,28 @@ def shared_sessions(
         for key, pending in history.items():
             history[key] = [entry for entry in pending if entry[0] not in sites]
 
-    def walk_block(statements: list[ast.stmt]) -> None:
-        for stmt in statements:
-            walk(stmt)
-            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
-                break
+    def walk_block(statements: list[ast.stmt]) -> bool:
+        """Return whether control can reach the end of this statement list."""
+        return all(walk(stmt) for stmt in statements)
 
-    def walk(node: ast.AST) -> None:
+    def merge_history(other: dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]]) -> None:
+        for key, entries in other.items():
+            pending = history.setdefault(key, [])
+            history[key] = entries + [entry for entry in pending if entry not in entries]
+
+    def walk(node: ast.AST) -> bool:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
-            return
+            return True
         if isinstance(node, ast.If):
             walk(node.test)
             if isinstance(node.test, ast.Constant):
-                walk_block(node.body if node.test.value else node.orelse)
-                return
+                return walk_block(node.body if node.test.value else node.orelse)
             before = bindings.copy()
             before_groups = groups.copy()
             before_handles = handles.copy()
             before_history = history.copy()
             guards[node] = True
-            walk_block(node.body)
+            left_reachable = walk_block(node.body)
             left_history = history.copy()
             left_handles = handles.copy()
             handles.clear()
@@ -285,11 +290,21 @@ def shared_sessions(
             bindings.clear()
             bindings.update(before)
             guards[node] = False
-            walk_block(node.orelse)
+            right_reachable = walk_block(node.orelse)
             del guards[node]
-            for key, entries in left_history.items():
-                pending = history.setdefault(key, [])
-                history[key] = entries + [entry for entry in pending if entry not in entries]
+            if not left_reachable:
+                return right_reachable
+            if not right_reachable:
+                bindings.clear()
+                bindings.update(left)
+                groups.clear()
+                groups.update(left_groups)
+                handles.clear()
+                handles.update(left_handles)
+                history.clear()
+                history.update(left_history)
+                return True
+            merge_history(left_history)
             for name in list(handles):
                 if handles[name] is not left_handles.get(name):
                     del handles[name]
@@ -301,7 +316,9 @@ def shared_sessions(
             for name in list(groups):
                 if groups[name] != left_groups.get(name):
                     del groups[name]
-            return
+            return True
+        if isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and not node.test.value:
+            return walk_block(node.orelse)
         if isinstance(node, ast.AsyncWith):
             previous_scopes = scope_items.copy()
             group_items[node] = {}
@@ -317,12 +334,14 @@ def shared_sessions(
                         and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                     groups[item.optional_vars.id] = node
                     group_items[node][item.optional_vars.id] = index
-            walk_block(node.body)
+            falls_through = walk_block(node.body)
             scope_items.clear()
             scope_items.update(previous_scopes)
             for name in [name for name, group in groups.items() if group is node]:
                 del groups[name]
-            return
+            # A context manager can suppress a raise. Return and loop control
+            # propagate, but an arbitrary async manager may allow fallthrough.
+            return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
         if isinstance(node, ast.Call):
             if qualified(node.func, aliases) == "asyncio.create_task":
                 check_escape(node, None)
@@ -334,6 +353,7 @@ def shared_sessions(
                 group_name = node.func.value.id
                 record(groups[group_name], node, node.args[0])
                 check_escape(node, groups[group_name], group_name)
+        loop_history = history.copy() if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else None
         for field, value in ast.iter_fields(node):
             if field in {"body", "orelse", "finalbody"} and isinstance(value, list):
                 walk_block(value)
@@ -343,6 +363,10 @@ def shared_sessions(
                 for child in value:
                     if isinstance(child, ast.AST):
                         walk(child)
+        if loop_history is not None:
+            # A loop body may execute zero times. Its awaits cannot prove that
+            # an incoming task completed on every path.
+            merge_history(loop_history)
         if isinstance(node, ast.Await):
             completed: set[ast.AST] = {handles[name] for name in joined_task_names(node, aliases) if name in handles}
             if isinstance(node.value, ast.Call):
@@ -353,6 +377,8 @@ def shared_sessions(
                 bind(target, node.value)
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             bind(node.target, node.value)
+
+        return not isinstance(node, (ast.Return, ast.Raise, ast.Break, ast.Continue))
 
     walk_block(function.body)
     yield from results

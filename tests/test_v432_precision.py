@@ -65,3 +65,24 @@ def test_encoded_file_cold_warm_and_safe_cli(tmp_path: Path) -> None:
         assert len(finding["evidence"]) == 3
     path.write_bytes(b"# coding: nonexistent-encoding\n")
     assert runner.invoke(app, args).exit_code == 0
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ("first = group.create_task(work(db))\nfor item in items:\n    await first\ngroup.create_task(work(db))", True),
+    ("if flag:\n    group.create_task(work(db))\n    return\ngroup.create_task(work(db))", False),
+    ("if flag:\n    return\nelse:\n    return\ngroup.create_task(work(db))\ngroup.create_task(work(db))", False),
+])
+def test_task_overlap_on_reachable_paths(body: str, expected: bool) -> None:
+    source = ("async def run(db: AsyncSession, flag, items):\n"
+              "    async with asyncio.TaskGroup() as group:\n" + indent(body, "        "))
+    assert any(f.rule_id == "CG-031" for f in scan_source_code(source)) == expected
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ("asyncio.create_task(db.commit())", True),
+    ("await asyncio.create_task(db.commit())", False),
+    ("while False:\n    asyncio.create_task(db.commit())", False),
+])
+def test_task_lifetime_on_session_methods(body: str, expected: bool) -> None:
+    source = "async def run():\n    async with AsyncSession() as db:\n" + indent(body, "        ")
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) == expected
