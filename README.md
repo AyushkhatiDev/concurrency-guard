@@ -56,7 +56,7 @@ The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, 
 **New in 3.9.0:** CG-028 finds branch paths that can mutate and commit without the lock held on another path. CG-029 traces cross-file lock-order cycles to their acquisition sites. CG-030 detects when a coroutine reads shared module or class state, awaits, and then writes to it without continuous lock protection.
 
 ```sh
-cguard scan . --select CG-028,CG-029,CG-030
+cguard scan . --select-rule CG-028,CG-029,CG-030
 ```
 
 CG-031 requires evidence that a shared value is an `AsyncSession`, such as a type annotation or a recognized session factory. Untyped parameters named `db` or `session` alone do not trigger the rule.
