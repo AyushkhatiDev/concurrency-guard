@@ -120,7 +120,7 @@ Browse the [example projects](./examples), [open an issue](https://github.com/Ay
 | --- | --- | --- |
 | CG-031 | Multiple coroutines in `asyncio.gather` or a `TaskGroup` use one async database session. Give each task its own session. | CWE-362 |
 | CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
-| CG-033 | A bare or `BaseException` handler can swallow cancellation. Re-raise `asyncio.CancelledError` before the broad handler. | CWE-662 |
+| CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
 
 Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`.
 
