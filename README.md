@@ -122,7 +122,7 @@ Browse the [example projects](./examples), [open an issue](https://github.com/Ay
 | CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
 | CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
 
-Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`.
+Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`. Broad handlers with cleanup and explicit cancellation handlers require manual review.
 
 ### Scan changes and their callers
 
