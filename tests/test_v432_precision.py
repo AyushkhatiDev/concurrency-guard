@@ -86,3 +86,8 @@ def test_task_overlap_on_reachable_paths(body: str, expected: bool) -> None:
 def test_task_lifetime_on_session_methods(body: str, expected: bool) -> None:
     source = "async def run():\n    async with AsyncSession() as db:\n" + indent(body, "        ")
     assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) == expected
+
+
+def test_aliased_gather_session_lifetime() -> None:
+    source = 'from asyncio import gather as join\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await join(task)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is False
