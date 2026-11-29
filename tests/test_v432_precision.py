@@ -91,3 +91,8 @@ def test_task_lifetime_on_session_methods(body: str, expected: bool) -> None:
 def test_aliased_gather_session_lifetime() -> None:
     source = 'from asyncio import gather as join\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await join(task)\n'
     assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is False
+
+
+def test_explicit_wait_options_session_lifetime() -> None:
+    source = '\nasync def run():\n    async with AsyncSession() as db:\n        task = asyncio.create_task(work(db))\n        await asyncio.wait([task], timeout=None, return_when=asyncio.ALL_COMPLETED)\n'
+    assert any(f.rule_id == "CG-034" for f in scan_source_code(source)) is False
