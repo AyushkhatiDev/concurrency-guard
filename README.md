@@ -114,7 +114,7 @@ mypy --strict .
 
 Browse the [example projects](./examples), [open an issue](https://github.com/AyushkhatiDev/concurrency-guard/issues), or review the [release history on PyPI](https://pypi.org/project/concurrency-guard/#history).
 
-## Async checks in v4.0.0
+## Async checks
 
 | Rule | What to review | CWE |
 | --- | --- | --- |
