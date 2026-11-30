@@ -96,7 +96,7 @@ def _severity_for_finding(finding: ASTFinding) -> int:
         return 1
     if confidence == "MEDIUM":
         return 2
-    return 2  # LOW -> Warning
+    return 3  # LOW -> Information
 
 
 def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]] = None, uri: Optional[str] = None) -> Diagnostic:
