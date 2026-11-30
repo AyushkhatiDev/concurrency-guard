@@ -184,7 +184,11 @@ def shared_sessions(
         if not isinstance(name, ast.Name):
             return
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
+        alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
+        if alias_group is not None and isinstance(value, ast.Name):
+            groups[name.id] = alias_group
+            group_items[alias_group][name.id] = group_items[alias_group][value.id]
         handles.pop(name.id, None)
         if alias_handle is not None:
             handles[name.id] = alias_handle
