@@ -2926,7 +2926,10 @@ def _custom_rule_findings(tree: ast.AST, filename: str, rules: list[dict[str, An
 
 def load_yaml_rules(rule_file: Path) -> list[dict[str, Any]]:
     """Load and validate a YAML rule document (a list or ``rules:`` mapping)."""
-    document = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+    try:
+        document = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise ValueError(f"Invalid rule YAML in {rule_file}: {error}") from error
     raw_rules = document.get("rules", []) if isinstance(document, dict) else document
     if not isinstance(raw_rules, list) or not all(isinstance(rule, dict) for rule in raw_rules):
         raise ValueError("Rule YAML must be a list of mappings or contain a 'rules:' list.")
