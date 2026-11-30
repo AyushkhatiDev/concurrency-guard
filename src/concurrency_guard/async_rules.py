@@ -155,6 +155,12 @@ def shared_sessions(
         parent = parents.get(site)
         if isinstance(parent, ast.Await):
             return True
+        # A single positional argument to an awaited gather completes before
+        # gather can return or propagate that task's failure.
+        if (isinstance(parent, ast.Call) and parent.args == [site]
+                and not parent.keywords and qualified(parent.func, aliases) == "asyncio.gather"
+                and isinstance(parents.get(parent), ast.Await)):
+            return True
         if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
             target = parent.targets[0]
         elif isinstance(parent, ast.AnnAssign):
