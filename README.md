@@ -140,4 +140,3 @@ plugins = ["rules/my_rule.py"]
 Export a `PLUGIN` instance implementing `CGuardRulePlugin` from `cguard.plugins`. Provide a unique uppercase `rule_id`, a `severity` of `HIGH`, `MEDIUM`, or `LOW`, a `cwe` such as `CWE-362`, and a `check(module)` method returning `ASTFinding` values with the same rule ID. The `ParsedModule` gives the rule the file path, source text, and parsed AST.
 
 Run `cguard scan . --allow-plugins` for projects whose Python plugins you trust. Plugins run as Python code with the scanner process's permissions.
-# webhook e2e test ping
