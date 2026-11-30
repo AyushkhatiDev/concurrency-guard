@@ -87,7 +87,10 @@ class Baseline:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Baseline:
         """Construct Baseline instance from parsed JSON dictionary."""
-        findings = [BaselineEntry.from_dict(item) for item in data.get("findings", [])]
+        raw_findings = data.get("findings", [])
+        if not isinstance(raw_findings, list) or any(not isinstance(item, dict) for item in raw_findings):
+            raise ValueError("Baseline findings must be an array of objects.")
+        findings = [BaselineEntry.from_dict(item) for item in raw_findings]
         return cls(
             version=int(data.get("version", 1)),
             generated_at=str(data.get("generated_at", "")),
@@ -99,7 +102,10 @@ class Baseline:
     @classmethod
     def from_json(cls, json_str: str) -> Baseline:
         """Construct Baseline instance from JSON string."""
-        return cls.from_dict(json.loads(json_str))
+        data = json.loads(json_str)
+        if not isinstance(data, dict):
+            raise TypeError("A baseline must be a JSON object.")
+        return cls.from_dict(data)
 
     @classmethod
     def load(cls, path: Union[str, Path]) -> Baseline:
