@@ -228,8 +228,8 @@ def scan(
         "--fail-on-stale-baseline",
         help="Exit code 1 if baseline contains resolved findings that have not been cleaned up.",
     ),
-    cross_file: bool = typer.Option(
-        True,
+    cross_file: Optional[bool] = typer.Option(
+        None,
         "--cross-file/--no-cross-file",
         help="Enable cross-file import graph and service-layer taint propagation (enabled by default).",
     ),
@@ -259,7 +259,8 @@ def scan(
     elif workers is not None:
         config.jobs = workers
 
-    config.cross_file = cross_file
+    if cross_file is not None:
+        config.cross_file = cross_file
     config.allow_plugins = allow_plugins
 
     py_files = discover_python_files(path, config=config)
@@ -337,7 +338,7 @@ def scan(
             workers=workers,
             jobs=effective_jobs,
             config=config,
-            cross_file=cross_file,
+            cross_file=config.cross_file,
             parsed_modules=diff_modules,
             project_graph=diff_graph,
         )
