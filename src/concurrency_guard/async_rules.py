@@ -155,6 +155,12 @@ def shared_sessions(
         parent = parents.get(site)
         if isinstance(parent, ast.Await):
             return True
+        # A single positional argument to an awaited gather completes before
+        # gather can return or propagate that task's failure.
+        if (isinstance(parent, ast.Call) and parent.args == [site]
+                and not parent.keywords and qualified(parent.func, aliases) == "asyncio.gather"
+                and isinstance(parents.get(parent), ast.Await)):
+            return True
         if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
             target = parent.targets[0]
         elif isinstance(parent, ast.AnnAssign):
@@ -184,7 +190,11 @@ def shared_sessions(
         if not isinstance(name, ast.Name):
             return
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
+        alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
+        if alias_group is not None and isinstance(value, ast.Name):
+            groups[name.id] = alias_group
+            group_items[alias_group][name.id] = group_items[alias_group][value.id]
         handles.pop(name.id, None)
         if alias_handle is not None:
             handles[name.id] = alias_handle

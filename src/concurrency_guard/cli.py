@@ -228,13 +228,16 @@ def scan(
         "--fail-on-stale-baseline",
         help="Exit code 1 if baseline contains resolved findings that have not been cleaned up.",
     ),
-    cross_file: bool = typer.Option(
-        True,
+    cross_file: Optional[bool] = typer.Option(
+        None,
         "--cross-file/--no-cross-file",
         help="Enable cross-file import graph and service-layer taint propagation (enabled by default).",
     ),
 ) -> None:
     """Scan Python files or directories for concurrency vulnerabilities."""
+    format = format.lower()
+    if format not in {"table", "json", "sarif"}:
+        raise typer.BadParameter("format must be one of: table, json, sarif", param_hint="--format")
     start_time = time.perf_counter()
     try:
         config = load_cguard_config(start_path=path, config_path=config_file)
@@ -259,11 +262,15 @@ def scan(
     elif workers is not None:
         config.jobs = workers
 
-    config.cross_file = cross_file
+    if cross_file is not None:
+        config.cross_file = cross_file
     config.allow_plugins = allow_plugins
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = rules or (path.parent / config.rules_file if config.rules_file and path.is_file() else path / config.rules_file if config.rules_file else None)
+    effective_rules = rules
+    if effective_rules is None and config.rules_file:
+        config_root = config.config_source.parent if config.config_source else (path.parent if path.is_file() else path)
+        effective_rules = config_root / config.rules_file
     try:
         custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
     except (OSError, ValueError, RuntimeError) as error:
@@ -320,7 +327,7 @@ def scan(
                 enabled=True,
             )
 
-    chosen_jobs = jobs if jobs is not None else workers
+    chosen_jobs = config.jobs
     if chosen_jobs is None or chosen_jobs == 0:
         effective_jobs = os.cpu_count() or 4
     else:
@@ -337,7 +344,7 @@ def scan(
             workers=workers,
             jobs=effective_jobs,
             config=config,
-            cross_file=cross_file,
+            cross_file=config.cross_file,
             parsed_modules=diff_modules,
             project_graph=diff_graph,
         )
@@ -373,11 +380,18 @@ def scan(
             cfg_base = (base_dir / config.baseline).resolve()
         effective_baseline_path = cfg_base
 
+    if effective_baseline_path is None and (update_baseline or fail_on_stale_baseline):
+        flag = "--update-baseline" if update_baseline else "--fail-on-stale-baseline"
+        raise typer.BadParameter("requires a baseline path from --baseline or project configuration", param_hint=flag)
+
     baseline_result: Optional[BaselineFilterResult] = None
     if effective_baseline_path is not None:
         if not effective_baseline_path.is_file():
             raise typer.BadParameter(f"Baseline file not found: {effective_baseline_path}", param_hint="--baseline")
-        loaded_baseline = Baseline.load(effective_baseline_path)
+        try:
+            loaded_baseline = Baseline.load(effective_baseline_path)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise typer.BadParameter(f"Invalid baseline {effective_baseline_path}: {error}", param_hint="--baseline") from error
         workspace_root = path if path.is_dir() else path.parent
         baseline_result = filter_with_baseline(findings, loaded_baseline, root_dir=workspace_root)
 
@@ -464,8 +478,6 @@ def scan(
             typer.echo(json_text)
         raise typer.Exit(code=1 if has_fail else 0)
 
-    if format.lower() != "table":
-        raise typer.BadParameter("format must be one of: table, json, sarif", param_hint="--format")
 
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)

@@ -96,7 +96,7 @@ def _severity_for_finding(finding: ASTFinding) -> int:
         return 1
     if confidence == "MEDIUM":
         return 2
-    return 2  # LOW -> Warning
+    return 3  # LOW -> Information
 
 
 def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]] = None, uri: Optional[str] = None) -> Diagnostic:
@@ -178,16 +178,19 @@ class DocumentStore:
             self._documents[uri] = doc
         return doc
 
-    def update(self, uri: str, content: str, version: int = 0) -> Optional[DocumentState]:
+    def update(self, uri: str, content: str, version: Optional[int] = None) -> Optional[DocumentState]:
         """Update document content (full sync)."""
         with self._lock:
             doc = self._documents.get(uri)
             if doc is None:
-                doc = DocumentState(uri=uri, content=content, version=version)
+                doc = DocumentState(uri=uri, content=content, version=version or 0)
                 self._documents[uri] = doc
             else:
+                if version is not None and version < doc.version:
+                    return None
                 doc.content = content
-                doc.version = version
+                if version is not None:
+                    doc.version = version
         return doc
 
     def get(self, uri: str) -> Optional[DocumentState]:
@@ -266,10 +269,9 @@ def generate_code_actions(
             continue
 
         # Create a full-document TextEdit replacing the entire source
-        lines = source_code.splitlines(keepends=True)
-        end_line = max(0, len(lines) - 1)
-        last_line = lines[-1] if lines else ""
-        end_char = len(last_line.rstrip("\r\n")) if last_line else 0
+        lines = source_code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        end_line = len(lines) - 1
+        end_char = len(lines[-1].encode("utf-16-le")) // 2
 
         text_edit: dict[str, Any] = {
             "range": {
@@ -471,14 +473,14 @@ class LanguageServer:
         """Handle textDocument/didChange notification (full sync)."""
         td = params.get("textDocument", {})
         uri = td.get("uri", "")
-        version = td.get("version", 0)
+        version = td.get("version")
 
         changes = params.get("contentChanges", [])
         if changes:
             # Full document sync: last change contains the full text
             text = changes[-1].get("text", "")
-            self._documents.update(uri, text, version)
-            self._publish_diagnostics(uri, text)
+            if self._documents.update(uri, text, version) is not None:
+                self._publish_diagnostics(uri, text)
 
     def _handle_did_save(self, params: dict[str, Any]) -> None:
         """Handle textDocument/didSave notification."""
