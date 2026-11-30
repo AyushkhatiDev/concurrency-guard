@@ -377,6 +377,10 @@ def scan(
             cfg_base = (base_dir / config.baseline).resolve()
         effective_baseline_path = cfg_base
 
+    if effective_baseline_path is None and (update_baseline or fail_on_stale_baseline):
+        flag = "--update-baseline" if update_baseline else "--fail-on-stale-baseline"
+        raise typer.BadParameter("requires a baseline path from --baseline or project configuration", param_hint=flag)
+
     baseline_result: Optional[BaselineFilterResult] = None
     if effective_baseline_path is not None:
         if not effective_baseline_path.is_file():
