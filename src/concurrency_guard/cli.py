@@ -381,7 +381,10 @@ def scan(
     if effective_baseline_path is not None:
         if not effective_baseline_path.is_file():
             raise typer.BadParameter(f"Baseline file not found: {effective_baseline_path}", param_hint="--baseline")
-        loaded_baseline = Baseline.load(effective_baseline_path)
+        try:
+            loaded_baseline = Baseline.load(effective_baseline_path)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise typer.BadParameter(f"Invalid baseline {effective_baseline_path}: {error}", param_hint="--baseline") from error
         workspace_root = path if path.is_dir() else path.parent
         baseline_result = filter_with_baseline(findings, loaded_baseline, root_dir=workspace_root)
 
