@@ -178,16 +178,19 @@ class DocumentStore:
             self._documents[uri] = doc
         return doc
 
-    def update(self, uri: str, content: str, version: int = 0) -> Optional[DocumentState]:
+    def update(self, uri: str, content: str, version: Optional[int] = None) -> Optional[DocumentState]:
         """Update document content (full sync)."""
         with self._lock:
             doc = self._documents.get(uri)
             if doc is None:
-                doc = DocumentState(uri=uri, content=content, version=version)
+                doc = DocumentState(uri=uri, content=content, version=version or 0)
                 self._documents[uri] = doc
             else:
+                if version is not None and version < doc.version:
+                    return None
                 doc.content = content
-                doc.version = version
+                if version is not None:
+                    doc.version = version
         return doc
 
     def get(self, uri: str) -> Optional[DocumentState]:
@@ -470,14 +473,14 @@ class LanguageServer:
         """Handle textDocument/didChange notification (full sync)."""
         td = params.get("textDocument", {})
         uri = td.get("uri", "")
-        version = td.get("version", 0)
+        version = td.get("version")
 
         changes = params.get("contentChanges", [])
         if changes:
             # Full document sync: last change contains the full text
             text = changes[-1].get("text", "")
-            self._documents.update(uri, text, version)
-            self._publish_diagnostics(uri, text)
+            if self._documents.update(uri, text, version) is not None:
+                self._publish_diagnostics(uri, text)
 
     def _handle_did_save(self, params: dict[str, Any]) -> None:
         """Handle textDocument/didSave notification."""
