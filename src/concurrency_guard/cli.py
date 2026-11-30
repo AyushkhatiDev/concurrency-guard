@@ -320,7 +320,7 @@ def scan(
                 enabled=True,
             )
 
-    chosen_jobs = jobs if jobs is not None else workers
+    chosen_jobs = config.jobs
     if chosen_jobs is None or chosen_jobs == 0:
         effective_jobs = os.cpu_count() or 4
     else:
