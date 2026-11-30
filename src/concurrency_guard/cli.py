@@ -235,6 +235,9 @@ def scan(
     ),
 ) -> None:
     """Scan Python files or directories for concurrency vulnerabilities."""
+    format = format.lower()
+    if format not in {"table", "json", "sarif"}:
+        raise typer.BadParameter("format must be one of: table, json, sarif", param_hint="--format")
     start_time = time.perf_counter()
     try:
         config = load_cguard_config(start_path=path, config_path=config_file)
@@ -475,8 +478,6 @@ def scan(
             typer.echo(json_text)
         raise typer.Exit(code=1 if has_fail else 0)
 
-    if format.lower() != "table":
-        raise typer.BadParameter("format must be one of: table, json, sarif", param_hint="--format")
 
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
