@@ -264,7 +264,10 @@ def scan(
     config.allow_plugins = allow_plugins
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = rules or (path.parent / config.rules_file if config.rules_file and path.is_file() else path / config.rules_file if config.rules_file else None)
+    effective_rules = rules
+    if effective_rules is None and config.rules_file:
+        config_root = config.config_source.parent if config.config_source else (path.parent if path.is_file() else path)
+        effective_rules = config_root / config.rules_file
     try:
         custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
     except (OSError, ValueError, RuntimeError) as error:
