@@ -266,10 +266,9 @@ def generate_code_actions(
             continue
 
         # Create a full-document TextEdit replacing the entire source
-        lines = source_code.splitlines(keepends=True)
-        end_line = max(0, len(lines) - 1)
-        last_line = lines[-1] if lines else ""
-        end_char = len(last_line.rstrip("\r\n")) if last_line else 0
+        lines = source_code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        end_line = len(lines) - 1
+        end_char = len(lines[-1])
 
         text_edit: dict[str, Any] = {
             "range": {
