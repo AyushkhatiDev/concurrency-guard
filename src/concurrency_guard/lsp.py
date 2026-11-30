@@ -268,7 +268,7 @@ def generate_code_actions(
         # Create a full-document TextEdit replacing the entire source
         lines = source_code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         end_line = len(lines) - 1
-        end_char = len(lines[-1])
+        end_char = len(lines[-1].encode("utf-16-le")) // 2
 
         text_edit: dict[str, Any] = {
             "range": {
