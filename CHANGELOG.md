@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Honor configured worker and cross-file settings. Resolve configured rule files relative to the configuration directory.
+- Report malformed rule files and baselines as CLI usage errors. Validate scan format and baseline-only options.
+- Use complete UTF-16 edit ranges for editor fixes, retain the latest document version, and display low-confidence findings as information.
+- Track local TaskGroup aliases and recognize directly awaited single-task gather calls.
+
 ## 4.3.3
 
 - Improve CG-031 reachability across terminating branches and preserve possible task overlap when a loop may run zero times.
