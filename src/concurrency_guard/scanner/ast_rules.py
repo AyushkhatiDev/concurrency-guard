@@ -2930,7 +2930,7 @@ def load_yaml_rules(rule_file: Path) -> list[dict[str, Any]]:
         document = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid rule YAML in {rule_file}: {error}") from error
-    raw_rules = document.get("rules", []) if isinstance(document, dict) else document
+    raw_rules = document.get("rules") if isinstance(document, dict) else document
     if not isinstance(raw_rules, list) or not all(isinstance(rule, dict) for rule in raw_rules):
         raise ValueError("Rule YAML must be a list of mappings or contain a 'rules:' list.")
     return raw_rules
