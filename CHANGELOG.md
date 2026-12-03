@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.3.4
+
+- Isolate cached findings by file and source revision, recover from malformed entries, and reuse parsed ASTs across analysis passes.
+- Improve Django row-lock detection, multiline suppressions, and taint tracking for same-named methods. Bound analysis of deeply nested source.
+- Reject autofixes that introduce new findings, skip unsafe file-lock and Tortoise rewrites, and preserve source encoding and line endings.
+
 - Honor configured worker and cross-file settings. Resolve configured rule files relative to the configuration directory.
 - Report malformed rule files and baselines as CLI usage errors. Validate scan format and baseline-only options.
 - Use complete UTF-16 edit ranges for editor fixes, retain the latest document version, and display low-confidence findings as information.
