@@ -1,0 +1,112 @@
+"""End-to-end verification for each supported source transformation."""
+from __future__ import annotations
+
+import ast
+from collections import Counter
+
+import libcst
+import pytest
+
+from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+CASES = {
+    "CG-001": """async def withdraw(db, user_id, amount):
+    stmt = select(Wallet).where(Wallet.user_id == user_id)
+    wallet = await db.scalar(stmt)
+    wallet.balance -= amount
+    await db.commit()
+""",
+    "CG-002": """from fastapi import FastAPI, Depends
+
+app = FastAPI()
+
+@app.post("/checkout")
+async def checkout(request: CheckoutRequest, db: AsyncSession = Depends(get_db)):
+    wallet.balance -= request.amount
+    await db.commit()
+""",
+    "CG-004": """from fastapi import FastAPI, Depends
+from sqlalchemy import select
+
+app = FastAPI()
+
+@app.post("/users/register")
+async def register(email: str, db: AsyncSession = Depends(get_db), idempotency_key: str = Header(...)):
+    stmt = select(User).where(User.email == email)
+    existing = await db.scalar(stmt)
+    if existing:
+        raise HTTPException(status_code=400, detail="User exists")
+    user = User(email=email)
+    db.add(user)
+    await db.commit()
+""",
+    "CG-006": """cache = {}
+async def update(key, value):
+    cache[key] = value
+""",
+    "CG-007": """shared = []
+def add(x):
+    shared.append(x)
+thread = threading.Thread(target=add)
+""",
+    "CG-009": """def write_report(contents):
+    # Keep the developer's file comment.
+    with open("report.txt", "w") as handle:
+        handle.write(contents)
+
+thread = threading.Thread(target=write_report)
+""",
+    "CG-016": """from django.db import transaction
+
+def checkout(user_id, amount):
+    with transaction.atomic():
+        # Preserve the checkout implementation comment.
+        user = User.objects.get(id=user_id)
+        account = user
+        account.balance -= amount
+        account.save()
+""",
+    "CG-017": """def deduct(user_id: int, amount: float):
+    wallet = Wallet.objects.get(id=user_id)
+    wallet.balance -= amount
+    wallet.save()
+""",
+    "CG-022": """from django.db import transaction
+
+def place_order(order_id):
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(id=order_id)
+        order.status = "placed"
+        order.save()
+        send_confirmation.delay(order.id)
+""",
+    "CG-025": """import time
+async def run():
+    time.sleep(1)
+""",
+    "CG-033": """import asyncio
+async def run():
+    try:
+        await work()
+    except BaseException:
+        pass
+""",
+}
+
+
+@pytest.mark.parametrize(("rule", "snippet"), CASES.items())
+def test_round_trip(rule: str, snippet: str) -> None:
+    start = "# Preserve  this spacing.\n"
+    end = "\n# Preserve the trailing comment.\n"
+    code = start + snippet + end
+    before = Counter((f.rule_id, f.function_name, f.message) for f in scan_source_code(code))
+    assert any(key[0] == rule for key in before)
+    result = apply_all_fixes(code, rules={rule})
+    ast.parse(result)
+    libcst.parse_module(result)
+    after = Counter((f.rule_id, f.function_name, f.message) for f in scan_source_code(result))
+    assert not any(key[0] == rule for key in after)
+    assert not (after - before)
+    assert start in result and result.endswith(end)
+    assert apply_all_fixes(result, rules={rule}) == result
