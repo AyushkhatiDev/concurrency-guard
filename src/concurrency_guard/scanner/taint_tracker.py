@@ -175,42 +175,44 @@ class _FunctionFlow:
 
 
 def _function_ast_by_key(
-    files: list[Path], graph: CallGraph
+    files: list[Path], graph: CallGraph, trees: dict[Path, ast.Module] | None = None,
 ) -> tuple[dict[str, Union[ast.FunctionDef, ast.AsyncFunctionDef]], dict[str, set[str]]]:
     """Map call-graph keys to AST definitions and module-level source names."""
     definitions: dict[str, Union[ast.FunctionDef, ast.AsyncFunctionDef]] = {}
     source_names: dict[str, set[str]] = {}
-    by_location = {(node.filename, node.name): key for key, node in graph.functions.items()}
+    by_location = {(node.filename, node.lineno): key for key, node in graph.functions.items()}
     for path in files:
         try:
-            tree = ast.parse(read_python_source(path), filename=str(path))
+            tree = trees.get(path) if trees is not None else ast.parse(read_python_source(path), filename=str(path))
+            if tree is None:
+                continue
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
             continue
         sources = _module_sources(tree)
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                key = by_location.get((str(path), node.name))
+                key = by_location.get((str(path), node.lineno))
                 if key:
                     definitions[key] = node
                     source_names[key] = sources
             elif isinstance(node, ast.ClassDef):
                 for method in node.body:
                     if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        key = by_location.get((str(path), method.name))
+                        key = by_location.get((str(path), method.lineno))
                         if key:
                             definitions[key] = method
                             source_names[key] = sources
     return definitions, source_names
 
 
-def find_tainted_shared_state_mutations(files: list[Path], graph: CallGraph, targets: set[Path] | None = None) -> list[TaintFinding]:
+def find_tainted_shared_state_mutations(files: list[Path], graph: CallGraph, targets: set[Path] | None = None, *, trees: dict[Path, ast.Module] | None = None) -> list[TaintFinding]:
     """Return CG-015 sink locations after fixed-point inter-procedural flow.
 
     Parameter taint is propagated along resolved graph call sites until stable.
     It is intentionally conservative: unsupported expressions do not invent a
     taint relationship, avoiding broad false positives.
     """
-    definitions, sources = _function_ast_by_key(files, graph)
+    definitions, sources = _function_ast_by_key(files, graph, trees)
     parameter_taint: dict[str, set[str]] = {key: set() for key in definitions}
     for _ in range(max(1, len(definitions))):
         changed = False

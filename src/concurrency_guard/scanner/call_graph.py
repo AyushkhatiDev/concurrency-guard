@@ -130,7 +130,8 @@ def _mutates_shared(function: Union[ast.FunctionDef, ast.AsyncFunctionDef], shar
     return False
 
 
-def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None) -> CallGraph:
+def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None,
+                     *, trees: Optional[dict[Path, ast.Module]] = None) -> CallGraph:
     """Build a graph for local calls and imports among ``files``.
 
     Calls that resolve to third-party packages are intentionally omitted. A
@@ -140,7 +141,9 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None) -> C
     parsed: list[tuple[Path, str, ast.Module]] = []
     for path in files:
         try:
-            parsed.append((path, _module_name(path, roots), ast.parse(read_python_source(path), filename=str(path))))
+            tree = trees.get(path) if trees is not None else ast.parse(read_python_source(path), filename=str(path))
+            if tree is not None:
+                parsed.append((path, _module_name(path, roots), tree))
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
             continue
 
@@ -148,19 +151,20 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None) -> C
     aliases_by_module: dict[str, dict[str, str]] = {}
     # Index module functions and class methods under stable Class.method names.
     for path, module, tree in parsed:
+        shared_names = _shared_names(tree)
         aliases_by_module[module] = _module_aliases(tree, module)
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 qualified = f"{module}.{node.name}".strip(".")
                 graph.functions[qualified] = FunctionNode(qualified, str(path), node.lineno, node.name, isinstance(node, ast.AsyncFunctionDef))
-                if _mutates_shared(node, _shared_names(tree)):
+                if _mutates_shared(node, shared_names):
                     graph.shared_mutations.add(qualified)
             elif isinstance(node, ast.ClassDef):
                 for method in node.body:
                     if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         qualified = f"{module}.{node.name}.{method.name}".strip(".")
                         graph.functions[qualified] = FunctionNode(qualified, str(path), method.lineno, method.name, isinstance(method, ast.AsyncFunctionDef))
-                        if _mutates_shared(method, _shared_names(tree)):
+                        if _mutates_shared(method, shared_names):
                             graph.shared_mutations.add(qualified)
 
     for _, module, tree in parsed:

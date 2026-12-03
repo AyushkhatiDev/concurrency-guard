@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def atomic_write_text(target: Path, content: str) -> None:
+def atomic_write_text(target: Path, content: str, *, encoding: str = "utf-8") -> None:
     """Write and synchronize a sibling temporary file before replacing the target."""
     target = target.resolve(strict=False)
     try:
@@ -19,7 +19,7 @@ def atomic_write_text(target: Path, content: str) -> None:
     temporary: Path | None = None
     try:
         with NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=target.parent, delete=False
+            mode="w", encoding=encoding, newline="", dir=target.parent, delete=False
         ) as stream:
             temporary = Path(stream.name)
             stream.write(content)

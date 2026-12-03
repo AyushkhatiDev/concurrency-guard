@@ -21,7 +21,7 @@ def validate_patch_syntax(patched_code: str) -> bool:
     try:
         ast.parse(patched_code)
         return True
-    except (SyntaxError, ValueError) as exc:
+    except (SyntaxError, ValueError, RecursionError) as exc:
         logger.error("Preflight syntax validation failed on generated patch: %s", exc)
         return False
 
@@ -129,7 +129,7 @@ class DiffGenerator:
                 patch_result = apply_all_fixes_with_report(source_code, rules=self.rules, dry_run=True)
                 patched_code = patch_result.code
                 skipped = patch_result.skipped
-        except (SyntaxError, ValueError) as exc:
+        except (SyntaxError, ValueError, RecursionError) as exc:
             logger.error("Preflight syntax validation failed on patch for '%s': %s", file_str, exc)
             return DiffResult(
                 original_code=source_code,

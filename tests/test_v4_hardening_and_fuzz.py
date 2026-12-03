@@ -72,7 +72,7 @@ def test_cache_does_not_overwrite_symlink_target(tmp_path: Path) -> None:
     outside.write_text("[]", encoding="utf-8")
     cache = FileCache(tmp_path / "cache")
     cache.cache_dir.mkdir()
-    key = cache.get_cache_key(source.read_bytes())
+    key = cache.get_cache_key(source.read_bytes(), filepath=source)
     (cache.cache_dir / f"{key}.json").symlink_to(outside)
 
     assert cache.get(source) is None
