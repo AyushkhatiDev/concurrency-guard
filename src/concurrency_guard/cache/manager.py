@@ -43,19 +43,20 @@ def compute_rules_hash(
     rules_path: Optional[Path] = None,
     custom_rules: Optional[list[dict[str, Any]]] = None,
     config: Optional[Any] = None,
+    ignore_pragma: bool = False,
 ) -> str:
     """Compute deterministic hash for rule and config configuration."""
     hasher = hashlib.sha256()
     if rules_path is not None and rules_path.is_file():
         try:
             hasher.update(rules_path.read_bytes())
-            return hasher.hexdigest()
+            hasher.update(b"\0")
         except OSError:
             pass
     if custom_rules is not None:
         try:
             hasher.update(json.dumps(custom_rules, sort_keys=True).encode("utf-8"))
-            return hasher.hexdigest()
+            hasher.update(b"\0")
         except (TypeError, ValueError):
             pass
     if config is not None:
@@ -66,7 +67,8 @@ def compute_rules_hash(
                 hasher.update(json.dumps(config, sort_keys=True).encode("utf-8"))
             except (TypeError, ValueError):
                 pass
-    hasher.update(b"builtin_rules_default_config_v2.13")
+    hasher.update(bytes([ignore_pragma]))
+    hasher.update(b"builtin_rules_cache_v3")
     return hasher.hexdigest()
 
 
@@ -92,6 +94,22 @@ def finding_to_dict(finding: Any) -> dict[str, Any]:
 def dict_to_finding(data: dict[str, Any]) -> ASTFinding:
     """Reconstruct an ASTFinding object from a cached dictionary."""
     from concurrency_guard.scanner.ast_rules import ASTFinding, EvidenceStep
+
+    if not isinstance(data, dict) or not isinstance(data.get("rule_id"), str):
+        raise TypeError("Invalid cached finding")
+    for attr in ("filename", "function_name", "message", "suggested_fix_hint", "confidence"):
+        if attr in data and not isinstance(data[attr], str):
+            raise ValueError(f"Invalid cached {attr}")
+    for attr in ("lineno", "end_lineno", "col_offset"):
+        if data.get(attr) is not None and type(data[attr]) is not int:
+            raise ValueError(f"Invalid cached {attr}")
+    evidence = data.get("evidence", [])
+    if not isinstance(evidence, list) or any(
+        not isinstance(step, dict) or not isinstance(step.get("file"), str)
+        or not isinstance(step.get("message"), str) or type(step.get("line")) is not int
+        or type(step.get("column")) is not int for step in evidence
+    ):
+        raise ValueError("Invalid cached evidence")
 
     return ASTFinding(
         rule_id=str(data.get("rule_id", "")),
@@ -232,9 +250,15 @@ class CacheManager:
                     if row is not None:
                         cached_hash, results_json = row[0], row[1]
                         if cached_hash == content_hash:
-                            loaded = json.loads(results_json)
-                            if isinstance(loaded, list):
-                                return [dict(item) for item in loaded if isinstance(item, dict)]
+                            try:
+                                loaded = json.loads(results_json)
+                                if not isinstance(loaded, list):
+                                    return None
+                                for item in loaded:
+                                    dict_to_finding(item)
+                                return loaded
+                            except (ValueError, TypeError, RecursionError, OverflowError):
+                                return None
                         return None
             except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
                 logger.warning(

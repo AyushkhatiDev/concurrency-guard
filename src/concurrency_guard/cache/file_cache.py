@@ -97,12 +97,14 @@ class FileCache:
         with self._lock:
             return self._misses
 
-    def get_cache_key(self, file_bytes: bytes, dependency_digest: Optional[str] = None) -> str:
+    def get_cache_key(
+        self, file_bytes: bytes, dependency_digest: Optional[str] = None, *, filepath: Optional[Path] = None,
+    ) -> str:
         """Compute the content-addressable SHA-256 key for a byte sequence."""
         return compute_cache_key(
             file_bytes=file_bytes,
             version=self.version,
-            flags=self.flags,
+            flags={**self.flags, "path": str(filepath.absolute())} if filepath is not None else self.flags,
             rules_hash=self.rules_hash,
             dependency_digest=dependency_digest,
         )
@@ -131,7 +133,7 @@ class FileCache:
         except OSError:
             return None
 
-        key = self.get_cache_key(file_bytes, dependency_digest=dependency_digest)
+        key = self.get_cache_key(file_bytes, dependency_digest, filepath=filepath)
         cache_file = self._entry(key)
 
         if cache_file is None or not cache_file.is_file():
@@ -143,16 +145,12 @@ class FileCache:
             raw_text = cache_file.read_text(encoding="utf-8")
             data = json.loads(raw_text)
             if isinstance(data, list):
-                findings = [dict_to_finding(item) for item in data if isinstance(item, dict)]
+                findings = [dict_to_finding(item) for item in data]
                 with self._lock:
                     self._hits += 1
                 return findings
-        except (json.JSONDecodeError, OSError, ValueError, KeyError) as exc:
-            logger.debug("Corrupted cache entry at '%s' (%s). Purging entry.", cache_file, exc)
-            try:
-                cache_file.unlink(missing_ok=True)
-            except OSError:
-                pass
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
+            logger.debug("Ignoring invalid cache entry at '%s' (%s).", cache_file, exc)
 
         with self._lock:
             self._misses += 1
@@ -173,7 +171,7 @@ class FileCache:
         except OSError:
             return
 
-        key = self.get_cache_key(file_bytes, dependency_digest=dependency_digest)
+        key = self.get_cache_key(file_bytes, dependency_digest, filepath=filepath)
 
         try:
             target_file = self._entry(key)

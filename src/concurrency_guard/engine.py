@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import concurrent.futures
 import hashlib
+import logging
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -45,6 +46,15 @@ class ParsedModule:
             resolved = path.resolve()
             source = read_python_source(resolved)
             tree = ast.parse(source, filename=str(resolved))
+            # Recursive visitors use multiple Python frames per AST level.
+            level: list[ast.AST] = [tree]
+            for _depth in range(128):
+                level = [child for node in level for child in ast.iter_child_nodes(node)]
+                if not level:
+                    break
+            else:
+                logging.getLogger(__name__).warning("Skipping %s: AST nesting exceeds analysis budget", path)
+                return None
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             return cls(path=resolved, source=source, tree=tree, sha256=digest)
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError, ValueError):
@@ -129,7 +139,10 @@ def scan_project_parallel(
             max_workers=max(1, effective_jobs),
         )
     else:
-        modules_map = parsed_modules
+        missing = [p for p in file_paths if p not in parsed_modules and p.resolve() not in parsed_modules]
+        modules_map = {**parsed_modules, **parse_modules_parallel(missing, max_workers=effective_jobs)}
+
+    file_paths = [p for p in file_paths if p in modules_map or p.resolve() in modules_map]
 
     plugins = []
     if config is not None and getattr(config, "allow_plugins", False) and config.plugins:
@@ -151,36 +164,7 @@ def scan_project_parallel(
         )
 
     findings: list[ASTFinding] = []
-    uncached_files: list[Path] = []
-
-    # Step 3: Check cache
-    if cache_manager is not None:
-        for file_path in file_paths:
-            dep_digest = project_graph.get_dependency_digest(file_path) if project_graph is not None else None
-            cached: Optional[list[ASTFinding]] = None
-            if hasattr(cache_manager, "get"):
-                try:
-                    cached = cache_manager.get(file_path, dependency_digest=dep_digest)
-                except TypeError:
-                    cached = cache_manager.get(file_path)
-            elif hasattr(cache_manager, "get_cached_findings"):
-                try:
-                    raw_cached = cache_manager.get_cached_findings(file_path, dependency_digest=dep_digest)
-                except TypeError:
-                    raw_cached = cache_manager.get_cached_findings(file_path)
-                if raw_cached is not None:
-                    from concurrency_guard.cache.manager import dict_to_finding
-
-                    cached = [dict_to_finding(d) for d in raw_cached]
-
-            if cached is not None:
-                findings.extend(active_filter.filter_findings(cached, file_path=file_path))
-            else:
-                uncached_files.append(file_path)
-    else:
-        uncached_files = list(file_paths)
-
-    # Step 4: Scan uncached files (parallel when effective_jobs > 1 and files > 1)
+    # scan_file handles cache hits and misses using the same parsed module.
     def _scan_one(fp: Path) -> list[ASTFinding]:
         resolved = fp.resolve()
         pm = modules_map.get(resolved) or modules_map.get(fp)
@@ -194,15 +178,15 @@ def scan_project_parallel(
             parsed_module=pm,
         )
 
-    if uncached_files:
-        if effective_jobs > 1 and len(uncached_files) > 1:
+    if file_paths:
+        if effective_jobs > 1 and len(file_paths) > 1:
             with concurrent.futures.ThreadPoolExecutor(max_workers=effective_jobs) as executor:
-                futures_map = {executor.submit(_scan_one, fp): fp for fp in uncached_files}
+                futures_map = {executor.submit(_scan_one, fp): fp for fp in file_paths}
                 for future in concurrent.futures.as_completed(futures_map):
                     file_findings = future.result()
                     findings.extend(file_findings)
         else:
-            for fp in uncached_files:
+            for fp in file_paths:
                 findings.extend(_scan_one(fp))
 
     targets = {path.resolve() for path in file_paths}
@@ -216,8 +200,9 @@ def scan_project_parallel(
 
     # Step 5: Taint tracking & inter-procedural shared state hazards
     context_paths = sorted(set(modules_map) | targets) if targets else []
-    graph = build_call_graph(context_paths, roots=roots)
-    taint_findings = find_tainted_shared_state_mutations(context_paths, graph, targets=targets)
+    trees = {p: module.tree for p, module in modules_map.items()}
+    graph = build_call_graph(context_paths, roots=roots, trees=trees)
+    taint_findings = find_tainted_shared_state_mutations(context_paths, graph, targets=targets, trees=trees)
     for finding in taint_findings:
         if not active_filter.should_suppress("CG-015", Path(finding.filename), finding.lineno):
             findings.append(

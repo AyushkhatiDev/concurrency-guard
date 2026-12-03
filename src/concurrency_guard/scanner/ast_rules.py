@@ -626,13 +626,16 @@ def _django_manager_call(call: ast.AST) -> tuple[bool, bool]:
     method = call.func.attr
     if method not in {"get", "first", "last", "aget", "afirst", "alast"}:
         return False, False
-    manager_name = _expr_name(call.func.value)
-    chain = manager_name.split(".")
-    is_model_chain = bool(chain and chain[0][:1].isupper() and len(chain) >= 2)
-    is_django_manager = ".objects" in manager_name or manager_name == "objects" or is_model_chain
-    has_row_lock = any(
-        isinstance(child, ast.Attribute) and child.attr == "select_for_update"
-        for child in ast.walk(call)
+    receiver = call.func.value
+    has_row_lock = False
+    while isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Attribute):
+        has_row_lock |= receiver.func.attr == "select_for_update"
+        receiver = receiver.func.value
+    manager = _expr_name(receiver)
+    is_django_manager = (
+        manager == "objects"
+        or manager.endswith(".objects")
+        or isinstance(receiver, ast.Attribute) and _expr_name(receiver.value).split(".")[-1][:1].isupper()
     )
     return is_django_manager, has_row_lock
 
@@ -3021,6 +3024,9 @@ def scan_file(
 ) -> list[ASTFinding]:
     """Scan a Python file for concurrency vulnerabilities, skipping unparseable files."""
     dep_digest = project_graph.get_dependency_digest(file_path) if project_graph is not None else None
+    if parsed_module is not None and hasattr(parsed_module, "sha256"):
+        # A concurrent edit can change the bytes read by the cache between get and set.
+        dep_digest = f"{dep_digest or ''}:{parsed_module.sha256}"
     if cache_manager is not None:
         cached: Optional[list[ASTFinding]] = None
         if hasattr(cache_manager, "get"):

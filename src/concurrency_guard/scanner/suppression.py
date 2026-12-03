@@ -35,11 +35,10 @@ def parse_rules(raw_rules: Optional[str]) -> set[str]:
 
 def extract_comments_from_source(source_code: str) -> list[tuple[int, str]]:
     """Extract comment tokens with 1-based line numbers, ignoring string literals."""
-    source_bytes = source_code.encode("utf-8")
-    readline = io.BytesIO(source_bytes).readline
+    readline = io.StringIO(source_code).readline
     comments: list[tuple[int, str]] = []
     try:
-        for tok in tokenize.tokenize(readline):
+        for tok in tokenize.generate_tokens(readline):
             if tok.type == tokenize.COMMENT:
                 comments.append((tok.start[0], tok.string))
     except (tokenize.TokenError, IndentationError, SyntaxError, UnicodeDecodeError):
@@ -119,6 +118,33 @@ class SuppressionFilter:
             for start_line in starts:
                 block_rules.append((start_line, total_lines, {r}))
 
+        if line_rules:
+            # Bind continuation-line and decorator pragmas to their statement.
+            first = 0
+            decorators: set[str] = set()
+            decorated = False
+            try:
+                for tok in tokenize.generate_tokens(io.StringIO(source_code).readline):
+                    if tok.type in (tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT, tokenize.NL):
+                        continue
+                    if tok.type == tokenize.NEWLINE:
+                        if first:
+                            rules = set[str]().union(*(line_rules.get(n, set()) for n in range(first, tok.end[0] + 1)))
+                            if decorated:
+                                decorators.update(rules)
+                            else:
+                                rules.update(decorators)
+                                decorators.clear()
+                            if rules:
+                                for line in range(first, tok.end[0] + 1):
+                                    line_rules[line].update(rules)
+                        first = 0
+                    elif not first:
+                        first = tok.start[0]
+                        decorated = tok.string == "@"
+            except (tokenize.TokenError, IndentationError):
+                pass
+
         record = FileSuppressionRecord(
             file_rules=file_rules,
             line_rules=dict(line_rules),
@@ -170,18 +196,12 @@ class SuppressionFilter:
         if "*" in record.file_rules or rule_upper in record.file_rules:
             return True
 
-        end_line = end_line_number if end_line_number is not None and end_line_number >= line_number else line_number
+        target_rules = record.line_rules.get(line_number, set())
+        if "*" in target_rules or rule_upper in target_rules:
+            return True
 
-        # 2. Line-level suppression (checked across any line in the finding's span)
-        for ln in range(line_number, end_line + 1):
-            if ln in record.line_rules:
-                target_rules = record.line_rules[ln]
-                if "*" in target_rules or rule_upper in target_rules:
-                    return True
-
-        # 3. Block-level suppression (overlaps with [line_number, end_line])
         for start, end, block_rules in record.block_rules:
-            if not (end < line_number or start > end_line) and ("*" in block_rules or rule_upper in block_rules):
+            if start <= line_number <= end and ("*" in block_rules or rule_upper in block_rules):
                 return True
 
         return False
