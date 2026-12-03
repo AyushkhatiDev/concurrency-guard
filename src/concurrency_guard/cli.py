@@ -78,6 +78,7 @@ from concurrency_guard.scanner.ast_rules import (
 from concurrency_guard.scanner.git_filter import get_changed_python_files
 from concurrency_guard.scanner.suppression import SuppressionFilter
 from concurrency_guard.simulator import InterleavingTrace, simulate_finding
+from concurrency_guard.source_io import read_patch_source
 from concurrency_guard.watch import watch_project
 
 app = typer.Typer(no_args_is_help=True, help="Deterministic Concurrency & Idempotency Verifier")
@@ -290,7 +291,7 @@ def scan(
             raise typer.BadParameter("cannot combine with --changed-only or --base-ref", param_hint="--diff-base")
         root = path if path.is_dir() else path.parent
         parsed = parse_modules_parallel(py_files)
-        diff_graph = ProjectSymbolGraph.build(py_files, roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names)
+        diff_graph = ProjectSymbolGraph.build(list(parsed), roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names)
         try:
             impacted = impacted_python_paths(root, diff_base, py_files, diff_graph)
         except ValueError as error:
@@ -300,7 +301,7 @@ def scan(
 
     cache_mgr: Optional[Any] = None
     target_cache_dir = cache_dir or DEFAULT_CACHE_DIR
-    rules_hash = compute_rules_hash(rules_path=effective_rules, custom_rules=custom_rules, config=config)
+    rules_hash = compute_rules_hash(rules_path=effective_rules, custom_rules=custom_rules, config=config, ignore_pragma=ignore_pragma)
 
     if clear_cache:
         FileCache(cache_dir=target_cache_dir, enabled=True).clear()
@@ -1198,8 +1199,8 @@ def fix(
             continue
 
         try:
-            source_code = target.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError):
+            source_code, source_encoding = read_patch_source(target)
+        except (OSError, UnicodeDecodeError, SyntaxError):
             continue
 
         initial_findings = scan_file(target)
@@ -1272,7 +1273,7 @@ def fix(
                 "error_message": None,
             })
             if is_modified and should_write:
-                atomic_write_text(target, patched_code)
+                atomic_write_text(target, patched_code, encoding=source_encoding)
             continue
 
         if show_diff:
@@ -1282,7 +1283,7 @@ def fix(
                 if not colored.endswith("\n"):
                     sys.stdout.write("\n")
             if is_modified and should_write:
-                atomic_write_text(target, patched_code)
+                atomic_write_text(target, patched_code, encoding=source_encoding)
             continue
 
         if check and not show_diff:
@@ -1350,7 +1351,7 @@ def fix(
         )
 
         if should_write:
-            atomic_write_text(target, patched_code)
+            atomic_write_text(target, patched_code, encoding=source_encoding)
             console.print(
                 Panel(
                     f"[bold green]✔ Successfully wrote patched code to {target}[/bold green]",

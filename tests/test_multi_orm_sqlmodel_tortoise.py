@@ -148,7 +148,7 @@ async def get_wallets(user_ids: list[int]):
 
 
 def test_tortoise_libcst_autofix_filter_first() -> None:
-    """Verifies auto-fix transforms await Wallet.filter(...).first() into select_for_update().first()."""
+    """Leave model-level queries for transaction-aware manual remediation."""
     code = """
 async def debit_wallet(user_id: int, amount: float):
     wallet = await Wallet.filter(user_id=user_id).first()
@@ -156,13 +156,13 @@ async def debit_wallet(user_id: int, amount: float):
     await wallet.save()
 """
     patched = apply_all_fixes(code, rules={"CG-001"})
-    assert "Wallet.filter(user_id=user_id).select_for_update().first()" in patched
+    assert patched == code
     ast.parse(patched)
-    assert not any(f.rule_id == "CG-001" for f in scan_source_code(patched))
+    assert any(f.rule_id == "CG-001" for f in scan_source_code(patched))
 
 
 def test_tortoise_libcst_autofix_get() -> None:
-    """Verifies auto-fix transforms await Wallet.get(...) into Wallet.select_for_update().get(...)."""
+    """Leave model-level queries for transaction-aware manual remediation."""
     code = """
 async def debit_wallet(user_id: int, amount: float):
     wallet = await Wallet.get(user_id=user_id)
@@ -170,9 +170,9 @@ async def debit_wallet(user_id: int, amount: float):
     await wallet.save()
 """
     patched = apply_all_fixes(code, rules={"CG-001"})
-    assert "Wallet.select_for_update().get(user_id=user_id)" in patched
+    assert patched == code
     ast.parse(patched)
-    assert not any(f.rule_id == "CG-001" for f in scan_source_code(patched))
+    assert any(f.rule_id == "CG-001" for f in scan_source_code(patched))
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +205,7 @@ async def debit_wallet(user_id: int, amount: float):
     first_pass = apply_all_fixes(code, rules={"CG-001"})
     second_pass = apply_all_fixes(first_pass, rules={"CG-001"})
     assert first_pass == second_pass
-    assert first_pass.count(".select_for_update()") == 1
+    assert first_pass == code
 
 
 def test_tortoise_chained_filter_order_by_autofix() -> None:
@@ -220,6 +220,4 @@ async def get_latest_txn(user_id: int):
     assert any(f.rule_id == "CG-001" for f in findings)
 
     patched = apply_all_fixes(code, rules={"CG-001"})
-    assert "Transaction.filter(user_id=user_id).order_by(\"-timestamp\").select_for_update().first()" in patched
-    ast.parse(patched)
-    assert not any(f.rule_id == "CG-001" for f in scan_source_code(patched))
+    assert patched == code

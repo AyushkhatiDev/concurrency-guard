@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import tokenize
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from io import StringIO
@@ -18,6 +19,7 @@ from libcst.metadata import MetadataWrapper, ParentNodeProvider, PositionProvide
 from concurrency_guard.atomic_io import atomic_write_text
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
 from concurrency_guard.scanner.suppression import SuppressionFilter
+from concurrency_guard.source_io import read_patch_source
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,8 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
         function = candidates[0]
         if _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
+        elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
         elif rule_id == "CG-022" and not _finding_is_inside_atomic(function, lineno):
@@ -161,15 +165,6 @@ def _chain_has_with_for_update(node: cst.CSTNode) -> bool:
             curr = curr.value
         else:
             break
-    return False
-
-
-def _is_capitalized_name_or_attr(node: cst.CSTNode) -> bool:
-    """Check if CST node represents a capitalized class/model name or attribute."""
-    if isinstance(node, cst.Name):
-        return bool(node.value and node.value[0].isupper())
-    if isinstance(node, cst.Attribute):
-        return bool(node.attr.value and node.attr.value[0].isupper())
     return False
 
 
@@ -395,7 +390,10 @@ class FileLockTransformer(cst.CSTTransformer):
             return updated_node
         open_item = next(item for item in original_node.items if _is_write_open(item))
         assert isinstance(open_item.item, cst.Call) and open_item.item.args
-        path = cst.Module([]).code_for_node(open_item.item.args[0].value)
+        literal = open_item.item.args[0].value
+        if not isinstance(literal, cst.SimpleString) or not isinstance(literal.evaluated_value, str):
+            return updated_node
+        path = cst.Module([]).code_for_node(literal)
         wrapper = cst.parse_statement(f"with FileLock({path} + '.lock'):\n    pass\n")
         assert isinstance(wrapper, cst.With)
         return wrapper.with_changes(body=cst.IndentedBlock(body=(updated_node,)))
@@ -451,65 +449,7 @@ class WithForUpdateTransformer(cst.CSTTransformer):
                 args=[],
             )
 
-        # 2. Tortoise ORM model queries
-        if _chain_has_with_for_update(original_node) or _chain_has_with_for_update(updated_node):
-            return updated_node
-
-        func = updated_node.func
-        if isinstance(func, cst.Attribute):
-            attr_name = func.attr.value
-            tortoise_fetch_methods = ("first", "one", "all", "one_or_none", "get", "get_or_none")
-            tortoise_qs_methods = (
-                "filter",
-                "all",
-                "exclude",
-                "order_by",
-                "limit",
-                "offset",
-                "distinct",
-                "select_related",
-                "prefetch_related",
-            )
-
-            # Case 2A: Model.get(...) or Model.get_or_none(...) -> Model.select_for_update().get(...)
-            if attr_name in ("get", "get_or_none") and _is_capitalized_name_or_attr(func.value):
-                locked_model = cst.Call(
-                    func=cst.Attribute(value=func.value, attr=cst.Name("select_for_update")),
-                    args=[],
-                )
-                return updated_node.with_changes(func=func.with_changes(value=locked_model))
-
-            # Case 2B: Model.filter(...).first() or .all() -> Model.filter(...).select_for_update().first()
-            if attr_name in tortoise_fetch_methods:
-                inner_call = func.value
-                if (
-                    isinstance(inner_call, cst.Call)
-                    and isinstance(inner_call.func, cst.Attribute)
-                    and inner_call.func.attr.value in tortoise_qs_methods
-                ):
-                    root: Optional[cst.CSTNode] = inner_call.func.value
-                    while isinstance(root, cst.Call) and isinstance(root.func, cst.Attribute):
-                        root = root.func.value
-                    if root is not None and _is_capitalized_name_or_attr(root):
-                        locked_inner = cst.Call(
-                            func=cst.Attribute(value=inner_call, attr=cst.Name("select_for_update")),
-                            args=[],
-                        )
-                        return updated_node.with_changes(func=func.with_changes(value=locked_inner))
-
-            # Case 2C: Standalone Model.filter(...) without chaining
-            if attr_name in tortoise_qs_methods:
-                parent = self.get_metadata(ParentNodeProvider, original_node)
-                if not (isinstance(parent, cst.Attribute) and parent.value is original_node):
-                    root_c: Optional[cst.CSTNode] = func.value
-                    while isinstance(root_c, cst.Call) and isinstance(root_c.func, cst.Attribute):
-                        root_c = root_c.func.value
-                    if root_c is not None and _is_capitalized_name_or_attr(root_c):
-                        return cst.Call(
-                            func=cst.Attribute(value=updated_node, attr=cst.Name("select_for_update")),
-                            args=[],
-                        )
-
+        # A model-level row lock needs a transaction spanning the subsequent save.
         return updated_node
 
 
@@ -1025,6 +965,7 @@ def apply_all_fixes_with_report(
     filepath: Optional[Union[Path, str]] = None,
     dry_run: bool = False,
     write_to_disk: bool = True,
+    encoding: str = "utf-8",
 ) -> PatchResult:
     """Apply only statically validated fixes and report skipped targets."""
     if selected_rules is not None:
@@ -1049,6 +990,17 @@ def apply_all_fixes_with_report(
     suppressions = SuppressionFilter()
     skipped: list[PatchSkip] = []
 
+    scanned_revision: str | None = None
+    revision_findings: list[ASTFinding] = []
+
+    def analyze(code: str) -> list[ASTFinding]:
+        nonlocal scanned_revision, revision_findings
+        if code != scanned_revision:
+            suppressions.parse_source(code, filepath="<memory>")
+            revision_findings = suppressions.filter_findings(scan_source_code(code), file_path=None)
+            scanned_revision = code
+        return revision_findings
+
     def _verify_gate(
         candidate_code: str,
         previous_code: str,
@@ -1065,10 +1017,12 @@ def apply_all_fixes_with_report(
         If verification fails, abort patching candidate and return previous_code.
         """
         if candidate_code == previous_code:
-            return candidate_code
+            skipped.extend(PatchSkip(rule_id, fn, 0, "No verified rewrite for this pattern.")
+                           for fn in sorted(target_funcs))
+            return previous_code
 
         try:
-            ast.parse(candidate_code)
+            compile(candidate_code, str(filepath or "<memory>"), "exec")
             cst.parse_module(candidate_code)
         except Exception as exc:  # noqa: BLE001
             for fn in target_funcs:
@@ -1083,13 +1037,19 @@ def apply_all_fixes_with_report(
             return previous_code
 
         try:
-            verification_filter = SuppressionFilter()
-            verification_filter.parse_source(candidate_code, filepath="<memory>")
-            remaining = verification_filter.filter_findings(scan_source_code(candidate_code), file_path=None)
+            before = analyze(previous_code)
+            remaining = analyze(candidate_code)
+
+            def counts(items: list[ASTFinding]) -> Counter[tuple[str, str, str]]:
+                return Counter((f.rule_id, f.function_name, f.message) for f in items)
+
+            if counts(remaining) - counts(before):
+                skipped.extend(PatchSkip(rule_id, fn, 0, "Rewrite introduces a new finding.")
+                               for fn in sorted(target_funcs))
+                return previous_code
             unresolved = [f for f in remaining if f.rule_id == rule_id and f.function_name in target_funcs]
             if target_lines is not None:
                 # A manual-only handler may remain in the same function after line shifts.
-                before = scan_source_code(previous_code)
                 untargeted = {(f.function_name, f.lineno) for f in before
                               if f.rule_id == rule_id and f.lineno not in target_lines}
                 matches = SequenceMatcher(None, previous_code.splitlines(), candidate_code.splitlines(),
@@ -1116,9 +1076,10 @@ def apply_all_fixes_with_report(
         return candidate_code
 
     def targets_for(rule_id: str) -> set[str]:
-        suppressions.parse_source(current_code, filepath="<memory>")
-        current_findings = suppressions.filter_findings(scan_source_code(current_code), file_path=None)
+        current_findings = analyze(current_code)
         matches = [finding for finding in current_findings if finding.rule_id == rule_id]
+        if not matches:
+            return set()
         targets, skipped_targets = _preflight_targets(current_code, rule_id, matches)
         skipped.extend(skipped_targets)
         return targets
@@ -1218,15 +1179,14 @@ def apply_all_fixes_with_report(
             current_code = _verify_gate(candidate, current_code, "CG-025", targets)
 
     if "CG-033" in effective_rules:
-        suppressions.parse_source(current_code, filepath="<memory>")
-        findings = suppressions.filter_findings(scan_source_code(current_code), file_path=None)
+        findings = analyze(current_code)
         cancellation = [finding for finding in findings if finding.rule_id == "CG-033"]
         safe_lines = {
             h.lineno for h in ast.walk(ast.parse(current_code)) if isinstance(h, ast.ExceptHandler)
             and (h.type is None or ast.unparse(h.type) in {"BaseException", "builtins.BaseException"})
             and all(isinstance(stmt, ast.Pass) or isinstance(stmt, ast.Return)
                     and (stmt.value is None or isinstance(stmt.value, ast.Constant)) for stmt in h.body)
-        }
+        } if cancellation else set()
         for finding in cancellation:
             if finding.lineno not in safe_lines:
                 skipped.append(PatchSkip("CG-033", finding.function_name, finding.lineno,
@@ -1255,9 +1215,6 @@ def apply_all_fixes_with_report(
                 {finding.lineno for finding in cancellation},
             )
 
-    ast.parse(current_code)
-    cst.parse_module(current_code)
-
     modified = (current_code != source_code)
     diff = ""
     if modified:
@@ -1279,7 +1236,7 @@ def apply_all_fixes_with_report(
         )
 
     if modified and filepath is not None and not dry_run and write_to_disk:
-        atomic_write_text(Path(filepath), current_code)
+        atomic_write_text(Path(filepath), current_code, encoding=encoding)
 
     return PatchResult(
         code=current_code,
@@ -1313,7 +1270,10 @@ def fix_file(
 ) -> PatchResult:
     """Read file, apply fixes in-memory, generate diff, and optionally write back to disk."""
     path = Path(file_path)
-    source_code = path.read_text(encoding="utf-8-sig")
+    source_code, encoding = read_patch_source(path)
+    if dry_run or not write_to_disk:
+        # Preserve the normalized text contract used by cloud suggestion anchors.
+        source_code = source_code.replace("\r\n", "\n").replace("\r", "\n")
     return apply_all_fixes_with_report(
         source_code=source_code,
         rules=rules,
@@ -1321,6 +1281,7 @@ def fix_file(
         filepath=path,
         dry_run=dry_run,
         write_to_disk=write_to_disk,
+        encoding=encoding,
     )
 
 
