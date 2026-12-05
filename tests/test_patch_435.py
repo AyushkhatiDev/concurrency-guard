@@ -10,3 +10,11 @@ def test_watch_reads_encoding_cookie(tmp_path: Path) -> None:
     path.write_bytes(b"# coding: latin-1\n# caf\xe9\nimport time\nasync def job(): time.sleep(1)\n")
     findings, errors = _scan_files([path])
     assert not errors and [f.rule_id for f in findings] == ["CG-025"]
+
+
+def test_watch_uses_inline_suppressions(tmp_path: Path) -> None:
+    from concurrency_guard.watch import _scan_files
+
+    path = tmp_path / "job.py"
+    path.write_text("import time\nasync def job():\n    time.sleep(1)  # cg:ignore[CG-025]\n")
+    assert _scan_files([path]) == ([], [])

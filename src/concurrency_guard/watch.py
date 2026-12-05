@@ -22,6 +22,7 @@ from concurrency_guard.scanner.ast_rules import (
 )
 
 
+from concurrency_guard.scanner.suppression import SuppressionFilter
 from concurrency_guard.source_io import read_python_source
 
 
@@ -117,7 +118,9 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
                 filename=str(path),
                 config=config,
             )
-            findings.extend(file_findings)
+            suppressions = SuppressionFilter()
+            suppressions.parse_source(source, filepath=path)
+            findings.extend(suppressions.filter_findings(file_findings, file_path=path))
         except SyntaxError:
             pass
         except Exception as err:  # noqa: BLE001
