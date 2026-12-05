@@ -1,0 +1,12 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def test_watch_reads_encoding_cookie(tmp_path: Path) -> None:
+    from concurrency_guard.watch import _scan_files
+
+    path = tmp_path / "job.py"
+    path.write_bytes(b"# coding: latin-1\n# caf\xe9\nimport time\nasync def job(): time.sleep(1)\n")
+    findings, errors = _scan_files([path])
+    assert not errors and [f.rule_id for f in findings] == ["CG-025"]

@@ -22,6 +22,9 @@ from concurrency_guard.scanner.ast_rules import (
 )
 
 
+from concurrency_guard.source_io import read_python_source
+
+
 @dataclass(frozen=True)
 class FileSnapshot:
     """Snapshot of a file's modification state."""
@@ -103,8 +106,8 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
 
     for path in files:
         try:
-            source = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as err:
+            source = read_python_source(path)
+        except (OSError, UnicodeError, SyntaxError) as err:
             errors.append(f"Could not read {path}: {err}")
             continue
 
