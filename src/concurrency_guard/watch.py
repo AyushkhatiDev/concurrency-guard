@@ -121,8 +121,8 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
             suppressions = SuppressionFilter()
             suppressions.parse_source(source, filepath=path)
             findings.extend(suppressions.filter_findings(file_findings, file_path=path))
-        except SyntaxError:
-            pass
+        except SyntaxError as err:
+            errors.append(f"Syntax error in {path} at line {err.lineno}: {err.msg}")
         except Exception as err:  # noqa: BLE001
             errors.append(f"Scan error in {path}: {err}")
 

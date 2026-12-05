@@ -18,3 +18,12 @@ def test_watch_uses_inline_suppressions(tmp_path: Path) -> None:
     path = tmp_path / "job.py"
     path.write_text("import time\nasync def job():\n    time.sleep(1)  # cg:ignore[CG-025]\n")
     assert _scan_files([path]) == ([], [])
+
+
+def test_watch_reports_syntax_failure(tmp_path: Path) -> None:
+    from concurrency_guard.watch import _scan_files
+
+    path = tmp_path / "bad.py"
+    path.write_text("def :")
+    _, errors = _scan_files([path])
+    assert len(errors) == 1 and str(path) in errors[0]
