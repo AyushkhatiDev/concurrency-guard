@@ -58,3 +58,17 @@ def test_failed_digest_is_not_a_snapshot(tmp_path: Path) -> None:
     path.touch()
     with patch("concurrency_guard.watch._compute_sha256", return_value=""):
         assert _snapshot_file(path) is None
+
+
+def test_watch_autofix_uses_enabled_rules(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from concurrency_guard.config import CGuardConfig
+    from concurrency_guard.watch import watch_project
+
+    job = tmp_path / "work.py"
+    job.write_text("import time\nasync def job(): time.sleep(1)\n")
+    (tmp_path / "clean.py").write_text("pass")
+    with patch("concurrency_guard.patcher.cst_fixer.fix_file") as fix:
+        watch_project(tmp_path, once=True, auto_fix=True, config=CGuardConfig(select=["CG-025"]))
+    fix.assert_called_once_with(job, rules={"CG-025"}, dry_run=False, write_to_disk=True)

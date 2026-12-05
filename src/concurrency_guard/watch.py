@@ -252,13 +252,16 @@ def watch_project(
         findings, errors = _scan_files(changed_files, config=config)
 
         if auto_fix and findings:
-            try:
-                from concurrency_guard.patcher.cst_fixer import fix_file
+            from concurrency_guard.patcher.cst_fixer import fix_file
 
-                for changed_path in changed_files:
-                    fix_file(changed_path, dry_run=False, write_to_disk=True)
-            except Exception as err:  # noqa: BLE001
-                errors.append(f"Auto-fix error: {err}")
+            selected: dict[Path, set[str]] = {}
+            for finding in findings:
+                selected.setdefault(Path(finding.filename), set()).add(finding.rule_id)
+            for changed_path, rule_ids in selected.items():
+                try:
+                    fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                except Exception as err:  # noqa: BLE001
+                    errors.append(f"Auto-fix error in {changed_path}: {err}")
 
         elapsed = (time.perf_counter() - start) * 1000
 
