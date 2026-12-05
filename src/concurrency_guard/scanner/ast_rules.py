@@ -2515,13 +2515,21 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
+        # Lambda bodies execute when the callback is invoked. Ordinary call
+        # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()
-        for n in local_nodes:
-            if isinstance(n, ast.Call):
-                cname = _expr_name(n.func).lower()
-                if any(k in cname for k in ("to_thread", "run_in_executor", "run_sync")):
-                    for child in ast.walk(n):
-                        sanitized_ids.add(id(child))
+        for call in local_nodes:
+            if not isinstance(call, ast.Call):
+                continue
+            callee = _expr_name(call.func)
+            if callee.endswith(".run_in_executor"):
+                index = 1
+            elif callee in {"asyncio.to_thread", "anyio.to_thread.run_sync"}:
+                index = 0
+            else:
+                continue
+            if index < len(call.args) and isinstance(callback := call.args[index], ast.Lambda):
+                sanitized_ids.update(id(child) for child in ast.walk(callback.body))
 
         reported_lines: set[int] = set()
         for n in local_nodes:
@@ -2537,7 +2545,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_lower == "time.sleep" or (isinstance(n.func, ast.Name) and n.func.id == "sleep"):
+            if call_lower == "time.sleep" or (isinstance(n.func, ast.Name) and n.func.id == "sleep"
+                                              and self.asyncio_aliases.get("sleep") != "asyncio.sleep"):
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "

@@ -1776,6 +1776,7 @@ def watch(
         0.5,
         "--interval",
         "-i",
+        min=0.0,
         help="Polling interval in seconds between file system checks.",
     ),
     once: bool = typer.Option(
@@ -1787,6 +1788,7 @@ def watch(
         None,
         "--max-cycles",
         "-n",
+        min=1,
         help="Maximum number of watch cycles before exiting (None = infinite).",
     ),
     auto_fix: bool = typer.Option(
@@ -1808,8 +1810,8 @@ def watch(
     """
     try:
         config = load_cguard_config(start_path=path, config_path=config_file)
-    except (FileNotFoundError, ValueError):
-        config = None
+    except (FileNotFoundError, ValueError) as error:
+        raise typer.BadParameter(str(error), param_hint="--config") from error
 
     if not once and max_cycles is None:
         console.print(
@@ -1830,6 +1832,8 @@ def watch(
             auto_fix=auto_fix,
             config=config,
         )
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
     except KeyboardInterrupt:
         console.print("\n[bold yellow]Watch mode interrupted.[/bold yellow]")
         raise typer.Exit(code=0) from None

@@ -18,13 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
 
+from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 
 if TYPE_CHECKING:
     from concurrency_guard.scanner.ast_rules import ASTFinding
 
 GITHUB_API_BASE = "https://api.github.com"
-USER_AGENT = "ConcurrencyGuard-ReviewBot/3.3.0"
+USER_AGENT = f"ConcurrencyGuard-ReviewBot/{__version__}"
 
 RULE_EXPLANATIONS: dict[str, str] = {
     "CG-001": (

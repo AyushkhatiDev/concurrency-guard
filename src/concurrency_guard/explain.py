@@ -17,7 +17,7 @@ EXAMPLES = {
     "CG-009": ("path.write_text(content)", "atomic_write_text(path, content)"),
     "CG-010": ("open('/tmp/job.tmp', 'w')", "tempfile.NamedTemporaryFile()"),
     "CG-011": ("if not r.exists(key): r.set(key, value)", "r.set(key, value, nx=True)"),
-    "CG-012": ("cache.delete(key)\ndb.commit()", "transaction.on_commit(lambda: cache.delete(key))"),
+    "CG-012": ("value = memcache.get(key)\nmemcache.set(key, value + 1)", "memcache.incr(key, 1)"),
     "CG-013": ("with lock_b, lock_a: update()", "with lock_a, lock_b: update()  # same order in every thread"),
     "CG-014": ("worker.update_shared()", "with shared_lock:\n    worker.update_shared()"),
     "CG-015": ("alias = shared\nalias[key] += 1", "with lock:\n    shared[key] += 1"),

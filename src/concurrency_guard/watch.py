@@ -20,6 +20,8 @@ from concurrency_guard.scanner.ast_rules import (
     discover_python_files,
     scan_source_code,
 )
+from concurrency_guard.scanner.suppression import SuppressionFilter
+from concurrency_guard.source_io import read_python_source
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ def _snapshot_file(path: Path) -> Optional[FileSnapshot]:
     except OSError:
         return None
     sha = _compute_sha256(path)
+    if not sha:
+        return None
     return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha)
 
 
@@ -89,7 +93,7 @@ def _detect_changes(
         if prev is None:
             # New file
             changed.append(path)
-        elif prev.mtime_ns != snap.mtime_ns or prev.sha256 != snap.sha256:
+        elif prev.sha256 != snap.sha256:
             # Modified file
             changed.append(path)
 
@@ -103,8 +107,8 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
 
     for path in files:
         try:
-            source = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as err:
+            source = read_python_source(path)
+        except (OSError, UnicodeError, SyntaxError) as err:
             errors.append(f"Could not read {path}: {err}")
             continue
 
@@ -114,9 +118,11 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
                 filename=str(path),
                 config=config,
             )
-            findings.extend(file_findings)
-        except SyntaxError:
-            pass
+            suppressions = SuppressionFilter()
+            suppressions.parse_source(source, filepath=path)
+            findings.extend(suppressions.filter_findings(file_findings, file_path=path))
+        except SyntaxError as err:
+            errors.append(f"Syntax error in {path} at line {err.lineno}: {err.msg}")
         except Exception as err:  # noqa: BLE001
             errors.append(f"Scan error in {path}: {err}")
 
@@ -161,6 +167,8 @@ def _format_terminal_output(
             lines.append(f"\033[1;31m{summary}\033[0m")
         else:
             lines.append(summary)
+    elif result.errors:
+        lines.append("  Scan incomplete. See errors above.")
     else:
         summary = "  ✔ No concurrency issues found"
         if colorize:
@@ -197,6 +205,10 @@ def watch_project(
     Returns:
         List of WatchResult for each completed cycle.
     """
+    if not 0 <= interval < float("inf"):
+        raise ValueError("Polling interval must be finite and non-negative")
+    if max_cycles is not None and max_cycles < 1:
+        raise ValueError("Maximum cycles must be positive")
     if once:
         max_cycles = 1
 
@@ -205,10 +217,7 @@ def watch_project(
         colorize = hasattr(out, "isatty") and out.isatty()
 
     if config is None:
-        try:
-            config = load_cguard_config(start_path=path)
-        except (FileNotFoundError, ValueError):
-            config = None
+        config = load_cguard_config(start_path=path)
 
     snapshots: dict[Path, FileSnapshot] = {}
     results: list[WatchResult] = []
@@ -242,13 +251,16 @@ def watch_project(
         findings, errors = _scan_files(changed_files, config=config)
 
         if auto_fix and findings:
-            try:
-                from concurrency_guard.patcher.cst_fixer import fix_file
+            from concurrency_guard.patcher.cst_fixer import fix_file
 
-                for changed_path in changed_files:
-                    fix_file(changed_path, dry_run=False, write_to_disk=True)
-            except Exception as err:  # noqa: BLE001
-                errors.append(f"Auto-fix error: {err}")
+            selected: dict[Path, set[str]] = {}
+            for finding in findings:
+                selected.setdefault(Path(finding.filename), set()).add(finding.rule_id)
+            for changed_path, rule_ids in selected.items():
+                try:
+                    fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                except Exception as err:  # noqa: BLE001
+                    errors.append(f"Auto-fix error in {changed_path}: {err}")
 
         elapsed = (time.perf_counter() - start) * 1000
 

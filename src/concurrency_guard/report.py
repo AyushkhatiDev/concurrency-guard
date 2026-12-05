@@ -24,7 +24,6 @@ AUTO_FIXABLE_RULES: frozenset[str] = frozenset({
     "CG-004",
     "CG-006",
     "CG-007",
-    "CG-008",
     "CG-009",
     "CG-016",
     "CG-017",

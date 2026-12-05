@@ -22,7 +22,9 @@ from urllib.parse import unquote, urlsplit
 
 from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+from concurrency_guard.report import AUTO_FIXABLE_RULES
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
+from concurrency_guard.scanner.suppression import SuppressionFilter
 
 logger = logging.getLogger("cguard.lsp")
 
@@ -79,12 +81,6 @@ class CodeAction:
 # --- Rule Severity Mapping ---
 
 _HIGH_CONFIDENCE_RULES: frozenset[str] = frozenset({"CG-001", "CG-004"})
-
-_FIXABLE_RULES: frozenset[str] = frozenset({
-    "CG-001", "CG-004", "CG-006", "CG-007",
-    "CG-009", "CG-016", "CG-017", "CG-033",
-})
-
 
 def _severity_for_finding(finding: ASTFinding) -> int:
     """Map ASTFinding confidence to LSP DiagnosticSeverity.
@@ -236,7 +232,9 @@ def generate_code_actions(
     fixable_diags: list[dict[str, Any]] = []
     for diag in diagnostics:
         diag_code = diag.get("code", "")
-        if diag_code not in _FIXABLE_RULES:
+        if diag.get("source", "ConcurrencyGuard") != "ConcurrencyGuard":
+            continue
+        if diag_code not in AUTO_FIXABLE_RULES:
             continue
         diag_start = diag.get("range", {}).get("start", {}).get("line", -1)
         diag_end = diag.get("range", {}).get("end", {}).get("line", diag_start)
@@ -313,20 +311,25 @@ _MAX_LSP_BODY = 16 * 1024 * 1024
 def decode_header(stream: IO[bytes]) -> Optional[int]:
     """Read LSP headers from byte stream, return Content-Length or None on EOF."""
     content_length: Optional[int] = None
+    header_bytes = 0
     while True:
         line = stream.readline(8193)
         if not line:
             return None  # EOF
+        header_bytes += len(line)
+        if header_bytes > 65536:
+            raise ValueError("LSP headers exceed 64 KiB")
         if len(line) > 8192:
             raise ValueError("LSP header line too long")
         line_str = line.decode("ascii", errors="replace").strip()
         if not line_str:
             break  # Empty line = end of headers
         if line_str.lower().startswith("content-length:"):
-            try:
-                content_length = int(line_str.split(":", 1)[1].strip())
-            except ValueError:
-                content_length = None
+            raw_length = line_str.split(":", 1)[1].strip()
+            if content_length is not None or not raw_length.isascii() or not raw_length.isdecimal():
+                content_length = -1
+            else:
+                content_length = int(raw_length)
     if content_length is None or not 0 <= content_length <= _MAX_LSP_BODY:
         raise ValueError("Invalid LSP Content-Length")
     return content_length
@@ -337,9 +340,12 @@ def read_message(stream: IO[bytes]) -> Optional[dict[str, Any]]:
     content_length = decode_header(stream)
     if content_length is None:
         return None
-    body_bytes = stream.read(content_length)
-    if len(body_bytes) < content_length:
-        return None
+    body_bytes = bytearray()
+    while len(body_bytes) < content_length:
+        chunk = stream.read(content_length - len(body_bytes))
+        if not chunk:
+            return None
+        body_bytes.extend(chunk)
     message: object = json.loads(body_bytes.decode("utf-8"))
     if not isinstance(message, dict):
         raise TypeError("Expected a JSON-RPC object")
@@ -407,6 +413,9 @@ class LanguageServer:
         filepath = _uri_to_filepath(uri)
         try:
             findings = scan_source_code(source_code, filename=filepath)
+            suppressions = SuppressionFilter()
+            suppressions.parse_source(source_code, filepath=filepath)
+            findings = suppressions.filter_findings(findings, file_path=Path(filepath))
         except Exception:  # noqa: BLE001
             findings = []
 
@@ -476,7 +485,7 @@ class LanguageServer:
         version = td.get("version")
 
         changes = params.get("contentChanges", [])
-        if changes:
+        if changes and "range" not in changes[-1] and isinstance(changes[-1].get("text"), str):
             # Full document sync: last change contains the full text
             text = changes[-1].get("text", "")
             if self._documents.update(uri, text, version) is not None:

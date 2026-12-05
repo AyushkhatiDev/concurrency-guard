@@ -21,7 +21,7 @@ def _git(directory: Path, *args: str) -> bytes:
 
 
 def changed_python_paths(directory: Path, ref: str) -> set[Path]:
-    root = Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel")).rstrip("\n")).resolve()
+    root = Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel")).removesuffix("\n")).resolve()
     commit = _git(directory, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
     changes = _git(directory, "diff", "--no-renames", "--name-only", "-z", f"{commit}...HEAD", "--")
     return {

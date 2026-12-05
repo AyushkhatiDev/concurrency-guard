@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 4.3.5
+
+- Require application-level deduplication for CG-002. The fixer preserves the HTTP request signature.
+- Preserve whitespace in Git paths during changed-file scans and handle staged files in new repositories.
+- Honor Python source encodings and suppression directives in watch mode, report partial scans, and limit automatic edits to findings from enabled rules.
+- Improve editor protocol framing, protect full buffers from partial edits, and align quick fixes with the supported rule registry.
+- Distinguish executor callbacks from eagerly evaluated blocking calls and preserve nested synchronous functions when rewriting async sleeps.
+- Correct CG-012 guidance for Memcached counters and report the installed version in GitHub review requests.
+
 ## 4.3.4
 
 - Isolate cached findings by file and source revision, recover from malformed entries, and reuse parsed ASTs across analysis passes.
