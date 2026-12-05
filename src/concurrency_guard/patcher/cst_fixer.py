@@ -873,31 +873,29 @@ class AsyncSleepTransformer(cst.CSTTransformer):
     def __init__(self, target_functions: Optional[set[str]] = None) -> None:
         super().__init__()
         self.target_functions = target_functions
-        self._in_async_func = False
-        self._async_depth = 0
+        self._active: list[bool] = []
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-        if node.asynchronous is not None and (
-            self.target_functions is None or node.name.value in self.target_functions
-        ):
-            self._async_depth += 1
-            self._in_async_func = True
+        self._active.append(node.asynchronous is not None and
+                            (self.target_functions is None or node.name.value in self.target_functions))
         return True
 
     def leave_FunctionDef(
         self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef
     ) -> cst.FunctionDef:
-        if original_node.asynchronous is not None and (
-            self.target_functions is None or original_node.name.value in self.target_functions
-        ):
-            self._async_depth -= 1
-            if self._async_depth <= 0:
-                self._in_async_func = False
-                self._async_depth = 0
+        self._active.pop()
+        return updated_node
+
+    def visit_ClassDef(self, node: cst.ClassDef) -> bool:
+        self._active.append(False)
+        return True
+
+    def leave_ClassDef(self, original_node: cst.ClassDef, updated_node: cst.ClassDef) -> cst.ClassDef:
+        self._active.pop()
         return updated_node
 
     def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
-        if not self._in_async_func:
+        if not self._active or not self._active[-1]:
             return updated_node
 
         val = updated_node.value
@@ -923,7 +921,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         return updated_node
 
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
-        if not self._in_async_func:
+        if not self._active or not self._active[-1]:
             return updated_node
 
         if isinstance(updated_node.value, cst.Call):

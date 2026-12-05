@@ -187,3 +187,11 @@ def test_watch_rejects_nonfinite_interval(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="finite"):
         watch_project(tmp_path, interval=float("nan"), once=True)
+
+
+def test_sleep_fix_leaves_nested_sync_function_intact() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    source = "import time\nasync def job():\n    def sync():\n        time.sleep(2)\n    time.sleep(1)\n"
+    patched = apply_all_fixes(source, rules={"CG-025"})
+    assert "        time.sleep(2)" in patched and "    await asyncio.sleep(1)" in patched
