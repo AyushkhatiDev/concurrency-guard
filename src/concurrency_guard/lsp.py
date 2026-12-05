@@ -231,6 +231,8 @@ def generate_code_actions(
     fixable_diags: list[dict[str, Any]] = []
     for diag in diagnostics:
         diag_code = diag.get("code", "")
+        if diag.get("source", "ConcurrencyGuard") != "ConcurrencyGuard":
+            continue
         if diag_code not in AUTO_FIXABLE_RULES:
             continue
         diag_start = diag.get("range", {}).get("start", {}).get("line", -1)

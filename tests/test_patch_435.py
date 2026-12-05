@@ -87,3 +87,12 @@ def test_sleep_diagnostic_has_editor_action() -> None:
     actions = generate_code_actions("file:///job.py", "import time\nasync def job():\n    time.sleep(1)\n",
                                     [{"code": "CG-025", "range": location}], location)
     assert len(actions) == 1
+
+
+def test_foreign_diagnostic_has_no_editor_action() -> None:
+    from concurrency_guard.lsp import generate_code_actions
+
+    location = {"start": {"line": 2}, "end": {"line": 2}}
+    diag = {"code": "CG-025", "range": location, "source": "another-tool"}
+    assert not generate_code_actions("file:///a.py", "import time\nasync def f():\n    time.sleep(1)\n",
+                                     [diag], location)
