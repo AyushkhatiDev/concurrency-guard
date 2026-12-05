@@ -205,6 +205,10 @@ def watch_project(
     Returns:
         List of WatchResult for each completed cycle.
     """
+    if not 0 <= interval < float("inf"):
+        raise ValueError("Polling interval must be finite and non-negative")
+    if max_cycles is not None and max_cycles < 1:
+        raise ValueError("Maximum cycles must be positive")
     if once:
         max_cycles = 1
 

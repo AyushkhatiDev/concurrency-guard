@@ -178,3 +178,12 @@ def test_watch_rejects_missing_explicit_config(tmp_path: Path) -> None:
 
     result = CliRunner().invoke(app, ["watch", str(tmp_path), "--once", "--config", str(tmp_path / "absent.toml")])
     assert result.exit_code == 2
+
+
+def test_watch_rejects_nonfinite_interval(tmp_path: Path) -> None:
+    import pytest
+
+    from concurrency_guard.watch import watch_project
+
+    with pytest.raises(ValueError, match="finite"):
+        watch_project(tmp_path, interval=float("nan"), once=True)
