@@ -20,8 +20,6 @@ from concurrency_guard.scanner.ast_rules import (
     discover_python_files,
     scan_source_code,
 )
-
-
 from concurrency_guard.scanner.suppression import SuppressionFilter
 from concurrency_guard.source_io import read_python_source
 
@@ -215,10 +213,7 @@ def watch_project(
         colorize = hasattr(out, "isatty") and out.isatty()
 
     if config is None:
-        try:
-            config = load_cguard_config(start_path=path)
-        except (FileNotFoundError, ValueError):
-            config = None
+        config = load_cguard_config(start_path=path)
 
     snapshots: dict[Path, FileSnapshot] = {}
     results: list[WatchResult] = []

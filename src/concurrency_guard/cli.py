@@ -1808,8 +1808,8 @@ def watch(
     """
     try:
         config = load_cguard_config(start_path=path, config_path=config_file)
-    except (FileNotFoundError, ValueError):
-        config = None
+    except (FileNotFoundError, ValueError) as error:
+        raise typer.BadParameter(str(error), param_hint="--config") from error
 
     if not once and max_cycles is None:
         console.print(

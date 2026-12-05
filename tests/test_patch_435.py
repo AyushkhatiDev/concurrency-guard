@@ -169,3 +169,12 @@ def test_diff_root_with_trailing_newline(tmp_path: Path) -> None:
     git("add", ".")
     git("commit", "-m", "job")
     assert changed_python_paths(root, "HEAD^") == {root / "job.py"}
+
+
+def test_watch_rejects_missing_explicit_config(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from concurrency_guard.cli import app
+
+    result = CliRunner().invoke(app, ["watch", str(tmp_path), "--once", "--config", str(tmp_path / "absent.toml")])
+    assert result.exit_code == 2
