@@ -346,19 +346,23 @@ def test_git_filter_changed_only(tmp_path: Path) -> None:
     subprocess.run(["git", "config", "user.name", "Test"], cwd=str(tmp_path), capture_output=True, check=True)
     subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=str(tmp_path), capture_output=True, check=True)
 
-    file_a = tmp_path / "file_a.py"
+    file_a = tmp_path / "tracked file.py"
     file_a.write_text("x = 1\n", encoding="utf-8")
-    subprocess.run(["git", "add", "file_a.py"], cwd=str(tmp_path), capture_output=True, check=True)
+    subprocess.run(["git", "add", file_a.name], cwd=str(tmp_path), capture_output=True, check=True)
     subprocess.run(["git", "commit", "-m", "init"], cwd=str(tmp_path), capture_output=True, check=True)
 
     # Modify file_a and create file_b
     file_a.write_text("x = 2\n", encoding="utf-8")
-    file_b = tmp_path / "file_b.py"
+    file_b = tmp_path / "untracked\tfile.py"
     file_b.write_text("y = 3\n", encoding="utf-8")
 
     changed = get_changed_python_files(tmp_path)
     assert file_a.resolve() in changed
     assert file_b.resolve() in changed
+
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    assert get_changed_python_files(nested) == changed
 
 
 def test_cli_changed_only_flag(tmp_path: Path) -> None:

@@ -1513,8 +1513,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         "without an 'Idempotency-Key' parameter."
                     ),
                     suggested_fix_hint=(
-                        "Require an 'Idempotency-Key' header in FastAPI request parameters "
-                        "to prevent duplicate submissions on network retries."
+                        "Use a stable Idempotency-Key with an atomic deduplication record and replay "
+                        "the stored result for retries."
                     ),
                     end_lineno=getattr(node, "end_lineno", node.lineno),
                 )

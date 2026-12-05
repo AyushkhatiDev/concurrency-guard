@@ -7,14 +7,14 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from concurrency_guard.cli import app
-from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+from concurrency_guard.patcher.cst_fixer import apply_all_fixes, apply_all_fixes_with_report
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 runner = CliRunner()
 
 
-def test_cg002_idempotency_header_injected() -> None:
-    """Verifies CG-002 is fixed by injecting idempotency_key parameter and Header import."""
+def test_cg002_requires_manual_deduplication() -> None:
+    """Verify that the fixer does not change the request contract."""
     code = """
 from fastapi import FastAPI, Depends
 
@@ -29,16 +29,10 @@ async def checkout(request: CheckoutRequest, db: AsyncSession = Depends(get_db))
     initial_findings = scan_source_code(code)
     assert any(f.rule_id == "CG-002" for f in initial_findings)
 
-    # Apply patch
-    patched = apply_all_fixes(code, rules={"CG-002"})
-
-    # Verify Header is imported and parameter is present
-    assert "from fastapi import" in patched and "Header" in patched
-    assert 'idempotency_key: str = Header(..., alias="Idempotency-Key")' in patched
-
-    # Verify CG-002 finding is completely resolved
-    patched_findings = scan_source_code(patched)
-    assert not any(f.rule_id == "CG-002" for f in patched_findings)
+    report = apply_all_fixes_with_report(code, rules={"CG-002"})
+    assert report.code == code
+    assert not report.modified
+    assert [skip.rule_id for skip in report.skipped] == ["CG-002"]
 
 
 def test_cg004_integrity_error_wrapped() -> None:
@@ -80,7 +74,7 @@ async def register(email: str, db: AsyncSession = Depends(get_db), idempotency_k
 
 
 def test_apply_all_fixes_combined() -> None:
-    """Verifies apply_all_fixes resolves CG-001, CG-002, and CG-004 in a single combined pass."""
+    """Verifies apply_all_fixes resolves CG-001 and CG-004 in a single combined pass."""
     combined_code = """
 from fastapi import FastAPI, Depends
 from sqlalchemy import select
@@ -114,7 +108,8 @@ async def register(email: str, db: AsyncSession = Depends(get_db), idempotency_k
 
     # Verify all 3 rules are resolved
     remaining_findings = scan_source_code(patched)
-    assert not any(f.rule_id in ("CG-001", "CG-002", "CG-004") for f in remaining_findings)
+    assert not any(f.rule_id in ("CG-001", "CG-004") for f in remaining_findings)
+    assert any(f.rule_id == "CG-002" for f in remaining_findings)
 
 
 def test_cli_fix_rule_filter(tmp_path: Path) -> None:

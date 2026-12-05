@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Optional
@@ -15,64 +16,39 @@ def get_changed_python_files(
     changed: set[Path] = set()
     directory = repo_root.resolve() if repo_root.is_dir() else repo_root.parent.resolve()
 
-    # Find git repository root
-    git_root = directory
-    try:
-        res = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=str(directory),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            git_root = Path(res.stdout.strip()).resolve()
-    except (OSError, subprocess.SubprocessError):
-        pass
 
-    def _run_git(args: list[str]) -> list[str]:
+    def run_git(*args: str) -> bytes | None:
         try:
-            res = subprocess.run(
-                ["git", *args],
-                cwd=str(git_root),
-                capture_output=True,
-                text=True,
-                check=False,
+            result = subprocess.run(
+                ["git", *args], cwd=directory, capture_output=True, check=False,
             )
-            if res.returncode == 0:
-                return [line.strip() for line in res.stdout.splitlines() if line.strip()]
         except (OSError, subprocess.SubprocessError):
-            pass
-        return []
+            return None
+        return result.stdout if result.returncode == 0 else None
 
-    # 1. Base-ref comparison if requested (e.g. origin/main...HEAD)
+    root = run_git("rev-parse", "--show-toplevel")
+    if root is None:
+        return changed
+    git_root = Path(os.fsdecode(root.removesuffix(b"\n")))
+    directory = git_root
+    diff = ("diff", "--name-only", "-z", "--diff-filter=ACMRTUXB")
+
+    outputs = [
+        run_git(*diff, "HEAD", "--"),
+        run_git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRTUXB", "--"),
+        run_git("ls-files", "--others", "--exclude-standard", "-z", "--"),
+    ]
     if base_ref:
-        lines = _run_git(["diff", "--name-only", "--diff-filter=ACMRTUXB", f"{base_ref}...HEAD"])
-        if not lines:
-            lines = _run_git(["diff", "--name-only", "--diff-filter=ACMRTUXB", base_ref])
-        for line in lines:
-            if line.endswith(".py"):
-                p = (git_root / line).resolve()
-                if p.is_file():
-                    changed.add(p)
+        resolved_ref = run_git("rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
+        if resolved_ref is not None:
+            revision = resolved_ref.decode("ascii").strip()
+            committed = run_git(*diff, f"{revision}...HEAD", "--")
+            outputs.append(committed if committed is not None else run_git(*diff, revision, "--"))
 
-    # 2. Uncommitted changes relative to HEAD
-    lines_head = _run_git(["diff", "--name-only", "--diff-filter=ACMRTUXB", "HEAD"])
-    for line in lines_head:
-        if line.endswith(".py"):
-            p = (git_root / line).resolve()
-            if p.is_file():
-                changed.add(p)
-
-    # 3. Staged / untracked files from git status --porcelain
-    status_lines = _run_git(["status", "--porcelain"])
-    for line in status_lines:
-        parts = line.split()
-        if len(parts) >= 2:
-            candidate = parts[-1]
-            if candidate.endswith(".py"):
-                p = (git_root / candidate).resolve()
-                if p.is_file():
-                    changed.add(p)
-
+    for output in outputs:
+        for name in (output or b"").split(b"\0"):
+            if name.endswith(b".py"):
+                path = git_root / os.fsdecode(name)
+                if not path.is_symlink() and path.is_file():
+                    changed.add(path.resolve())
     return changed

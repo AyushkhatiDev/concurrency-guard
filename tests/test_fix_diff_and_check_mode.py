@@ -134,14 +134,13 @@ def test_rule_selective_patching(tmp_path: Path) -> None:
     assert "idempotency_key" not in patched_content
     assert "Header" not in patched_content
 
-    # Now fix CG-002 with --write
+    # CG-002 requires application-level changes.
     result_cg002 = runner.invoke(app, ["fix", str(target), "--rule", "CG-002", "--write"])
     assert result_cg002.exit_code == 0
 
     fully_patched = target.read_text(encoding="utf-8")
     assert ".with_for_update()" in fully_patched
-    assert "idempotency_key" in fully_patched
-    assert "Header" in fully_patched
+    assert fully_patched == patched_content
 
 
 def test_json_output_with_diff(tmp_path: Path) -> None:
@@ -193,7 +192,7 @@ def test_selective_rules_comma_separated_and_repeated(tmp_path: Path) -> None:
     assert res1.exit_code == 0
     content1 = target1.read_text(encoding="utf-8")
     assert ".with_for_update()" in content1
-    assert "idempotency_key" in content1
+    assert "idempotency_key" not in content1
 
     target2 = tmp_path / "ep2.py"
     target2.write_text(VULNERABLE_CG001_AND_CG002_CODE, encoding="utf-8")
@@ -203,7 +202,7 @@ def test_selective_rules_comma_separated_and_repeated(tmp_path: Path) -> None:
     assert res2.exit_code == 0
     content2 = target2.read_text(encoding="utf-8")
     assert ".with_for_update()" in content2
-    assert "idempotency_key" in content2
+    assert "idempotency_key" not in content2
 
 
 def test_cst_fixer_fix_file_api(tmp_path: Path) -> None:
@@ -244,5 +243,5 @@ def test_apply_all_fixes_selective_rules() -> None:
     assert "idempotency_key" not in fixed_r
 
     fixed_sr = apply_all_fixes(VULNERABLE_CG001_AND_CG002_CODE, selected_rules={"CG-002"})
-    assert "idempotency_key" in fixed_sr
+    assert fixed_sr == VULNERABLE_CG001_AND_CG002_CODE
     assert ".with_for_update()" not in fixed_sr

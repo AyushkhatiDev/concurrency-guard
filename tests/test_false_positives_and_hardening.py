@@ -251,10 +251,10 @@ async def redeem_coupon(code: str, db: AsyncSession):
         coupon.remaining_uses -= 1
         await db.commit()
 """
-    # Pass 1: fixes CG-001 (.with_for_update()) and CG-002 (Idempotency-Key)
+    # Pass 1: fix the row lock and preserve the request contract.
     pass1 = apply_all_fixes(code)
     assert ".with_for_update()" in pass1
-    assert 'alias="Idempotency-Key"' in pass1
+    assert 'alias="Idempotency-Key"' not in pass1
 
     # Pass 2: must produce identical output (zero redundant modifications)
     pass2 = apply_all_fixes(pass1)
