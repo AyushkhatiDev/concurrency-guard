@@ -112,8 +112,8 @@ def test_lsp_fragmented_transport() -> None:
     from concurrency_guard.lsp import encode_message, read_message
 
     class Fragmented(BytesIO):
-        def read(self, size: int = -1) -> bytes:
-            return super().read(min(3, size))
+        def read(self, size: int | None = -1) -> bytes:
+            return super().read(3 if size is None or size < 0 else min(3, size))
 
     message = {"jsonrpc": "2.0", "method": "exit"}
     assert read_message(Fragmented(encode_message(message))) == message
@@ -223,3 +223,15 @@ def test_review_user_agent_tracks_package_version() -> None:
     from concurrency_guard.gh_review import USER_AGENT
 
     assert USER_AGENT.endswith("/" + __version__)
+
+
+def test_changed_only_unborn_repository(tmp_path: Path) -> None:
+    import subprocess
+
+    from concurrency_guard.scanner.git_filter import get_changed_python_files
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    path = tmp_path / "staged job.py"
+    path.touch()
+    subprocess.run(["git", "add", path.name], cwd=tmp_path, check=True)
+    assert get_changed_python_files(tmp_path) == {path}
