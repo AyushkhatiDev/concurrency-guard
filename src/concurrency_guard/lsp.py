@@ -81,7 +81,7 @@ class CodeAction:
 _HIGH_CONFIDENCE_RULES: frozenset[str] = frozenset({"CG-001", "CG-004"})
 
 _FIXABLE_RULES: frozenset[str] = frozenset({
-    "CG-001", "CG-002", "CG-004", "CG-006", "CG-007",
+    "CG-001", "CG-004", "CG-006", "CG-007",
     "CG-009", "CG-016", "CG-017", "CG-033",
 })
 

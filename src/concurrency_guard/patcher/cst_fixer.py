@@ -1095,14 +1095,12 @@ def apply_all_fixes_with_report(
             ).code
             current_code = _verify_gate(candidate, current_code, "CG-001", cg001_targets)
 
-    # 2. CG-002: IdempotencyHeaderTransformer
     if "CG-002" in effective_rules:
-        cg002_targets = targets_for("CG-002")
-        if cg002_targets:
-            tree = cst.parse_module(current_code)
-            tree = tree.visit(IdempotencyHeaderTransformer(target_functions=cg002_targets))
-            tree = _ensure_import(tree, "fastapi", "Header")
-            current_code = _verify_gate(tree.code, current_code, "CG-002", cg002_targets)
+        skipped.extend(
+            PatchSkip(f.rule_id, f.function_name, f.lineno,
+                      "Implement durable request deduplication before changing the request contract.")
+            for f in analyze(current_code) if f.rule_id == "CG-002"
+        )
 
     # 3. CG-004: IntegrityErrorGuardTransformer
     if "CG-004" in effective_rules:

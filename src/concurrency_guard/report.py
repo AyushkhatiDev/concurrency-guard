@@ -21,7 +21,6 @@ from concurrency_guard.scanner.ast_rules import ASTFinding
 
 AUTO_FIXABLE_RULES: frozenset[str] = frozenset({
     "CG-001",
-    "CG-002",
     "CG-004",
     "CG-006",
     "CG-007",

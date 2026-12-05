@@ -1180,7 +1180,6 @@ def fix(
 
     rule_descriptions = {
         "CG-001": "Appended .with_for_update() row lock to query",
-        "CG-002": "Injected idempotency_key: str = Header(...) parameter",
         "CG-004": "Wrapped commit in try/except IntegrityError with rollback",
         "CG-006": "Wrapped async shared-state mutation in asyncio.Lock",
         "CG-007": "Wrapped threaded shared-state mutation in threading.Lock",

@@ -17,15 +17,6 @@ CASES = {
     wallet.balance -= amount
     await db.commit()
 """,
-    "CG-002": """from fastapi import FastAPI, Depends
-
-app = FastAPI()
-
-@app.post("/checkout")
-async def checkout(request: CheckoutRequest, db: AsyncSession = Depends(get_db)):
-    wallet.balance -= request.amount
-    await db.commit()
-""",
     "CG-004": """from fastapi import FastAPI, Depends
 from sqlalchemy import select
 
