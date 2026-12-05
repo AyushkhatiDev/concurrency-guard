@@ -167,6 +167,8 @@ def _format_terminal_output(
             lines.append(f"\033[1;31m{summary}\033[0m")
         else:
             lines.append(summary)
+    elif result.errors:
+        lines.append("  Scan incomplete. See errors above.")
     else:
         summary = "  ✔ No concurrency issues found"
         if colorize:

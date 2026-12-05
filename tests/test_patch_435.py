@@ -27,3 +27,11 @@ def test_watch_reports_syntax_failure(tmp_path: Path) -> None:
     path.write_text("def :")
     _, errors = _scan_files([path])
     assert len(errors) == 1 and str(path) in errors[0]
+
+
+def test_watch_partial_result_summary() -> None:
+    from concurrency_guard.watch import WatchResult, _format_terminal_output
+
+    result = WatchResult(1, 1, 1, [], 0, ["unreadable"])
+    output = _format_terminal_output(result, colorize=False)
+    assert "Scan incomplete" in output and "No concurrency issues" not in output
