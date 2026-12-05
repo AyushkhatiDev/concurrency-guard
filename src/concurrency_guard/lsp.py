@@ -311,10 +311,14 @@ _MAX_LSP_BODY = 16 * 1024 * 1024
 def decode_header(stream: IO[bytes]) -> Optional[int]:
     """Read LSP headers from byte stream, return Content-Length or None on EOF."""
     content_length: Optional[int] = None
+    header_bytes = 0
     while True:
         line = stream.readline(8193)
         if not line:
             return None  # EOF
+        header_bytes += len(line)
+        if header_bytes > 65536:
+            raise ValueError("LSP headers exceed 64 KiB")
         if len(line) > 8192:
             raise ValueError("LSP header line too long")
         line_str = line.decode("ascii", errors="replace").strip()

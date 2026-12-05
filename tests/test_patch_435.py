@@ -117,3 +117,14 @@ def test_lsp_fragmented_transport() -> None:
 
     message = {"jsonrpc": "2.0", "method": "exit"}
     assert read_message(Fragmented(encode_message(message))) == message
+
+
+def test_lsp_header_budget() -> None:
+    from io import BytesIO
+
+    import pytest
+
+    from concurrency_guard.lsp import decode_header
+
+    with pytest.raises(ValueError, match="64 KiB"):
+        decode_header(BytesIO(b"X-Info: payload\r\n" * 5000 + b"Content-Length: 2\r\n\r\n"))
