@@ -72,3 +72,9 @@ def test_watch_autofix_uses_enabled_rules(tmp_path: Path) -> None:
     with patch("concurrency_guard.patcher.cst_fixer.fix_file") as fix:
         watch_project(tmp_path, once=True, auto_fix=True, config=CGuardConfig(select=["CG-025"]))
     fix.assert_called_once_with(job, rules={"CG-025"}, dry_run=False, write_to_disk=True)
+
+
+def test_generic_rmw_has_manual_remediation() -> None:
+    from concurrency_guard.explain import explain_rule
+
+    assert "Autofix: manual" in explain_rule("CG-008")
