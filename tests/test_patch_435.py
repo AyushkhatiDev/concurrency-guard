@@ -128,3 +128,14 @@ def test_lsp_header_budget() -> None:
 
     with pytest.raises(ValueError, match="64 KiB"):
         decode_header(BytesIO(b"X-Info: payload\r\n" * 5000 + b"Content-Length: 2\r\n\r\n"))
+
+
+def test_lsp_rejects_conflicting_lengths() -> None:
+    from io import BytesIO
+
+    import pytest
+
+    from concurrency_guard.lsp import decode_header
+
+    with pytest.raises(ValueError, match="Content-Length"):
+        decode_header(BytesIO(b"Content-Length: 4\r\nContent-Length: 2\r\n\r\n"))
