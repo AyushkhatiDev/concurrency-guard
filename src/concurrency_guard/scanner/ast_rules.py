@@ -2536,7 +2536,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_lower == "time.sleep" or (isinstance(n.func, ast.Name) and n.func.id == "sleep"):
+            if call_lower == "time.sleep" or (isinstance(n.func, ast.Name) and n.func.id == "sleep"
+                                              and self.asyncio_aliases.get("sleep") != "asyncio.sleep"):
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "

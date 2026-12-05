@@ -203,3 +203,10 @@ def test_executor_argument_is_evaluated_on_event_loop() -> None:
     code = "async def job():\n    await asyncio.to_thread(process, time.sleep(1))\n"
     assert "CG-025" in {f.rule_id for f in scan_source_code(code)}
     assert "CG-025" not in {f.rule_id for f in scan_source_code(code.replace("time.sleep(1)", "lambda: time.sleep(1)"))}
+
+
+def test_asyncio_sleep_import_is_nonblocking() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "from asyncio import sleep\nasync def job():\n    await sleep(1)\n"
+    assert "CG-025" not in {f.rule_id for f in scan_source_code(code)}
