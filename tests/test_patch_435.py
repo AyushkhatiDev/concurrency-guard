@@ -104,3 +104,16 @@ def test_editor_suppression_uses_unsaved_text() -> None:
     server, _, _ = create_test_server()
     code = "# cg:ignore-file[CG-025]\nimport time\nasync def job(): time.sleep(1)\n"
     assert server._publish_diagnostics("file:///scratch.py", code) == []
+
+
+def test_lsp_fragmented_transport() -> None:
+    from io import BytesIO
+
+    from concurrency_guard.lsp import encode_message, read_message
+
+    class Fragmented(BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            return super().read(min(3, size))
+
+    message = {"jsonrpc": "2.0", "method": "exit"}
+    assert read_message(Fragmented(encode_message(message))) == message

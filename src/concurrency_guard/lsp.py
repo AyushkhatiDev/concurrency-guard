@@ -335,9 +335,12 @@ def read_message(stream: IO[bytes]) -> Optional[dict[str, Any]]:
     content_length = decode_header(stream)
     if content_length is None:
         return None
-    body_bytes = stream.read(content_length)
-    if len(body_bytes) < content_length:
-        return None
+    body_bytes = bytearray()
+    while len(body_bytes) < content_length:
+        chunk = stream.read(content_length - len(body_bytes))
+        if not chunk:
+            return None
+        body_bytes.extend(chunk)
     message: object = json.loads(body_bytes.decode("utf-8"))
     if not isinstance(message, dict):
         raise TypeError("Expected a JSON-RPC object")
