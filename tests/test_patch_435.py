@@ -216,3 +216,10 @@ def test_cache_rule_explains_atomic_counter() -> None:
     from concurrency_guard.explain import explain_rule
 
     assert "memcache.incr" in explain_rule("CG-012")
+
+
+def test_review_user_agent_tracks_package_version() -> None:
+    from concurrency_guard import __version__
+    from concurrency_guard.gh_review import USER_AGENT
+
+    assert USER_AGENT.endswith("/" + __version__)
