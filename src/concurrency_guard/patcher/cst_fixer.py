@@ -902,7 +902,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         # Case 1: time.sleep(...) -> await asyncio.sleep(...)
         if isinstance(val, cst.Call):
             name = _get_module_name(val.func)
-            if name in ("time.sleep", "sleep"):
+            if name == "time.sleep":
                 new_call = val.with_changes(
                     func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
                 )
@@ -912,7 +912,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         if isinstance(val, cst.Await) and isinstance(val.expression, cst.Call):
             call = val.expression
             name = _get_module_name(call.func)
-            if name in ("time.sleep", "sleep"):
+            if name == "time.sleep":
                 new_call = call.with_changes(
                     func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
                 )
@@ -926,7 +926,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
 
         if isinstance(updated_node.value, cst.Call):
             name = _get_module_name(updated_node.value.func)
-            if name in ("time.sleep", "sleep"):
+            if name == "time.sleep":
                 new_call = updated_node.value.with_changes(
                     func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
                 )

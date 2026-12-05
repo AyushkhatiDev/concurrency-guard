@@ -202,7 +202,7 @@ def test_executor_argument_is_evaluated_on_event_loop() -> None:
 
     code = "async def job():\n    await asyncio.to_thread(process, time.sleep(1))\n"
     assert "CG-025" in {f.rule_id for f in scan_source_code(code)}
-    assert "CG-025" not in {f.rule_id for f in scan_source_code(code.replace("time.sleep(1)", "lambda: time.sleep(1)"))}
+    assert "CG-025" not in {f.rule_id for f in scan_source_code(code.replace("process, time.sleep(1)", "lambda: time.sleep(1)"))}
 
 
 def test_asyncio_sleep_import_is_nonblocking() -> None:
@@ -235,3 +235,12 @@ def test_changed_only_unborn_repository(tmp_path: Path) -> None:
     path.touch()
     subprocess.run(["git", "add", path.name], cwd=tmp_path, check=True)
     assert get_changed_python_files(tmp_path) == {path}
+
+
+def test_sleep_rewrite_preserves_other_sleep_callable() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    code = ("from asyncio import sleep\nimport time\nasync def job():\n"
+            "    await sleep(1)\n    time.sleep(2)\n")
+    result = apply_all_fixes(code, rules={"CG-025"})
+    assert "await sleep(1)" in result and "await asyncio.sleep(2)" in result

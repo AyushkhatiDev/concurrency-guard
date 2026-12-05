@@ -2517,10 +2517,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         """
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
-        sanitized_ids = {
-            id(child) for expression in local_nodes if isinstance(expression, ast.Lambda)
-            for child in ast.walk(expression.body)
-        }
+        sanitized_ids: set[int] = set()
+        for call in local_nodes:
+            if not isinstance(call, ast.Call):
+                continue
+            callee = _expr_name(call.func)
+            if callee.endswith(".run_in_executor"):
+                index = 1
+            elif callee in {"asyncio.to_thread", "anyio.to_thread.run_sync"}:
+                index = 0
+            else:
+                continue
+            if index < len(call.args) and isinstance(callback := call.args[index], ast.Lambda):
+                sanitized_ids.update(id(child) for child in ast.walk(callback.body))
 
         reported_lines: set[int] = set()
         for n in local_nodes:
