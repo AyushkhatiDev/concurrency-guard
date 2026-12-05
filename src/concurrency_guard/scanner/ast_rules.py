@@ -2515,13 +2515,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
-        sanitized_ids: set[int] = set()
-        for n in local_nodes:
-            if isinstance(n, ast.Call):
-                cname = _expr_name(n.func).lower()
-                if any(k in cname for k in ("to_thread", "run_in_executor", "run_sync")):
-                    for child in ast.walk(n):
-                        sanitized_ids.add(id(child))
+        # Lambda bodies execute when the callback is invoked. Ordinary call
+        # arguments (including lambda defaults) are evaluated on the event loop.
+        sanitized_ids = {
+            id(child) for expression in local_nodes if isinstance(expression, ast.Lambda)
+            for child in ast.walk(expression.body)
+        }
 
         reported_lines: set[int] = set()
         for n in local_nodes:

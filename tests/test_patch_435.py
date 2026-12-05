@@ -195,3 +195,11 @@ def test_sleep_fix_leaves_nested_sync_function_intact() -> None:
     source = "import time\nasync def job():\n    def sync():\n        time.sleep(2)\n    time.sleep(1)\n"
     patched = apply_all_fixes(source, rules={"CG-025"})
     assert "        time.sleep(2)" in patched and "    await asyncio.sleep(1)" in patched
+
+
+def test_executor_argument_is_evaluated_on_event_loop() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "async def job():\n    await asyncio.to_thread(process, time.sleep(1))\n"
+    assert "CG-025" in {f.rule_id for f in scan_source_code(code)}
+    assert "CG-025" not in {f.rule_id for f in scan_source_code(code.replace("time.sleep(1)", "lambda: time.sleep(1)"))}
