@@ -222,11 +222,11 @@ RULE_REGISTRY: dict[str, dict[str, Any]] = {
     "CG-012": {
         "id": "CG-012",
         "name": "NonAtomicCacheInvalidation",
-        "shortDescription": {"text": "Non-Atomic Cache Invalidation"},
+        "shortDescription": {"text": "Non-Atomic Memcached Read and Write"},
         "fullDescription": {
             "text": (
-                "Database updates executed without atomic cache eviction cause race conditions where "
-                "stale cached values overwrite fresh database state."
+                "A Memcached get followed by set can overwrite another worker’s update. "
+                "Use atomic counter operations or compare-and-swap."
             )
         },
         "helpUri": "https://concurrencyguard.dev/rules/CG-012",

@@ -210,3 +210,9 @@ def test_asyncio_sleep_import_is_nonblocking() -> None:
 
     code = "from asyncio import sleep\nasync def job():\n    await sleep(1)\n"
     assert "CG-025" not in {f.rule_id for f in scan_source_code(code)}
+
+
+def test_cache_rule_explains_atomic_counter() -> None:
+    from concurrency_guard.explain import explain_rule
+
+    assert "memcache.incr" in explain_rule("CG-012")
