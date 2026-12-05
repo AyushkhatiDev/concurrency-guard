@@ -151,3 +151,21 @@ def test_partial_edit_preserves_open_document() -> None:
                                "contentChanges": [{"range": {}, "text": "x"}]})
     state = server._documents.get("file:///job.py")
     assert state and state.content == "pass" and state.version == 1
+
+
+def test_diff_root_with_trailing_newline(tmp_path: Path) -> None:
+    import subprocess
+
+    from concurrency_guard.diff_scope import changed_python_paths
+
+    root = tmp_path / "repo\n"
+    root.mkdir()
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+                       cwd=root, check=True, capture_output=True)
+    git("init")
+    git("commit", "--allow-empty", "-m", "base")
+    (root / "job.py").touch()
+    git("add", ".")
+    git("commit", "-m", "job")
+    assert changed_python_paths(root, "HEAD^") == {root / "job.py"}
