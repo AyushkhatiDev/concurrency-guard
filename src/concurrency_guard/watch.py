@@ -69,6 +69,8 @@ def _snapshot_file(path: Path) -> Optional[FileSnapshot]:
     except OSError:
         return None
     sha = _compute_sha256(path)
+    if not sha:
+        return None
     return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha)
 
 

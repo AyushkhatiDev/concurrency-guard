@@ -47,3 +47,14 @@ def test_watch_timestamp_only_change(tmp_path: Path) -> None:
     _, previous = _detect_changes([path], {})
     os.utime(path, (100, 100))
     assert _detect_changes([path], previous)[0] == []
+
+
+def test_failed_digest_is_not_a_snapshot(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from concurrency_guard.watch import _snapshot_file
+
+    path = tmp_path / "job.py"
+    path.touch()
+    with patch("concurrency_guard.watch._compute_sha256", return_value=""):
+        assert _snapshot_file(path) is None
