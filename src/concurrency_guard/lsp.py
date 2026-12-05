@@ -22,6 +22,7 @@ from urllib.parse import unquote, urlsplit
 
 from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+from concurrency_guard.report import AUTO_FIXABLE_RULES
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
 
 logger = logging.getLogger("cguard.lsp")
@@ -79,12 +80,6 @@ class CodeAction:
 # --- Rule Severity Mapping ---
 
 _HIGH_CONFIDENCE_RULES: frozenset[str] = frozenset({"CG-001", "CG-004"})
-
-_FIXABLE_RULES: frozenset[str] = frozenset({
-    "CG-001", "CG-004", "CG-006", "CG-007",
-    "CG-009", "CG-016", "CG-017", "CG-033",
-})
-
 
 def _severity_for_finding(finding: ASTFinding) -> int:
     """Map ASTFinding confidence to LSP DiagnosticSeverity.
@@ -236,7 +231,7 @@ def generate_code_actions(
     fixable_diags: list[dict[str, Any]] = []
     for diag in diagnostics:
         diag_code = diag.get("code", "")
-        if diag_code not in _FIXABLE_RULES:
+        if diag_code not in AUTO_FIXABLE_RULES:
             continue
         diag_start = diag.get("range", {}).get("start", {}).get("line", -1)
         diag_end = diag.get("range", {}).get("end", {}).get("line", diag_start)

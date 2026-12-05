@@ -78,3 +78,12 @@ def test_generic_rmw_has_manual_remediation() -> None:
     from concurrency_guard.explain import explain_rule
 
     assert "Autofix: manual" in explain_rule("CG-008")
+
+
+def test_sleep_diagnostic_has_editor_action() -> None:
+    from concurrency_guard.lsp import generate_code_actions
+
+    location = {"start": {"line": 2}, "end": {"line": 2}}
+    actions = generate_code_actions("file:///job.py", "import time\nasync def job():\n    time.sleep(1)\n",
+                                    [{"code": "CG-025", "range": location}], location)
+    assert len(actions) == 1
