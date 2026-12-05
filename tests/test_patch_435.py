@@ -139,3 +139,15 @@ def test_lsp_rejects_conflicting_lengths() -> None:
 
     with pytest.raises(ValueError, match="Content-Length"):
         decode_header(BytesIO(b"Content-Length: 4\r\nContent-Length: 2\r\n\r\n"))
+
+
+def test_partial_edit_preserves_open_document() -> None:
+    from concurrency_guard.lsp import create_test_server
+
+    server, _, _ = create_test_server()
+    doc = {"uri": "file:///job.py", "version": 1, "text": "pass"}
+    server._handle_did_open({"textDocument": doc})
+    server._handle_did_change({"textDocument": {**doc, "version": 2},
+                               "contentChanges": [{"range": {}, "text": "x"}]})
+    state = server._documents.get("file:///job.py")
+    assert state and state.content == "pass" and state.version == 1

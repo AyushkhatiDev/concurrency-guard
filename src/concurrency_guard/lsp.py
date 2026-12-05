@@ -484,7 +484,7 @@ class LanguageServer:
         version = td.get("version")
 
         changes = params.get("contentChanges", [])
-        if changes:
+        if changes and "range" not in changes[-1] and isinstance(changes[-1].get("text"), str):
             # Full document sync: last change contains the full text
             text = changes[-1].get("text", "")
             if self._documents.update(uri, text, version) is not None:
