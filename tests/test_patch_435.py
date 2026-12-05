@@ -96,3 +96,11 @@ def test_foreign_diagnostic_has_no_editor_action() -> None:
     diag = {"code": "CG-025", "range": location, "source": "another-tool"}
     assert not generate_code_actions("file:///a.py", "import time\nasync def f():\n    time.sleep(1)\n",
                                      [diag], location)
+
+
+def test_editor_suppression_uses_unsaved_text() -> None:
+    from concurrency_guard.lsp import create_test_server
+
+    server, _, _ = create_test_server()
+    code = "# cg:ignore-file[CG-025]\nimport time\nasync def job(): time.sleep(1)\n"
+    assert server._publish_diagnostics("file:///scratch.py", code) == []

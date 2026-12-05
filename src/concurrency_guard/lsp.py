@@ -24,6 +24,7 @@ from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 from concurrency_guard.report import AUTO_FIXABLE_RULES
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
+from concurrency_guard.scanner.suppression import SuppressionFilter
 
 logger = logging.getLogger("cguard.lsp")
 
@@ -404,6 +405,9 @@ class LanguageServer:
         filepath = _uri_to_filepath(uri)
         try:
             findings = scan_source_code(source_code, filename=filepath)
+            suppressions = SuppressionFilter()
+            suppressions.parse_source(source_code, filepath=filepath)
+            findings = suppressions.filter_findings(findings, file_path=Path(filepath))
         except Exception:  # noqa: BLE001
             findings = []
 
