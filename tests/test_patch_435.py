@@ -35,3 +35,15 @@ def test_watch_partial_result_summary() -> None:
     result = WatchResult(1, 1, 1, [], 0, ["unreadable"])
     output = _format_terminal_output(result, colorize=False)
     assert "Scan incomplete" in output and "No concurrency issues" not in output
+
+
+def test_watch_timestamp_only_change(tmp_path: Path) -> None:
+    import os
+
+    from concurrency_guard.watch import _detect_changes
+
+    path = tmp_path / "job.py"
+    path.write_text("pass")
+    _, previous = _detect_changes([path], {})
+    os.utime(path, (100, 100))
+    assert _detect_changes([path], previous)[0] == []

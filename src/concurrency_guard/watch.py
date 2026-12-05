@@ -93,7 +93,7 @@ def _detect_changes(
         if prev is None:
             # New file
             changed.append(path)
-        elif prev.mtime_ns != snap.mtime_ns or prev.sha256 != snap.sha256:
+        elif prev.sha256 != snap.sha256:
             # Modified file
             changed.append(path)
 
