@@ -327,8 +327,9 @@ def decode_header(stream: IO[bytes]) -> Optional[int]:
         if line_str.lower().startswith("content-length:"):
             raw_length = line_str.split(":", 1)[1].strip()
             if content_length is not None or not raw_length.isascii() or not raw_length.isdecimal():
-                raise ValueError("Invalid LSP Content-Length")
-            content_length = int(raw_length)
+                content_length = -1
+            else:
+                content_length = int(raw_length)
     if content_length is None or not 0 <= content_length <= _MAX_LSP_BODY:
         raise ValueError("Invalid LSP Content-Length")
     return content_length
