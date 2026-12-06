@@ -114,6 +114,14 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
         function = candidates[0]
         if _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
+        elif rule_id == "CG-025" and any(
+            isinstance(n, ast.arg) and n.arg == "asyncio"
+            or isinstance(n, ast.Name) and n.id == "asyncio" and isinstance(n.ctx, ast.Store)
+            or isinstance(n, ast.alias) and n.asname == "asyncio" and n.name != "asyncio"
+            or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "asyncio"
+            for n in ast.walk(tree)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):

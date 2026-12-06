@@ -95,3 +95,10 @@ def test_ignored_sleep_is_preserved() -> None:
     source = "import time\nasync def job():\n    time.sleep(1)  # cg:ignore[CG-025]\n    time.sleep(2)\n"
     patched = apply_all_fixes(source)
     assert "time.sleep(1)  # cg:ignore" in patched and "await asyncio.sleep(2)" in patched
+
+
+def test_shadowed_asyncio_skips_fix() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    source = "import time\nasync def job(asyncio):\n    time.sleep(1)\n"
+    assert apply_all_fixes(source) == source
