@@ -125,3 +125,10 @@ def test_nested_orm_fix_is_manual() -> None:
 
     code = "def job():\n    def inner(): pass\n    row = User.objects.get(pk=1)\n    row.count += 1\n    row.save()\n"
     assert apply_all_fixes(code) == code
+
+
+def test_mixed_django_and_local_updates() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    code = "def job(stats):\n    row = User.objects.get(pk=1)\n    row.count += 1\n    stats.count += 1\n    row.save()\n"
+    assert apply_all_fixes(code, rules={"CG-017"}) == code

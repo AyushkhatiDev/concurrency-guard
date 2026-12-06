@@ -129,6 +129,10 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
+        elif rule_id == "CG-017" and sum(
+            isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) for n in ast.walk(function)
+        ) > 1:
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Multiple field updates require manual review."))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
         elif rule_id == "CG-022" and any(
