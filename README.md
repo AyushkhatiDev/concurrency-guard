@@ -27,7 +27,13 @@ Scan a single file by passing its path instead of `.`. To see what an available 
 
 ConcurrencyGuard supports Python 3.9 and newer. Run `cguard --version` to check which release your terminal is using. Run `cguard explain CG-031` to see why sharing one database session across concurrent tasks can fail and how to use a separate session per task.
 
-In 4.2.0, CG-031 shows where the session came from and which two tasks share it. JSON and HTML reports, editor diagnostics, and SARIF exports carry those locations in order. Use `cguard scan . --diff-base origin/main` in CI to check changed files and their callers with unchanged helpers available for analysis.
+CG-031 shows where the session came from and which two tasks share it. JSON and HTML reports, editor diagnostics, and SARIF exports carry those locations in order. Use `cguard scan . --diff-base origin/main` in CI to check changed files and their callers with unchanged helpers available for analysis.
+
+### Checking async code
+
+CG-025 detects blocking calls through imports such as `import time as t` and `from time import sleep as pause`. For an async delay, use `await asyncio.sleep(seconds)`. For blocking work, pass the callable and arguments separately to `asyncio.to_thread` so the worker runs the call.
+
+Preview fixes with `cguard fix . --rule CG-025 --diff`. Review skipped findings manually, especially when an import would shadow a local name or a callback would capture a changing loop variable.
 
 ### Example
 
