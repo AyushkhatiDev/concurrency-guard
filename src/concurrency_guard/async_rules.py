@@ -187,6 +187,14 @@ def shared_sessions(
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
     def bind(name: ast.expr, value: ast.expr | None) -> None:
+        if isinstance(name, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+            if len(name.elts) == len(value.elts) and all(isinstance(x, ast.Name) for x in name.elts):
+                prior = bindings.copy()
+                for target, source in zip(name.elts, value.elts):
+                    bind(target, source)
+                    if isinstance(source, ast.Name) and source.id in prior and isinstance(target, ast.Name):
+                        bindings[target.id] = prior[source.id]
+            return
         if not isinstance(name, ast.Name):
             return
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None

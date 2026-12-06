@@ -64,3 +64,10 @@ def test_follow_walrus_session_aliases() -> None:
 
     source = 'async def job(db: AsyncSession):\n    (s := db)\n    await asyncio.gather(load(s), save(db))'
     assert "CG-031" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_propagate_unpacked_session_identity() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'async def job(db: AsyncSession):\n    s, x = db, 1\n    await asyncio.gather(load(s), save(db))'
+    assert "CG-031" in {item.rule_id for item in scan_source_code(source)}
