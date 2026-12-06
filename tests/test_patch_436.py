@@ -132,3 +132,15 @@ def test_mixed_django_and_local_updates() -> None:
 
     code = "def job(stats):\n    row = User.objects.get(pk=1)\n    row.count += 1\n    stats.count += 1\n    row.save()\n"
     assert apply_all_fixes(code, rules={"CG-017"}) == code
+
+
+def test_stale_patch_cannot_overwrite_editor_changes(tmp_path: Path) -> None:
+    import pytest
+
+    from concurrency_guard.atomic_io import atomic_write_text
+
+    target = tmp_path / "editor.py"
+    target.write_text("new")
+    with pytest.raises(OSError, match="Source changed"):
+        atomic_write_text(target, "patched", expected="old")
+    assert target.read_text() == "new"

@@ -1278,7 +1278,7 @@ def apply_all_fixes_with_report(
         )
 
     if modified and filepath is not None and not dry_run and write_to_disk:
-        atomic_write_text(Path(filepath), current_code, encoding=encoding)
+        atomic_write_text(Path(filepath), current_code, encoding=encoding, expected=source_code)
 
     return PatchResult(
         code=current_code,

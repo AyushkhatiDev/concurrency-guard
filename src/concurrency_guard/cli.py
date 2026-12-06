@@ -1272,7 +1272,7 @@ def fix(
                 "error_message": None,
             })
             if is_modified and should_write:
-                atomic_write_text(target, patched_code, encoding=source_encoding)
+                atomic_write_text(target, patched_code, encoding=source_encoding, expected=source_code)
             continue
 
         if show_diff:
@@ -1282,7 +1282,7 @@ def fix(
                 if not colored.endswith("\n"):
                     sys.stdout.write("\n")
             if is_modified and should_write:
-                atomic_write_text(target, patched_code, encoding=source_encoding)
+                atomic_write_text(target, patched_code, encoding=source_encoding, expected=source_code)
             continue
 
         if check and not show_diff:
@@ -1350,7 +1350,7 @@ def fix(
         )
 
         if should_write:
-            atomic_write_text(target, patched_code, encoding=source_encoding)
+            atomic_write_text(target, patched_code, encoding=source_encoding, expected=source_code)
             console.print(
                 Panel(
                     f"[bold green]✔ Successfully wrote patched code to {target}[/bold green]",

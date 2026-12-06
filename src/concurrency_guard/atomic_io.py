@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def atomic_write_text(target: Path, content: str, *, encoding: str = "utf-8") -> None:
+def atomic_write_text(target: Path, content: str, *, encoding: str = "utf-8", expected: str | None = None) -> None:
     """Write and synchronize a sibling temporary file before replacing the target."""
     target = target.resolve(strict=False)
     try:
@@ -27,6 +27,8 @@ def atomic_write_text(target: Path, content: str, *, encoding: str = "utf-8") ->
                 os.chmod(temporary, mode)
             stream.flush()
             os.fsync(stream.fileno())
+        if expected is not None and target.read_bytes() != expected.encode(encoding):
+            raise OSError(f"Source changed during patching: {target}")
         os.replace(temporary, target)
     finally:
         if temporary is not None:
