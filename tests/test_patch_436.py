@@ -211,3 +211,18 @@ def test_alias_diagnostic_formats(tmp_path: Path) -> None:
             assert payload["findings"][0]["rule_id"] == "CG-025"
         else:
             assert payload["runs"][0]["results"][0]["ruleId"] == "CG-025"
+
+
+def test_malformed_plugin_output(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from concurrency_guard.cli import app
+
+    (tmp_path / "pyproject.toml").write_text('[tool.cguard]\nplugins = ["plugin.py"]\n')
+    plugin = tmp_path / "plugin.py"
+    for expression in ("iter([])", "[ASTFinding(self.rule_id, 'test.py', -1, 'f', 'test', 'fix')]"):
+        plugin.write_text("from concurrency_guard.scanner.ast_rules import ASTFinding\n"
+                          "class Rule:\n    rule_id = 'TEST-1'\n    severity = 'HIGH'\n    cwe = 'CWE-362'\n"
+                          f"    def check(self, module): return {expression}\nPLUGIN = Rule()\n")
+        result = CliRunner().invoke(app, ["scan", str(tmp_path), "--allow-plugins", "--no-cache"])
+        assert result.exit_code == 2 and "TEST-1" in result.output
