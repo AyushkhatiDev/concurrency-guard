@@ -1077,10 +1077,15 @@ def apply_all_fixes_with_report(
             before = analyze(previous_code)
             remaining = analyze(candidate_code)
 
-            def counts(items: list[ASTFinding]) -> Counter[tuple[str, str, str]]:
-                return Counter((f.rule_id, f.function_name, f.message) for f in items)
+            def counts(items: list[ASTFinding], code: str) -> Counter[tuple[str, str, str, str]]:
+                lines = code.splitlines()
+                return Counter(
+                    (f.rule_id, f.function_name, f.message,
+                     lines[f.lineno - 1].strip() if 0 < f.lineno <= len(lines) else "")
+                    for f in items
+                )
 
-            if counts(remaining) - counts(before):
+            if counts(remaining, candidate_code) - counts(before, previous_code):
                 skipped.extend(PatchSkip(rule_id, fn, 0, "Rewrite introduces a new finding.")
                                for fn in sorted(target_funcs))
                 return previous_code
