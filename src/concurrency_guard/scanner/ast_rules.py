@@ -675,9 +675,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
+        self.sleep_functions: set[str] = set()
         self.time_modules = {"time"}
         if isinstance(tree, ast.Module):
             for statement in tree.body:
+                if isinstance(statement, ast.ImportFrom) and statement.module == "time" and not statement.level:
+                    self.sleep_functions.update(alias.asname or "sleep" for alias in statement.names if alias.name == "sleep")
                 if isinstance(statement, ast.Import):
                     self.time_modules.update(alias.asname or "time" for alias in statement.names if alias.name == "time")
         self.asyncio_aliases = asyncio_names(tree) if tree is not None else {}
@@ -2520,7 +2523,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
-        blocking_sleeps = {f"{name}.sleep" for name in self.time_modules}
+        blocking_sleeps = self.sleep_functions | {f"{name}.sleep" for name in self.time_modules}
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()

@@ -8,3 +8,10 @@ def test_resolve_time_module_aliases() -> None:
 
     source = 'import time as t\nasync def f(): t.sleep(1)'
     assert "CG-025" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_resolve_renamed_blocking_sleep() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'from time import sleep as pause\nasync def f(): pause(1)'
+    assert "CG-025" in {item.rule_id for item in scan_source_code(source)}
