@@ -151,8 +151,8 @@ def test_invalid_cache_metadata() -> None:
 
     from concurrency_guard.cache.manager import dict_to_finding
 
-    data: dict[str, object]
-    for data in ({"lineno": -1}, {"col_offset": -1}, {"cwe": []}):
+    cases: list[dict[str, object]] = [{"lineno": -1}, {"col_offset": -1}, {"cwe": []}, {"lineno": None}]
+    for data in cases:
         with pytest.raises(ValueError):
             dict_to_finding({"rule_id": "CG-025", **data})
 
