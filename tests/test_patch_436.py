@@ -144,3 +144,13 @@ def test_stale_patch_cannot_overwrite_editor_changes(tmp_path: Path) -> None:
     with pytest.raises(OSError, match="Source changed"):
         atomic_write_text(target, "patched", expected="old")
     assert target.read_text() == "new"
+
+
+def test_invalid_cache_metadata() -> None:
+    import pytest
+
+    from concurrency_guard.cache.manager import dict_to_finding
+
+    for data in ({"lineno": -1}, {"col_offset": -1}, {"cwe": []}):
+        with pytest.raises(ValueError):
+            dict_to_finding({"rule_id": "CG-025", **data})
