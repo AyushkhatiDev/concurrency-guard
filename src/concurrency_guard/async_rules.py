@@ -413,13 +413,19 @@ def is_async_lock_name(name: str) -> bool:
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
     def outcomes(statements: list[ast.stmt], original_active: bool = True) -> set[str]:
         paths = {"next"}
+        bound_name = exception_name
         for stmt in statements:
             if "next" not in paths:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == exception_name
+                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == bound_name
                 paths.add("raise" if same else "stop")
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
+                if any(isinstance(n, ast.Name) and n.id == bound_name and isinstance(n.ctx, (ast.Store, ast.Del))
+                       for n in ast.walk(stmt)):
+                    bound_name = None
+                paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
             elif isinstance(stmt, ast.Try):

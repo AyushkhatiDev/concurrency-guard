@@ -32,3 +32,10 @@ def test_exception_groups() -> None:
     if sys.version_info >= (3, 11):
         source = "async def f():\n    try: await job()\n    except* asyncio.CancelledError: pass"
         assert "CG-033" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_track_reassigned_cancellation() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'async def f():\n    try: await job()\n    except asyncio.CancelledError as exc:\n        exc = RuntimeError()\n        raise exc'
+    assert "CG-033" in {item.rule_id for item in scan_source_code(source)}
