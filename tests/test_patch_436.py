@@ -22,3 +22,13 @@ def test_respect_shadowed_sleep_parameters() -> None:
 
     source = 'from time import sleep\nasync def f(sleep): await sleep(1)'
     assert "CG-025" not in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_exception_groups() -> None:
+    import sys
+
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    if sys.version_info >= (3, 11):
+        source = "async def f():\n    try: await job()\n    except* asyncio.CancelledError: pass"
+        assert "CG-033" in {item.rule_id for item in scan_source_code(source)}

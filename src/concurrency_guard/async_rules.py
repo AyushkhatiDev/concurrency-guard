@@ -451,7 +451,7 @@ def swallowed_cancellation(
     function: ast.AsyncFunctionDef, aliases: dict[str, str],
 ) -> Iterator[ast.ExceptHandler]:
     for node in local_nodes(function):
-        if not isinstance(node, ast.Try):
+        if not isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try))):
             continue
         for handler in node.handlers:
             catch_types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
