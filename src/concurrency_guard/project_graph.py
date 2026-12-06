@@ -155,6 +155,7 @@ class ProjectSymbolGraph:
     file_summaries: dict[Path, dict[str, FunctionSummary]] = field(default_factory=dict)
     imports_by_file: dict[Path, dict[str, tuple[Path, str]]] = field(default_factory=lambda: defaultdict(dict))
     file_dependency_hashes: dict[Path, str] = field(default_factory=dict)
+    source_digests: dict[Path, bytes] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -207,6 +208,7 @@ class ProjectSymbolGraph:
                     continue
 
             parsed_mods[resolved_path] = (tree, code)
+            graph.source_digests[resolved_path] = hashlib.sha256(code.encode()).digest()
 
             # Analyze local function summaries
             summaries = analyze_module_functions(tree, custom_lock_names=custom_lock_names)
@@ -449,10 +451,8 @@ class ProjectSymbolGraph:
         hasher = hashlib.sha256()
         for dep in deps:
             hasher.update(dep.as_posix().encode("utf-8"))
-            try:
-                hasher.update(dep.read_bytes())
-            except OSError:
-                pass
+            hasher.update(b"\0")
+            hasher.update(self.source_digests.get(dep, b""))
         return hasher.hexdigest()
 
     def get_dependency_digest(self, file_path: Union[Path, str]) -> str:
