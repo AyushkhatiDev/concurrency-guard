@@ -385,6 +385,8 @@ def shared_sessions(
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 bind(target, node.value)
+        elif isinstance(node, ast.NamedExpr):
+            bind(node.target, node.value)
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
             bind(node.target, node.value)
 
