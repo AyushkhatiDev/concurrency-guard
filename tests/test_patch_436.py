@@ -192,3 +192,22 @@ def test_dependency_hash_follows_snapshot(tmp_path: Path) -> None:
     paths[-1].write_text("x = 1")
     assert ProjectSymbolGraph.build(paths, parsed_modules=parsed).get_dependency_digest(paths[0]) == old
     assert ProjectSymbolGraph.build(paths).get_dependency_digest(paths[0]) != old
+
+
+def test_alias_diagnostic_formats(tmp_path: Path) -> None:
+    import json
+
+    from typer.testing import CliRunner
+
+    from concurrency_guard.cli import app
+
+    path = tmp_path / "job.py"
+    path.write_text("import time as t\nasync def job(): t.sleep(1)")
+    for fmt in ("json", "sarif"):
+        result = CliRunner().invoke(app, ["scan", str(path), "--no-cache", "--format", fmt])
+        assert result.exit_code == 1
+        payload = json.loads(result.stdout)
+        if fmt == "json":
+            assert payload["findings"][0]["rule_id"] == "CG-025"
+        else:
+            assert payload["runs"][0]["results"][0]["ruleId"] == "CG-025"
