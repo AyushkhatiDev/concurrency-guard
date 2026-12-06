@@ -50,3 +50,10 @@ def test_exhaustive_match_reraises() -> None:
         source = ("async def f():\n    try: await job()\n    except asyncio.CancelledError:\n"
                   "        match x:\n            case 1: raise\n            case _: raise")
         assert "CG-033" not in {f.rule_id for f in scan_source_code(source)}
+
+
+def test_ignore_unreachable_cleanup_returns() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'async def f():\n    try: await job()\n    except BaseException:\n        while False: return\n        raise'
+    assert "CG-033" not in {item.rule_id for item in scan_source_code(source)}
