@@ -71,3 +71,12 @@ def test_propagate_unpacked_session_identity() -> None:
 
     source = 'async def job(db: AsyncSession):\n    s, x = db, 1\n    await asyncio.gather(load(s), save(db))'
     assert "CG-031" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_conditional_task_join() -> None:
+    import ast
+
+    from concurrency_guard.async_rules import joined_task_names
+
+    assert joined_task_names(ast.parse("await (task if flag else task)", mode="eval").body, {}) == {"task"}
+    assert not joined_task_names(ast.parse("await (task if flag else other)", mode="eval").body, {})

@@ -81,6 +81,8 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     awaitable = value.value
     if isinstance(awaitable, ast.Name):
         return {awaitable.id}
+    if isinstance(awaitable, ast.IfExp):
+        return joined_task_names(ast.Await(awaitable.body), aliases) & joined_task_names(ast.Await(awaitable.orelse), aliases)
     if not isinstance(awaitable, ast.Call):
         return set()
 
