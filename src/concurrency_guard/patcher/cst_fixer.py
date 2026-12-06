@@ -1024,12 +1024,17 @@ def apply_all_fixes_with_report(
 
     scanned_revision: str | None = None
     revision_findings: list[ASTFinding] = []
+    ignored_targets: set[tuple[str, str]] = set()
 
     def analyze(code: str) -> list[ASTFinding]:
         nonlocal scanned_revision, revision_findings
         if code != scanned_revision:
             suppressions.parse_source(code, filepath="<memory>")
-            revision_findings = suppressions.filter_findings(scan_source_code(code), file_path=None)
+            raw = scan_source_code(code)
+            revision_findings = suppressions.filter_findings(raw, file_path=None)
+            ignored_targets.clear()
+            active_ids = {id(item) for item in revision_findings}
+            ignored_targets.update((item.rule_id, item.function_name) for item in raw if id(item) not in active_ids)
             scanned_revision = code
         return revision_findings
 
@@ -1114,6 +1119,11 @@ def apply_all_fixes_with_report(
             return set()
         targets, skipped_targets = _preflight_targets(current_code, rule_id, matches)
         skipped.extend(skipped_targets)
+        if rule_id != "CG-025":
+            for name in sorted(targets.copy()):
+                if (rule_id, name) in ignored_targets:
+                    targets.remove(name)
+                    skipped.append(PatchSkip(rule_id, name, 0, "Function contains suppressed sites for this rule."))
         return targets
 
     # 1. CG-001: WithForUpdateTransformer
