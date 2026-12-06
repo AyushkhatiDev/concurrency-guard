@@ -2801,7 +2801,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                     ), None)
                         if not isinstance(target, ast.AsyncFunctionDef):
                             continue
-                        if any(identity(lock, target_path) == identity(name, source)
+                        params = target.args.posonlyargs + target.args.args
+                        if params and params[0].arg in {"self", "cls"} and isinstance(call.func, ast.Attribute):
+                            params = params[1:]
+                        arguments = {param.arg: _expr_name(arg) for param, arg in zip(params, call.args)}
+                        arguments.update({kw.arg: _expr_name(kw.value) for kw in call.keywords if kw.arg})
+                        if any((arguments[lock] == name if lock in arguments else
+                                identity(lock, target_path) == identity(name, source))
                                for _, locks in async_lock_contexts(target) for lock in locks):
                             self._add(
                                 "CG-032", awaited, node.name, f"Awaited helper reacquires async lock '{name}'.",

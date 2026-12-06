@@ -80,3 +80,10 @@ def test_conditional_task_join() -> None:
 
     assert joined_task_names(ast.parse("await (task if flag else task)", mode="eval").body, {}) == {"task"}
     assert not joined_task_names(ast.parse("await (task if flag else other)", mode="eval").body, {})
+
+
+def test_resolve_helper_lock_parameters() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'async def helper(mutex):\n    async with mutex: pass\nasync def job(lock):\n    async with lock: await helper(lock)'
+    assert "CG-032" in {item.rule_id for item in scan_source_code(source)}
