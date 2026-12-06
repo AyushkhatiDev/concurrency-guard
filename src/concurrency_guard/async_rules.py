@@ -428,6 +428,12 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                for case in stmt.cases:
+                    paths.update(outcomes(case.body, original_active))
+                last = stmt.cases[-1]
+                if last.guard is not None or not isinstance(last.pattern, ast.MatchAs) or last.pattern.pattern is not None:
+                    paths.add("next")
             elif isinstance(stmt, ast.Try):
                 attempted = outcomes(stmt.body, original_active)
                 if "next" in attempted:
