@@ -165,3 +165,15 @@ def test_removed_import_still_impacts_caller(tmp_path: Path) -> None:
     removed = {tmp_path / "removed.py"}
     graph = ProjectSymbolGraph.build([caller], roots=[tmp_path], removed_files=removed)
     assert impacted_python_paths(tmp_path, "base", [caller], graph, changed=removed) == {caller}
+
+
+def test_duplicate_inputs_only_parse_once(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from concurrency_guard.engine import ParsedModule, scan_project_parallel
+
+    path = tmp_path / "job.py"
+    path.write_text("pass")
+    with patch.object(ParsedModule, "from_file", wraps=ParsedModule.from_file) as parse:
+        scan_project_parallel([path, path])
+    parse.assert_called_once_with(path)

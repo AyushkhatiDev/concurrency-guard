@@ -57,7 +57,8 @@ class ParsedModule:
                 return None
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             return cls(path=resolved, source=source, tree=tree, sha256=digest)
-        except (OSError, UnicodeDecodeError, RecursionError, SyntaxError, ValueError):
+        except (OSError, UnicodeError, RecursionError, SyntaxError, ValueError) as error:
+            logging.getLogger(__name__).warning("Skipping %s during analysis (%s)", path, type(error).__name__)
             return None
 
     @classmethod
@@ -131,6 +132,9 @@ def scan_project_parallel(
         effective_jobs = os.cpu_count() or 4
     else:
         effective_jobs = 1
+
+    # Preserve discovery order while preventing duplicate scans for repeated inputs.
+    file_paths = list(dict.fromkeys(file_paths))
 
     # Step 1: Parse-Once IR
     if parsed_modules is None:
