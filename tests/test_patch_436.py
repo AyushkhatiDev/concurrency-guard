@@ -102,3 +102,12 @@ def test_shadowed_asyncio_skips_fix() -> None:
 
     source = "import time\nasync def job(asyncio):\n    time.sleep(1)\n"
     assert apply_all_fixes(source) == source
+
+
+def test_loop_dispatch_is_manual() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+
+    code = ("from django.db import transaction\ndef send(ids):\n    with transaction.atomic():\n"
+            "        for key in ids:\n            task.delay(key)\n")
+    result = apply_all_fixes_with_report(code)
+    assert result.code == code and any(s.rule_id == "CG-022" for s in result.skipped)

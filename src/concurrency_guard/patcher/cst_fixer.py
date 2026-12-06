@@ -126,6 +126,11 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
+        elif rule_id == "CG-022" and any(
+            isinstance(n, (ast.For, ast.AsyncFor, ast.While)) and n.lineno <= lineno <= (n.end_lineno or n.lineno)
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Capture loop arguments before deferring dispatch."))
         elif rule_id == "CG-022" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Premature dispatch outside transaction.atomic() must be manually moved after commit()."))
         else:
