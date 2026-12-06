@@ -263,6 +263,8 @@ def scan_project_parallel(
         for plugin in plugins:
             try:
                 results = plugin.check(module)
+                if not isinstance(results, list):
+                    raise PluginError("check must return a list of findings")
                 if any(not isinstance(item, ASTFinding) or item.rule_id != plugin.rule_id for item in results):
                     raise PluginError("check must return ASTFinding instances with the plugin rule_id")
                 plugin_findings = [
