@@ -151,6 +151,7 @@ def test_invalid_cache_metadata() -> None:
 
     from concurrency_guard.cache.manager import dict_to_finding
 
+    data: dict[str, object]
     for data in ({"lineno": -1}, {"col_offset": -1}, {"cwe": []}):
         with pytest.raises(ValueError):
             dict_to_finding({"rule_id": "CG-025", **data})
@@ -177,3 +178,17 @@ def test_duplicate_inputs_only_parse_once(tmp_path: Path) -> None:
     with patch.object(ParsedModule, "from_file", wraps=ParsedModule.from_file) as parse:
         scan_project_parallel([path, path])
     parse.assert_called_once_with(path)
+
+
+def test_dependency_hash_follows_snapshot(tmp_path: Path) -> None:
+    from concurrency_guard.engine import parse_modules_parallel
+    from concurrency_guard.project_graph import ProjectSymbolGraph
+
+    paths = [tmp_path / name for name in ("caller.py", "helper.py", "leaf.py")]
+    for path, text in zip(paths, ("import helper", "import leaf", "x = 0")):
+        path.write_text(text)
+    parsed = parse_modules_parallel(paths)
+    old = ProjectSymbolGraph.build(paths, parsed_modules=parsed).get_dependency_digest(paths[0])
+    paths[-1].write_text("x = 1")
+    assert ProjectSymbolGraph.build(paths, parsed_modules=parsed).get_dependency_digest(paths[0]) == old
+    assert ProjectSymbolGraph.build(paths).get_dependency_digest(paths[0]) != old
