@@ -874,6 +874,9 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         super().__init__()
         self.target_functions = target_functions
         self._active: list[bool] = []
+        self.target_lines: set[int] | None = None
+
+    METADATA_DEPENDENCIES = (PositionProvider,)
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         self._active.append(node.asynchronous is not None and
@@ -895,6 +898,8 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         return updated_node
 
     def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
+        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
+            return updated_node
         if not self._active or not self._active[-1]:
             return updated_node
 
@@ -921,6 +926,8 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         return updated_node
 
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
+        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
+            return updated_node
         if not self._active or not self._active[-1]:
             return updated_node
 
@@ -1170,7 +1177,9 @@ def apply_all_fixes_with_report(
     if "CG-025" in effective_rules:
         targets = targets_for("CG-025")
         if targets:
-            tree = cst.parse_module(current_code).visit(AsyncSleepTransformer(target_functions=targets))
+            transformer = AsyncSleepTransformer(target_functions=targets)
+            transformer.target_lines = {item.lineno for item in analyze(current_code) if item.rule_id == "CG-025"}
+            tree = MetadataWrapper(cst.parse_module(current_code)).visit(transformer)
             candidate = _ensure_module_import(tree, "asyncio").code
             current_code = _verify_gate(candidate, current_code, "CG-025", targets)
 

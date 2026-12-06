@@ -87,3 +87,11 @@ def test_resolve_helper_lock_parameters() -> None:
 
     source = 'async def helper(mutex):\n    async with mutex: pass\nasync def job(lock):\n    async with lock: await helper(lock)'
     assert "CG-032" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_ignored_sleep_is_preserved() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    source = "import time\nasync def job():\n    time.sleep(1)  # cg:ignore[CG-025]\n    time.sleep(2)\n"
+    patched = apply_all_fixes(source)
+    assert "time.sleep(1)  # cg:ignore" in patched and "await asyncio.sleep(2)" in patched
