@@ -112,7 +112,12 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Target function is missing or ambiguous; manual review is required."))
             continue
         function = candidates[0]
-        if _contains_dynamic_or_unpacking(function):
+        if rule_id not in {"CG-025", "CG-033"} and any(
+            n is not function and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Nested scopes require a site-specific edit."))
+        elif _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
         elif rule_id == "CG-025" and any(
             isinstance(n, ast.arg) and n.arg == "asyncio"

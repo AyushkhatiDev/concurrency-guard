@@ -118,3 +118,10 @@ def test_deferred_argument_rebinding() -> None:
 
     code = "def job(key):\n    with transaction.atomic():\n        send.delay(key)\n        key = 0\n"
     assert apply_all_fixes(code) == code
+
+
+def test_nested_orm_fix_is_manual() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    code = "def job():\n    def inner(): pass\n    row = User.objects.get(pk=1)\n    row.count += 1\n    row.save()\n"
+    assert apply_all_fixes(code) == code
