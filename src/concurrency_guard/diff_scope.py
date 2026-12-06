@@ -32,8 +32,10 @@ def changed_python_paths(directory: Path, ref: str) -> set[Path]:
 
 def impacted_python_paths(
     directory: Path, ref: str, candidates: list[Path], graph: ProjectSymbolGraph,
+    *, changed: set[Path] | None = None,
 ) -> set[Path]:
-    changed = changed_python_paths(directory, ref)
+    if changed is None:
+        changed = changed_python_paths(directory, ref)
     reverse: dict[Path, set[Path]] = defaultdict(set)
     for path in candidates:
         source = path.resolve()

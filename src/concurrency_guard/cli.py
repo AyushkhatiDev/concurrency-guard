@@ -35,7 +35,7 @@ from concurrency_guard.cache.manager import (
     compute_rules_hash,
 )
 from concurrency_guard.config import load_cguard_config
-from concurrency_guard.diff_scope import impacted_python_paths
+from concurrency_guard.diff_scope import changed_python_paths, impacted_python_paths
 from concurrency_guard.engine import parse_modules_parallel
 from concurrency_guard.explain import explain_rule
 from concurrency_guard.gh_review import (
@@ -290,10 +290,14 @@ def scan(
         if changed_only or base_ref:
             raise typer.BadParameter("cannot combine with --changed-only or --base-ref", param_hint="--diff-base")
         root = path if path.is_dir() else path.parent
-        parsed = parse_modules_parallel(py_files)
-        diff_graph = ProjectSymbolGraph.build(list(parsed), roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names)
         try:
-            impacted = impacted_python_paths(root, diff_base, py_files, diff_graph)
+            changes = changed_python_paths(root, diff_base)
+            parsed = parse_modules_parallel(py_files)
+            diff_graph = ProjectSymbolGraph.build(
+                list(parsed), roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names,
+                removed_files={p for p in changes if not p.exists()},
+            )
+            impacted = impacted_python_paths(root, diff_base, py_files, diff_graph, changed=changes)
         except ValueError as error:
             raise typer.BadParameter(str(error), param_hint="--diff-base") from error
         py_files = [file for file in py_files if file.resolve() in impacted]

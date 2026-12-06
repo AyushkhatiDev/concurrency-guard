@@ -154,3 +154,14 @@ def test_invalid_cache_metadata() -> None:
     for data in ({"lineno": -1}, {"col_offset": -1}, {"cwe": []}):
         with pytest.raises(ValueError):
             dict_to_finding({"rule_id": "CG-025", **data})
+
+
+def test_removed_import_still_impacts_caller(tmp_path: Path) -> None:
+    from concurrency_guard.diff_scope import impacted_python_paths
+    from concurrency_guard.project_graph import ProjectSymbolGraph
+
+    caller = tmp_path / "caller.py"
+    caller.write_text("import removed")
+    removed = {tmp_path / "removed.py"}
+    graph = ProjectSymbolGraph.build([caller], roots=[tmp_path], removed_files=removed)
+    assert impacted_python_paths(tmp_path, "base", [caller], graph, changed=removed) == {caller}

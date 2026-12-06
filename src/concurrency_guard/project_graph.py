@@ -164,6 +164,7 @@ class ProjectSymbolGraph:
         roots: Optional[list[Path]] = None,
         custom_lock_names: Optional[Union[list[str], set[str]]] = None,
         parsed_modules: Optional[dict[Path, Any]] = None,
+        removed_files: Optional[set[Path]] = None,
     ) -> ProjectSymbolGraph:
         """Construct the ProjectSymbolGraph in two deterministic passes."""
         effective_roots: list[Path] = []
@@ -176,7 +177,7 @@ class ProjectSymbolGraph:
             effective_roots = [Path.cwd().resolve()]
 
         graph = cls(roots=effective_roots)
-        known_files = {f.resolve() for f in file_paths}
+        known_files = {f.resolve() for f in file_paths} | (removed_files or set())
 
         parsed_mods: dict[Path, tuple[ast.Module, str]] = {}
 
