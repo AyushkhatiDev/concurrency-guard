@@ -112,12 +112,39 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Target function is missing or ambiguous; manual review is required."))
             continue
         function = candidates[0]
-        if _contains_dynamic_or_unpacking(function):
+        if rule_id not in {"CG-025", "CG-033"} and any(
+            n is not function and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Nested scopes require a site-specific edit."))
+        elif _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
+        elif rule_id == "CG-025" and any(
+            isinstance(n, ast.arg) and n.arg == "asyncio"
+            or isinstance(n, ast.Name) and n.id == "asyncio" and isinstance(n.ctx, ast.Store)
+            or isinstance(n, ast.alias) and n.asname == "asyncio" and n.name != "asyncio"
+            or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "asyncio"
+            for n in ast.walk(tree)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
+        elif rule_id == "CG-017" and sum(
+            isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) for n in ast.walk(function)
+        ) > 1:
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Multiple field updates require manual review."))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
+        elif rule_id == "CG-022" and any(
+            isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.lineno > lineno
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Later assignments can change deferred task arguments."))
+        elif rule_id == "CG-022" and any(
+            isinstance(n, (ast.For, ast.AsyncFor, ast.While)) and n.lineno <= lineno <= (n.end_lineno or n.lineno)
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Capture loop arguments before deferring dispatch."))
         elif rule_id == "CG-022" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Premature dispatch outside transaction.atomic() must be manually moved after commit()."))
         else:
@@ -874,6 +901,9 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         super().__init__()
         self.target_functions = target_functions
         self._active: list[bool] = []
+        self.target_lines: set[int] | None = None
+
+    METADATA_DEPENDENCIES = (PositionProvider,)
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         self._active.append(node.asynchronous is not None and
@@ -895,6 +925,8 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         return updated_node
 
     def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
+        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
+            return updated_node
         if not self._active or not self._active[-1]:
             return updated_node
 
@@ -921,6 +953,8 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         return updated_node
 
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
+        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
+            return updated_node
         if not self._active or not self._active[-1]:
             return updated_node
 
@@ -990,12 +1024,17 @@ def apply_all_fixes_with_report(
 
     scanned_revision: str | None = None
     revision_findings: list[ASTFinding] = []
+    ignored_targets: set[tuple[str, str]] = set()
 
     def analyze(code: str) -> list[ASTFinding]:
         nonlocal scanned_revision, revision_findings
         if code != scanned_revision:
             suppressions.parse_source(code, filepath="<memory>")
-            revision_findings = suppressions.filter_findings(scan_source_code(code), file_path=None)
+            raw = scan_source_code(code)
+            revision_findings = suppressions.filter_findings(raw, file_path=None)
+            ignored_targets.clear()
+            active_ids = {id(item) for item in revision_findings}
+            ignored_targets.update((item.rule_id, item.function_name) for item in raw if id(item) not in active_ids)
             scanned_revision = code
         return revision_findings
 
@@ -1038,10 +1077,15 @@ def apply_all_fixes_with_report(
             before = analyze(previous_code)
             remaining = analyze(candidate_code)
 
-            def counts(items: list[ASTFinding]) -> Counter[tuple[str, str, str]]:
-                return Counter((f.rule_id, f.function_name, f.message) for f in items)
+            def counts(items: list[ASTFinding], code: str) -> Counter[tuple[str, str, str, str]]:
+                lines = code.splitlines()
+                return Counter(
+                    (f.rule_id, f.function_name, f.message,
+                     lines[f.lineno - 1].strip() if 0 < f.lineno <= len(lines) else "")
+                    for f in items
+                )
 
-            if counts(remaining) - counts(before):
+            if counts(remaining, candidate_code) - counts(before, previous_code):
                 skipped.extend(PatchSkip(rule_id, fn, 0, "Rewrite introduces a new finding.")
                                for fn in sorted(target_funcs))
                 return previous_code
@@ -1080,6 +1124,11 @@ def apply_all_fixes_with_report(
             return set()
         targets, skipped_targets = _preflight_targets(current_code, rule_id, matches)
         skipped.extend(skipped_targets)
+        if rule_id != "CG-025":
+            for name in sorted(targets.copy()):
+                if (rule_id, name) in ignored_targets:
+                    targets.remove(name)
+                    skipped.append(PatchSkip(rule_id, name, 0, "Function contains suppressed sites for this rule."))
         return targets
 
     # 1. CG-001: WithForUpdateTransformer
@@ -1170,7 +1219,9 @@ def apply_all_fixes_with_report(
     if "CG-025" in effective_rules:
         targets = targets_for("CG-025")
         if targets:
-            tree = cst.parse_module(current_code).visit(AsyncSleepTransformer(target_functions=targets))
+            transformer = AsyncSleepTransformer(target_functions=targets)
+            transformer.target_lines = {item.lineno for item in analyze(current_code) if item.rule_id == "CG-025"}
+            tree = MetadataWrapper(cst.parse_module(current_code)).visit(transformer)
             candidate = _ensure_module_import(tree, "asyncio").code
             current_code = _verify_gate(candidate, current_code, "CG-025", targets)
 
@@ -1232,7 +1283,7 @@ def apply_all_fixes_with_report(
         )
 
     if modified and filepath is not None and not dry_run and write_to_disk:
-        atomic_write_text(Path(filepath), current_code, encoding=encoding)
+        atomic_write_text(Path(filepath), current_code, encoding=encoding, expected=source_code)
 
     return PatchResult(
         code=current_code,

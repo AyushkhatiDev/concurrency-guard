@@ -2,7 +2,7 @@
 
 import sys
 
-__version__ = "4.3.5"
+__version__ = "4.3.6"
 
 # Register alias 'cguard' pointing to this package
 sys.modules.setdefault("cguard", sys.modules[__name__])

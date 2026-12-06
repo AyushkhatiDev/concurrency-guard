@@ -81,6 +81,8 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     awaitable = value.value
     if isinstance(awaitable, ast.Name):
         return {awaitable.id}
+    if isinstance(awaitable, ast.IfExp):
+        return joined_task_names(ast.Await(awaitable.body), aliases) & joined_task_names(ast.Await(awaitable.orelse), aliases)
     if not isinstance(awaitable, ast.Call):
         return set()
 
@@ -187,6 +189,14 @@ def shared_sessions(
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
     def bind(name: ast.expr, value: ast.expr | None) -> None:
+        if isinstance(name, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+            if len(name.elts) == len(value.elts) and all(isinstance(x, ast.Name) for x in name.elts):
+                prior = bindings.copy()
+                for target, source in zip(name.elts, value.elts):
+                    bind(target, source)
+                    if isinstance(source, ast.Name) and source.id in prior and isinstance(target, ast.Name):
+                        bindings[target.id] = prior[source.id]
+            return
         if not isinstance(name, ast.Name):
             return
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
@@ -385,7 +395,7 @@ def shared_sessions(
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 bind(target, node.value)
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        elif isinstance(node, (ast.NamedExpr, ast.AnnAssign)) and node.value is not None:
             bind(node.target, node.value)
 
         return not isinstance(node, (ast.Return, ast.Raise, ast.Break, ast.Continue))
@@ -413,16 +423,30 @@ def is_async_lock_name(name: str) -> bool:
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
     def outcomes(statements: list[ast.stmt], original_active: bool = True) -> set[str]:
         paths = {"next"}
+        bound_name = exception_name
         for stmt in statements:
             if "next" not in paths:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == exception_name
+                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == bound_name
                 paths.add("raise" if same else "stop")
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
+                if any(isinstance(n, ast.Name) and n.id == bound_name and isinstance(n.ctx, (ast.Store, ast.Del))
+                       for n in ast.walk(stmt)):
+                    bound_name = None
+                paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
-            elif isinstance(stmt, ast.Try):
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                for case in stmt.cases:
+                    paths.update(outcomes(case.body, original_active))
+                last = stmt.cases[-1]
+                if last.guard is not None or not isinstance(last.pattern, ast.MatchAs) or last.pattern.pattern is not None:
+                    paths.add("next")
+            elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                paths.update(outcomes(stmt.orelse, original_active))
+            elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
                 attempted = outcomes(stmt.body, original_active)
                 if "next" in attempted:
                     attempted.remove("next")
@@ -451,9 +475,9 @@ def swallowed_cancellation(
     function: ast.AsyncFunctionDef, aliases: dict[str, str],
 ) -> Iterator[ast.ExceptHandler]:
     for node in local_nodes(function):
-        if not isinstance(node, ast.Try):
+        if not isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try))):
             continue
-        for handler in node.handlers:
+        for handler in getattr(node, "handlers", ()):
             catch_types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
             names = {qualified(item, aliases) for item in catch_types if item is not None}
             broad = handler.type is None or bool(names & {"BaseException", "builtins.BaseException"})

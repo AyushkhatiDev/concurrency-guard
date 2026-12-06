@@ -675,6 +675,14 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
+        self.sleep_functions: set[str] = set()
+        self.time_modules = {"time"}
+        if isinstance(tree, ast.Module):
+            for statement in tree.body:
+                if isinstance(statement, ast.ImportFrom) and statement.module == "time" and not statement.level:
+                    self.sleep_functions.update(alias.asname or "sleep" for alias in statement.names if alias.name == "sleep")
+                if isinstance(statement, ast.Import):
+                    self.time_modules.update(alias.asname or "time" for alias in statement.names if alias.name == "time")
         self.asyncio_aliases = asyncio_names(tree) if tree is not None else {}
         self.filename = filename
         self.config = config
@@ -2515,6 +2523,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
+        blocking_sleeps = self.sleep_functions | {f"{name}.sleep" for name in self.time_modules}
+        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        for entry in local_nodes:
+            if isinstance(entry, ast.Import):
+                blocking_sleeps.update(f"{alias.asname or 'time'}.sleep" for alias in entry.names if alias.name == "time")
+            elif isinstance(entry, ast.ImportFrom) and entry.module == "time" and not entry.level:
+                blocking_sleeps.update(alias.asname or "sleep" for alias in entry.names if alias.name == "sleep")
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()
@@ -2545,8 +2560,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_lower == "time.sleep" or (isinstance(n.func, ast.Name) and n.func.id == "sleep"
-                                              and self.asyncio_aliases.get("sleep") != "asyncio.sleep"):
+            if call_expr in blocking_sleeps and call_expr.partition(".")[0] not in parameters:
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "
@@ -2787,7 +2801,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                     ), None)
                         if not isinstance(target, ast.AsyncFunctionDef):
                             continue
-                        if any(identity(lock, target_path) == identity(name, source)
+                        params = target.args.posonlyargs + target.args.args
+                        if params and params[0].arg in {"self", "cls"} and isinstance(call.func, ast.Attribute):
+                            params = params[1:]
+                        arguments = {param.arg: _expr_name(arg) for param, arg in zip(params, call.args)}
+                        arguments.update({kw.arg: _expr_name(kw.value) for kw in call.keywords if kw.arg})
+                        if any((arguments[lock] == name if lock in arguments else
+                                identity(lock, target_path) == identity(name, source))
                                for _, locks in async_lock_contexts(target) for lock in locks):
                             self._add(
                                 "CG-032", awaited, node.name, f"Awaited helper reacquires async lock '{name}'.",

@@ -103,6 +103,10 @@ def dict_to_finding(data: dict[str, Any]) -> ASTFinding:
     for attr in ("lineno", "end_lineno", "col_offset"):
         if data.get(attr) is not None and type(data[attr]) is not int:
             raise ValueError(f"Invalid cached {attr}")
+    if data.get("cwe") is not None and not isinstance(data["cwe"], str):
+        raise ValueError("Invalid cached CWE")
+    if data.get("lineno", 0) is None or data.get("lineno", 0) < 0 or (data.get("col_offset") or 0) < 0:
+        raise ValueError("Invalid cached location")
     evidence = data.get("evidence", [])
     if not isinstance(evidence, list) or any(
         not isinstance(step, dict) or not isinstance(step.get("file"), str)

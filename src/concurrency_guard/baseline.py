@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -265,7 +265,7 @@ def filter_with_baseline(
     Unmatched baseline entries are returned as resolved_entries.
     """
     source_cache: dict[str, list[str]] = {}
-    available_entries: dict[str, list[BaselineEntry]] = defaultdict(list)
+    available_entries: dict[str, deque[BaselineEntry]] = defaultdict(deque)
     for entry in baseline.findings:
         available_entries[entry.fingerprint].append(entry)
 
@@ -277,7 +277,7 @@ def filter_with_baseline(
             finding, root_dir=root_dir, source_cache=source_cache
         )
         if available_entries.get(fp):
-            available_entries[fp].pop(0)
+            available_entries[fp].popleft()
             baselined_findings.append(finding)
         else:
             new_findings.append(finding)

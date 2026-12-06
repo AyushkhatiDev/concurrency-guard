@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.3.6
+
+- Track time imports, cancellation in exception groups and match branches, session aliases, task joins and helper lock arguments.
+- Narrow automatic edits around suppressions, nested functions, shadowed imports and deferred dispatch. Check source freshness before replacement.
+- Include importers of removed modules in diff scans, reuse parsed dependency hashes and validate plugin and cache results.
+- Improve repeated baseline matching and surface file-level analysis failures.
+
 ## 4.3.5
 
 - Require application-level deduplication for CG-002. The fixer preserves the HTTP request signature.

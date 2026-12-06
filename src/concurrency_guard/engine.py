@@ -57,7 +57,8 @@ class ParsedModule:
                 return None
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             return cls(path=resolved, source=source, tree=tree, sha256=digest)
-        except (OSError, UnicodeDecodeError, RecursionError, SyntaxError, ValueError):
+        except (OSError, UnicodeError, RecursionError, SyntaxError, ValueError) as error:
+            logging.getLogger(__name__).warning("Skipping %s during analysis (%s)", path, type(error).__name__)
             return None
 
     @classmethod
@@ -131,6 +132,9 @@ def scan_project_parallel(
         effective_jobs = os.cpu_count() or 4
     else:
         effective_jobs = 1
+
+    # Preserve discovery order while preventing duplicate scans for repeated inputs.
+    file_paths = list(dict.fromkeys(file_paths))
 
     # Step 1: Parse-Once IR
     if parsed_modules is None:
@@ -263,8 +267,13 @@ def scan_project_parallel(
         for plugin in plugins:
             try:
                 results = plugin.check(module)
+                if not isinstance(results, list):
+                    raise PluginError("check must return a list of findings")
                 if any(not isinstance(item, ASTFinding) or item.rule_id != plugin.rule_id for item in results):
                     raise PluginError("check must return ASTFinding instances with the plugin rule_id")
+                if any(type(item.lineno) is not int or item.lineno < 1 or not isinstance(item.message, str)
+                       for item in results):
+                    raise PluginError("invalid finding location or message")
                 plugin_findings = [
                     replace(item, filename=str(path), confidence=plugin.severity, cwe=plugin.cwe)
                     for item in results
