@@ -15,3 +15,10 @@ def test_resolve_renamed_blocking_sleep() -> None:
 
     source = 'from time import sleep as pause\nasync def f(): pause(1)'
     assert "CG-025" in {item.rule_id for item in scan_source_code(source)}
+
+
+def test_respect_shadowed_sleep_parameters() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = 'from time import sleep\nasync def f(sleep): await sleep(1)'
+    assert "CG-025" not in {item.rule_id for item in scan_source_code(source)}

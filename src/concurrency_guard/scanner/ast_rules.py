@@ -2524,6 +2524,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
         blocking_sleeps = self.sleep_functions | {f"{name}.sleep" for name in self.time_modules}
+        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        for entry in local_nodes:
+            if isinstance(entry, ast.Import):
+                blocking_sleeps.update(f"{alias.asname or 'time'}.sleep" for alias in entry.names if alias.name == "time")
+            elif isinstance(entry, ast.ImportFrom) and entry.module == "time" and not entry.level:
+                blocking_sleeps.update(alias.asname or "sleep" for alias in entry.names if alias.name == "sleep")
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()
@@ -2554,8 +2560,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_expr in blocking_sleeps or (isinstance(n.func, ast.Name) and n.func.id == "sleep"
-                                              and self.asyncio_aliases.get("sleep") != "asyncio.sleep"):
+            if call_expr in blocking_sleeps and call_expr.partition(".")[0] not in parameters:
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "
