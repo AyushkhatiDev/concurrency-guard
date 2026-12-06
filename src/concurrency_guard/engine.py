@@ -267,6 +267,9 @@ def scan_project_parallel(
                     raise PluginError("check must return a list of findings")
                 if any(not isinstance(item, ASTFinding) or item.rule_id != plugin.rule_id for item in results):
                     raise PluginError("check must return ASTFinding instances with the plugin rule_id")
+                if any(type(item.lineno) is not int or item.lineno < 1 or not isinstance(item.message, str)
+                       for item in results):
+                    raise PluginError("invalid finding location or message")
                 plugin_findings = [
                     replace(item, filename=str(path), confidence=plugin.severity, cwe=plugin.cwe)
                     for item in results
