@@ -111,3 +111,10 @@ def test_loop_dispatch_is_manual() -> None:
             "        for key in ids:\n            task.delay(key)\n")
     result = apply_all_fixes_with_report(code)
     assert result.code == code and any(s.rule_id == "CG-022" for s in result.skipped)
+
+
+def test_deferred_argument_rebinding() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes
+
+    code = "def job(key):\n    with transaction.atomic():\n        send.delay(key)\n        key = 0\n"
+    assert apply_all_fixes(code) == code

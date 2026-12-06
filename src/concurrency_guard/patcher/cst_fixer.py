@@ -127,6 +127,11 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
         elif rule_id == "CG-022" and any(
+            isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.lineno > lineno
+            for n in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Later assignments can change deferred task arguments."))
+        elif rule_id == "CG-022" and any(
             isinstance(n, (ast.For, ast.AsyncFor, ast.While)) and n.lineno <= lineno <= (n.end_lineno or n.lineno)
             for n in ast.walk(function)
         ):
