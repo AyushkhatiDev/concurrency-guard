@@ -122,6 +122,17 @@ def build_cfg(function: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> list[CF
     return result
 
 
+_REQUEST_CALLS = {
+    f"{prefix}.{method}"
+    for prefix in ("requests", "requests.api", "requests.Session", "requests.session")
+    for method in ("get", "post", "put", "delete", "patch", "request", "head", "options")
+}
+_PROCESS_CALLS = {
+    f"subprocess.{method}"
+    for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+}
+
+
 def _expr_name(node: ast.AST) -> str:
     """Return a stable dotted name for names, attributes, and calls."""
     if isinstance(node, ast.Call):
@@ -2559,7 +2570,6 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             call_expr = _expr_name(n.func)
-            call_lower = call_expr.lower()
 
             is_blocking = False
             hint = ""
@@ -2573,9 +2583,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern B: requests.*()
-            elif call_lower.startswith("requests.") and any(
-                m in call_lower for m in ("get", "post", "put", "delete", "patch", "request", "head", "options")
-            ):
+            elif call_expr in _REQUEST_CALLS:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous HTTP client '{call_expr}' with an async client "
@@ -2583,9 +2591,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern C: urllib.request.urlopen() or urllib.request.*
-            elif call_lower in ("urllib.request.urlopen", "urlopen") or (
-                call_lower.startswith("urllib.request.") and "urlopen" in call_lower
-            ):
+            elif call_expr in {"urllib.request.urlopen", "urlopen", "urllib.request.urlretrieve"}:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous '{call_expr}' with an async HTTP client "
@@ -2593,9 +2599,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern D: subprocess.*()
-            elif call_lower.startswith("subprocess.") and any(
-                m in call_lower for m in ("run", "call", "check_output", "check_call", "popen")
-            ):
+            elif call_expr in _PROCESS_CALLS:
                 is_blocking = True
                 hint = (
                     f"Use 'await asyncio.create_subprocess_exec(...)' or offload synchronous "

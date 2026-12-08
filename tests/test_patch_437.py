@@ -86,3 +86,17 @@ def test_cancellation_fix_reuses_asyncio_import() -> None:
     assert result.unified_diff.count("@@ -") == 1
     assert "+import" not in result.unified_diff
     assert apply_all_fixes(result.code) == result.code
+
+
+@pytest.mark.parametrize("call", [
+    "requests.utils.get_encoding_from_headers(headers)", "requests.Request()", "requests.getter()",
+    "subprocess.run_async()", "urllib.request.urlopen_mock()", "requests.Session()",
+])
+def test_exact_blocking_api_names(call: str) -> None:
+    assert "CG-025" not in rules(f"async def f(): {call}")
+
+
+@pytest.mark.parametrize("call", ["requests.Session().get(url)", "subprocess.getoutput(cmd)",
+                                  "urllib.request.urlretrieve(url)"])
+def test_synchronous_io_calls(call: str) -> None:
+    assert "CG-025" in rules(f"async def f(): {call}")
