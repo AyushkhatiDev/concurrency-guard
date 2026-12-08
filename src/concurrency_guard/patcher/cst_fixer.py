@@ -717,7 +717,12 @@ class DjangoFExpressionTransformer(cst.CSTTransformer):
                 func=cst.Name("F"),
                 args=[cst.Arg(cst.SimpleString(f'"{attr_name}"'))],
             )
-            bin_op = cst.BinaryOperation(left=f_call, operator=op, right=original_node.value)
+            rhs = original_node.value
+            # Augmented assignment evaluates the complete RHS before the operator.
+            if not isinstance(rhs, (cst.Name, cst.Integer, cst.Float, cst.Attribute, cst.Call, cst.Subscript)):
+                rhs = rhs.with_changes(lpar=(cst.LeftParen(), *rhs.lpar),
+                                       rpar=(*rhs.rpar, cst.RightParen()))
+            bin_op = cst.BinaryOperation(left=f_call, operator=op, right=rhs)
             return cst.Assign(
                 targets=[cst.AssignTarget(target=original_node.target)],
                 value=bin_op,

@@ -40,3 +40,11 @@ def wallet(update: str, tail: str = "") -> str:
 def test_independent_field_calculations(rhs: str) -> None:
     assert "CG-017" not in rules(wallet(f"row.balance = {rhs}"))
     assert "CG-017" in rules(wallet("row.balance = fee + row.balance"))
+
+
+@pytest.mark.parametrize("operator", ["-", "+", "*"])
+@pytest.mark.parametrize("rhs", ["fee + tax", "fee if enabled else tax", "fee or tax"])
+def test_augmented_assignment_groups_rhs(operator: str, rhs: str) -> None:
+    patched = apply_all_fixes(wallet(f"row.balance {operator}= {rhs}"), rules={"CG-017"})
+    assert f'F("balance") {operator} ({rhs})' in patched
+    assert apply_all_fixes(patched, rules={"CG-017"}) == patched
