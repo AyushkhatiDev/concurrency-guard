@@ -288,7 +288,9 @@ def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
             for child in statement.body:
                 if isinstance(child, cst.Import):
                     for alias in child.names:
-                        if _get_module_name(alias.name) == module_name:
+                        if _get_module_name(alias.name) == module_name and (
+                            alias.asname is None or alias.asname.name.value == module_name
+                        ):
                             return tree
     new_stmt = cst.parse_statement(f"import {module_name}\n")
     body: list[Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]] = list(tree.body)
