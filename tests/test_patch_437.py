@@ -66,3 +66,14 @@ def test_persistent_f_expression_requires_manual_review(tail: str) -> None:
     source = wallet("row.balance += amount", f"    {tail}\n")
     result = apply_all_fixes_with_report(source, rules={"CG-017"})
     assert result.code == source and result.skipped
+
+
+@pytest.mark.parametrize("binding", ["from unrelated import F", "F = callback", "from unknown import *"])
+def test_django_binding_conflicts(binding: str) -> None:
+    source = binding + "\n" + wallet("row.balance -= 1")
+    assert apply_all_fixes(source, rules={"CG-017"}) == source
+
+
+def test_asyncio_from_import_conflict() -> None:
+    source = "from other import asyncio\nimport time\nasync def f(): time.sleep(1)\n"
+    assert apply_all_fixes(source) == source

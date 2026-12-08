@@ -98,6 +98,33 @@ def _finding_is_inside_atomic(function: ast.AST, lineno: int) -> bool:
     )
 
 
+def _binding_conflict(tree: ast.AST, name: str, module: str) -> bool:
+    """Conservatively reject shadowed imports, including non-Name binding sites."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name == "*":
+                    return True
+                if (alias.asname or alias.name.split(".")[0]) != name:
+                    continue
+                if isinstance(node, ast.ImportFrom):
+                    if node.level or f"{node.module}.{alias.name}" != module:
+                        return True
+                elif alias.name != module:
+                    return True
+        elif isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+            return True
+        elif isinstance(node, ast.arg) and node.arg == name:
+            return True
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)):
+            if node.name == name:
+                return True
+        elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
+            if name in (getattr(node, "name", None), getattr(node, "rest", None)):
+                return True
+    return False
+
+
 def _django_update_reason(function: ast.AST, lineno: int) -> str | None:
     """Only replace an isolated mutation followed by a save of that same instance."""
     updates = [
@@ -160,14 +187,10 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Nested scopes require a site-specific edit."))
         elif _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
-        elif rule_id == "CG-025" and any(
-            isinstance(n, ast.arg) and n.arg == "asyncio"
-            or isinstance(n, ast.Name) and n.id == "asyncio" and isinstance(n.ctx, ast.Store)
-            or isinstance(n, ast.alias) and n.asname == "asyncio" and n.name != "asyncio"
-            or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "asyncio"
-            for n in ast.walk(tree)
-        ):
+        elif rule_id == "CG-025" and _binding_conflict(tree, "asyncio", "asyncio"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
+        elif rule_id == "CG-017" and _binding_conflict(tree, "F", "django.db.models.F"):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "The Django F binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
         elif rule_id == "CG-017" and (reason := _django_update_reason(function, lineno)):
