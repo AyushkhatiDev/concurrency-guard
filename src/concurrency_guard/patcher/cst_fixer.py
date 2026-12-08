@@ -965,6 +965,13 @@ class AsyncSleepTransformer(cst.CSTTransformer):
                 return value
         elif _get_module_name(call.func) != "time.sleep":
             return value
+        # asyncio.sleep accepts an extra result argument and silently accepts
+        # negative delays. Neither is a valid time.sleep invocation.
+        if len(call.args) != 1 or call.args[0].keyword or call.args[0].star:
+            return value
+        delay = call.args[0].value
+        if isinstance(delay, cst.UnaryOperation) and isinstance(delay.operator, cst.Minus):
+            return value
         replacement = call.with_changes(
             func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
         )

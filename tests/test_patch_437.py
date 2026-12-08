@@ -204,3 +204,9 @@ def test_fix_resolved_sleep_imports(binding: str, call: str) -> None:
     patched = apply_all_fixes(code)
     assert "await asyncio.sleep(0.1)  # yield" in patched
     assert apply_all_fixes(patched) == patched
+
+
+@pytest.mark.parametrize("args", ["", "1, 2", "-1", "delay=1", "*delays"])
+def test_invalid_or_ambiguous_sleep_calls_are_manual(args: str) -> None:
+    source = f"import time\nasync def job(): time.sleep({args})\n"
+    assert apply_all_fixes(source) == source
