@@ -235,3 +235,14 @@ async def job():
     report = apply_all_fixes_with_report(source)
     skip, = (item for item in report.skipped if item.rule_id == "CG-033")
     assert source.splitlines()[skip.lineno - 1].strip() == "except BaseException: cleanup()"
+
+
+def test_reassigned_model_stops_tracking_old_field_updates() -> None:
+    code = wallet("row = unrelated()\n    row.balance += 1")
+    assert "CG-017" not in rules(code)
+    assert apply_all_fixes(code) == code
+
+
+def test_alias_can_observe_persistent_expression() -> None:
+    code = wallet("alias = row\n    row.balance -= amount", "    return alias.balance\n")
+    assert apply_all_fixes(code, rules={"CG-017"}) == code

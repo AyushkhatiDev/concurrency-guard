@@ -150,6 +150,9 @@ def _django_update_reason(function: ast.AST, lineno: int) -> str | None:
     if not isinstance(target, ast.Attribute) or not isinstance(target.value, ast.Name):
         return "Nested field updates require manual review."
     receiver = target.value.id
+    if any(isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Name)
+           and stmt.value.id == receiver for stmt in ast.walk(function)):
+        return "An alias may observe the assigned F() expression."
     rhs = update.value
     if isinstance(update, ast.Assign):
         if not (isinstance(rhs, ast.BinOp) and isinstance(rhs.left, ast.Attribute)

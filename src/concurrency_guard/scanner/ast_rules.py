@@ -1892,6 +1892,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
                     targets = [stmt.target.id]
 
+                # A new value ends the previous model lifetime for this name.
+                if val is not None:
+                    for name in targets:
+                        if isinstance(val, ast.Name) and val.id == name:
+                            continue
+                        django_fetched_vars.pop(name, None)
+                        arithmetic_mutated_vars.discard(name)
                 if val is not None and isinstance(val, (ast.Call, ast.Await)):
                     is_fetch, _ = _django_manager_call(val)
                     if is_fetch:
