@@ -15,7 +15,11 @@ import libcst as cst
 from libcst.codemod import CodemodContext
 from libcst.codemod.visitors import AddImportsVisitor
 from libcst.metadata import (
-    MetadataWrapper, ParentNodeProvider, PositionProvider, QualifiedName, QualifiedNameProvider,
+    MetadataWrapper,
+    ParentNodeProvider,
+    PositionProvider,
+    QualifiedName,
+    QualifiedNameProvider,
     QualifiedNameSource,
 )
 
@@ -1056,6 +1060,21 @@ def apply_all_fixes_with_report(
             scanned_revision = code
         return revision_findings
 
+    def original_line(finding: ASTFinding) -> int:
+        """Map a skipped finding back to the input, before earlier rules inserted imports."""
+        if current_code == source_code:
+            return finding.lineno
+        current = current_code.splitlines()
+        original = source_code.splitlines()
+        if 0 < finding.lineno <= len(current):
+            text = current[finding.lineno - 1]
+            if original.count(text) == 1:
+                return original.index(text) + 1
+            for block in SequenceMatcher(None, current, original, autojunk=False).get_matching_blocks():
+                if block.a < finding.lineno <= block.a + block.size:
+                    return finding.lineno + block.b - block.a
+        return 0
+
     def _verify_gate(
         candidate_code: str,
         previous_code: str,
@@ -1118,8 +1137,12 @@ def apply_all_fixes_with_report(
                              for block in matches if block.a < line <= block.a + block.size}
                 unresolved = [f for f in unresolved if (f.function_name, f.lineno) not in preserved]
             if unresolved:
-                skipped.extend(PatchSkip(rule_id, f.function_name, f.lineno,
-                                         "Targeted finding remains after rewrite.") for f in unresolved)
+                unresolved_names = {f.function_name for f in unresolved}
+                skipped.extend(
+                    PatchSkip(rule_id, f.function_name, original_line(f),
+                              "Targeted finding remains after rewrite.")
+                    for f in before if f.rule_id == rule_id and f.function_name in unresolved_names
+                )
                 return previous_code
         except Exception as exc:  # noqa: BLE001
             for fn in target_funcs:
@@ -1148,6 +1171,12 @@ def apply_all_fixes_with_report(
         if not matches:
             return set()
         targets, skipped_targets = _preflight_targets(current_code, rule_id, matches)
+        if skipped_targets and current_code != source_code:
+            locations = {item.lineno: original_line(item) for item in matches}
+            skipped_targets = [
+                PatchSkip(s.rule_id, s.function_name, locations.get(s.lineno, 0), s.reason)
+                for s in skipped_targets
+            ]
         skipped.extend(skipped_targets)
         if rule_id != "CG-025":
             for name in sorted(targets.copy()):
@@ -1169,7 +1198,7 @@ def apply_all_fixes_with_report(
 
     if "CG-002" in effective_rules:
         skipped.extend(
-            PatchSkip(f.rule_id, f.function_name, f.lineno,
+            PatchSkip(f.rule_id, f.function_name, original_line(f),
                       "Implement durable request deduplication before changing the request contract.")
             for f in analyze(current_code) if f.rule_id == "CG-002"
         )
@@ -1266,7 +1295,7 @@ def apply_all_fixes_with_report(
         } if cancellation else set()
         for finding in cancellation:
             if finding.lineno not in safe_lines:
-                skipped.append(PatchSkip("CG-033", finding.function_name, finding.lineno,
+                skipped.append(PatchSkip("CG-033", finding.function_name, original_line(finding),
                                          "Review manually to preserve cancellation cleanup."))
         cancellation = [f for f in cancellation if f.lineno in safe_lines]
         if cancellation:

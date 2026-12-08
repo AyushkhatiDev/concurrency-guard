@@ -224,3 +224,14 @@ def test_preflight_rejects_non_compilable_modules(invalid: str) -> None:
     from concurrency_guard.patcher.diff_utils import validate_patch_syntax
 
     assert not validate_patch_syntax(invalid)
+
+
+def test_skip_line_is_relative_to_input_before_imports() -> None:
+    source = wallet("row.balance -= 1") + """
+async def job():
+    try: await work()
+    except BaseException: cleanup()
+"""
+    report = apply_all_fixes_with_report(source)
+    skip, = (item for item in report.skipped if item.rule_id == "CG-033")
+    assert source.splitlines()[skip.lineno - 1].strip() == "except BaseException: cleanup()"

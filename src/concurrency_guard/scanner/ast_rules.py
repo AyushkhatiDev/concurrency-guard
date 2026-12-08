@@ -1786,15 +1786,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     isinstance(c, ast.Call) and _expr_name(c) in {"F", "models.F", "django.db.models.F"}
                     for c in ast.walk(statement.value)
                 )
-                for target in statement.targets:
-                    if not isinstance(target, (ast.Attribute, ast.Subscript)):
+                for field_target in statement.targets:
+                    if not isinstance(field_target, (ast.Attribute, ast.Subscript)):
                         continue
                     # An atomic increment does not make a preceding balance check atomic.
-                    checked = flows.get(_target_root_name(target))
+                    checked = flows.get(_target_root_name(field_target))
                     if not has_f_call or (
-                        checked and isinstance(target, ast.Attribute) and target.attr in checked.checked_fields
+                        checked and isinstance(field_target, ast.Attribute) and field_target.attr in checked.checked_fields
                     ):
-                        mutation_targets.append(target)
+                        mutation_targets.append(field_target)
 
             for mutation_target in mutation_targets:
                 root = _target_root_name(mutation_target)
