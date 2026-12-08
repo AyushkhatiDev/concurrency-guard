@@ -161,3 +161,13 @@ def test_write_respects_config(tmp_path: Path, setting: str) -> None:
     result = CliRunner().invoke(app, ["fix", str(path), "--write", "--config", str(config)])
     assert result.exit_code == 0
     assert path.read_text() == source
+
+
+def test_invalid_encoding_is_visible_in_fix_json(tmp_path: Path) -> None:
+    path = tmp_path / "job.py"
+    path.write_bytes(b"# coding: invalid-codec\n")
+    result = CliRunner().invoke(app, ["fix", str(path), "--write", "--format", "json"])
+    assert result.exit_code == 1
+    report = json.loads(result.stdout)
+    assert report["preflight_failed"] and not report["files"][0]["is_valid"]
+    assert path.read_bytes() == b"# coding: invalid-codec\n"

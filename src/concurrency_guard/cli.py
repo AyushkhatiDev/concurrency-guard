@@ -1204,7 +1204,15 @@ def fix(
 
         try:
             source_code, source_encoding = read_patch_source(target)
-        except (OSError, UnicodeDecodeError, SyntaxError):
+        except (OSError, UnicodeError, SyntaxError, LookupError) as exc:
+            any_preflight_failed = True
+            if format_clean == "json":
+                json_files.append({
+                    "file": str(target), "modified": False, "diff": "", "fixed_rules": [],
+                    "skipped": [], "is_valid": False, "error_message": str(exc),
+                })
+            else:
+                console.print(f"Failed to read {target}: {exc}", style="red", markup=False)
             continue
 
         try:
