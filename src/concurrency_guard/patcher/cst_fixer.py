@@ -701,8 +701,11 @@ def _is_django_manager_expression(node: cst.BaseExpression) -> bool:
 class DjangoSelectForUpdateTransformer(cst.CSTTransformer):
     """Insert select_for_update() between Django's objects manager and fetch call."""
 
+    METADATA_DEPENDENCIES = (PositionProvider,)
+
     def __init__(self, target_functions: set[str]) -> None:
         self.target_functions = target_functions
+        self.target_sites: set[tuple[int, int]] | None = None
         self._active = False
         self._atomic_depth = 0
 
@@ -734,6 +737,10 @@ class DjangoSelectForUpdateTransformer(cst.CSTTransformer):
             return updated_node
         if original_node.func.attr.value not in {"get", "filter"}:
             return updated_node
+        if self.target_sites is not None:
+            start = self.get_metadata(PositionProvider, original_node).start
+            if (start.line, start.column) not in self.target_sites:
+                return updated_node
         manager = original_node.func.value
         if not _is_django_manager_expression(manager):
             return updated_node
@@ -1219,9 +1226,14 @@ def apply_all_fixes_with_report(
     if "CG-016" in effective_rules:
         targets = targets_for("CG-016")
         if targets:
-            candidate = cst.parse_module(current_code).visit(
-                DjangoSelectForUpdateTransformer(targets)
-            ).code
+            lock_transformer = DjangoSelectForUpdateTransformer(targets)
+            lines = current_code.splitlines()
+            # AST columns are UTF-8 byte offsets. LibCST counts characters.
+            lock_transformer.target_sites = {
+                (f.lineno, len(lines[f.lineno - 1].encode()[:f.col_offset].decode()))
+                for f in analyze(current_code) if f.rule_id == "CG-016" and f.col_offset is not None
+            }
+            candidate = MetadataWrapper(cst.parse_module(current_code)).visit(lock_transformer).code
             current_code = _verify_gate(candidate, current_code, "CG-016", targets)
 
     # 8. CG-017: replace in-memory Django arithmetic with atomic F() expression

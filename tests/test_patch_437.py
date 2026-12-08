@@ -171,3 +171,16 @@ def test_invalid_encoding_is_visible_in_fix_json(tmp_path: Path) -> None:
     report = json.loads(result.stdout)
     assert report["preflight_failed"] and not report["files"][0]["is_valid"]
     assert path.read_bytes() == b"# coding: invalid-codec\n"
+
+
+def test_only_lock_the_reported_fetch() -> None:
+    code = """def update():
+    with transaction.atomic():
+        other = Other.objects.get(pk=1)
+        row = Wallet.objects.get(pk=Other.objects.get(pk=2).id)
+        row.count += 1
+        row.save()
+"""
+    fixed = apply_all_fixes(code, rules={"CG-016"})
+    assert fixed.count("select_for_update") == 1
+    assert "Wallet.objects.select_for_update().get(pk=Other.objects.get(pk=2).id)" in fixed
