@@ -1898,7 +1898,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     isinstance(c, ast.Call) and _expr_name(c) in {"F", "models.F", "django.db.models.F"}
                     for c in ast.walk(stmt.value)
                 )
-                if not has_f:
+                reads_field = any(
+                    isinstance(part, ast.Attribute) and part.attr == target.attr
+                    and _expr_name(part.value) == _expr_name(target.value)
+                    for part in ast.walk(stmt.value)
+                )
+                if reads_field and not has_f:
                     root = _target_root_name(target)
                     resolved_root = self.resolve_alias(root)
                     if root in django_fetched_vars or resolved_root in django_fetched_vars:

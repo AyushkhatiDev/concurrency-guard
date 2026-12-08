@@ -30,3 +30,13 @@ def test_preserve_docstring_when_adding_import(header: str) -> None:
     assert ast.get_docstring(ast.parse(patched)) == "module docs"
     assert "await asyncio.sleep(1)" in patched
     compile(patched, "fixture.py", "exec")
+
+
+def wallet(update: str, tail: str = "") -> str:
+    return f"def debit():\n    row = Wallet.objects.get(pk=1)\n    {update}\n    row.save()\n{tail}"
+
+
+@pytest.mark.parametrize("rhs", ["other.balance + fee", "price * quantity", "row.tax + fee"])
+def test_independent_field_calculations(rhs: str) -> None:
+    assert "CG-017" not in rules(wallet(f"row.balance = {rhs}"))
+    assert "CG-017" in rules(wallet("row.balance = fee + row.balance"))
