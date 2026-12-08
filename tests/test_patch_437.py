@@ -246,3 +246,15 @@ def test_reassigned_model_stops_tracking_old_field_updates() -> None:
 def test_alias_can_observe_persistent_expression() -> None:
     code = wallet("alias = row\n    row.balance -= amount", "    return alias.balance\n")
     assert apply_all_fixes(code, rules={"CG-017"}) == code
+
+
+def test_repeated_handlers_keep_distinct_input_lines() -> None:
+    source = wallet("row.balance -= 1") + """
+async def f():
+    try: await one()
+    except BaseException: cleanup()
+    try: await two()
+    except BaseException: cleanup()
+"""
+    report = apply_all_fixes_with_report(source)
+    assert [s.lineno for s in report.skipped if s.rule_id == "CG-033"] == [8, 10]

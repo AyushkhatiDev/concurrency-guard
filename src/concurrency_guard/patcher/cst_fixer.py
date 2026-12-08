@@ -1063,20 +1063,22 @@ def apply_all_fixes_with_report(
             scanned_revision = code
         return revision_findings
 
+    mapped_revision: str | None = None
+    input_lines: dict[int, int] = {}
+
     def original_line(finding: ASTFinding) -> int:
-        """Map a skipped finding back to the input, before earlier rules inserted imports."""
+        """Map unchanged lines once per revision, even with many manual findings."""
+        nonlocal mapped_revision
         if current_code == source_code:
             return finding.lineno
-        current = current_code.splitlines()
-        original = source_code.splitlines()
-        if 0 < finding.lineno <= len(current):
-            text = current[finding.lineno - 1]
-            if original.count(text) == 1:
-                return original.index(text) + 1
-            for block in SequenceMatcher(None, current, original, autojunk=False).get_matching_blocks():
-                if block.a < finding.lineno <= block.a + block.size:
-                    return finding.lineno + block.b - block.a
-        return 0
+        if mapped_revision != current_code:
+            input_lines.clear()
+            matcher = SequenceMatcher(None, current_code.splitlines(), source_code.splitlines())
+            for block in matcher.get_matching_blocks():
+                for offset in range(1, block.size + 1):
+                    input_lines[block.a + offset] = block.b + offset
+            mapped_revision = current_code
+        return input_lines.get(finding.lineno, 0)
 
     def _verify_gate(
         candidate_code: str,
