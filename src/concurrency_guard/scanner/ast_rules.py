@@ -93,6 +93,7 @@ class _DjangoObjectFlow:
     atomic_scopes: frozenset[int]
     mutated: bool = False
     reported: bool = False
+    checked_fields: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -1697,6 +1698,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     atomic_scopes=flow.atomic_scopes,
                     mutated=flow.mutated,
                     reported=flow.reported,
+                    checked_fields=flow.checked_fields.copy(),
                 ))
             return {name: copies[id(flow)] for name, flow in flows.items()}
 
@@ -1784,10 +1786,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     isinstance(c, ast.Call) and _expr_name(c) in {"F", "models.F", "django.db.models.F"}
                     for c in ast.walk(statement.value)
                 )
-                if not has_f_call:
-                    mutation_targets.extend(
-                        target for target in statement.targets if isinstance(target, (ast.Attribute, ast.Subscript))
-                    )
+                for target in statement.targets:
+                    if not isinstance(target, (ast.Attribute, ast.Subscript)):
+                        continue
+                    # An atomic increment does not make a preceding balance check atomic.
+                    checked = flows.get(_target_root_name(target))
+                    if not has_f_call or (
+                        checked and isinstance(target, ast.Attribute) and target.attr in checked.checked_fields
+                    ):
+                        mutation_targets.append(target)
 
             for mutation_target in mutation_targets:
                 root = _target_root_name(mutation_target)
@@ -1844,6 +1851,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     if res:
                         return True
                 elif isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                    if isinstance(statement, ast.If):
+                        for part in _walk_local_nodes(statement.test):
+                            if isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name):
+                                checked = flows.get(part.value.id)
+                                if checked is not None:
+                                    checked.checked_fields.add(part.attr)
                     if analyze_block(statement.body, active_scopes, clone(flows)):
                         return True
                     if analyze_block(statement.orelse, active_scopes, clone(flows)):

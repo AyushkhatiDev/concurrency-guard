@@ -184,3 +184,12 @@ def test_only_lock_the_reported_fetch() -> None:
     fixed = apply_all_fixes(code, rules={"CG-016"})
     assert fixed.count("select_for_update") == 1
     assert "Wallet.objects.select_for_update().get(pk=Other.objects.get(pk=2).id)" in fixed
+
+
+def test_database_increment_does_not_protect_balance_check() -> None:
+    source = wallet("if row.balance < amount: return\n    row.balance -= amount")
+    patched = apply_all_fixes(source)
+    assert 'F("balance") - amount' in patched
+    assert "CG-016" in rules(patched)
+    assert "CG-017" not in rules(patched)
+    assert "CG-016" not in rules(patched.replace("row.balance < amount", "row.active"))
