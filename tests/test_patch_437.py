@@ -210,3 +210,10 @@ def test_fix_resolved_sleep_imports(binding: str, call: str) -> None:
 def test_invalid_or_ambiguous_sleep_calls_are_manual(args: str) -> None:
     source = f"import time\nasync def job(): time.sleep({args})\n"
     assert apply_all_fixes(source) == source
+
+
+def test_unterminated_source_diff_has_separate_lines() -> None:
+    from concurrency_guard.patcher.diff_utils import generate_unified_diff
+
+    diff = generate_unified_diff("old", "new")
+    assert "-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n" in diff

@@ -55,7 +55,10 @@ def generate_unified_diff(
             tofile=to_header,
         )
     )
-    return "".join(diff_lines)
+    return "".join(
+        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+        for line in diff_lines
+    )
 
 
 def colorize_diff(diff_text: str, is_tty: bool = True) -> str:
