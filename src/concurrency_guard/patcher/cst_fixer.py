@@ -1260,7 +1260,15 @@ def apply_all_fixes_with_report(
                 if token.type == tokenize.NAME
             }
             alias = "asyncio"
-            if alias in identifiers:
+            has_import = any(
+                isinstance(stmt, ast.Import) and any(
+                    item.name == "asyncio" and item.asname is None for item in stmt.names
+                )
+                for stmt in ast.parse(current_code).body
+            )
+            if alias in identifiers and (not has_import or _binding_conflict(
+                ast.parse(current_code), "asyncio", "asyncio"
+            )):
                 alias = "_cguard_asyncio"
                 while alias in identifiers:
                     alias += "_"

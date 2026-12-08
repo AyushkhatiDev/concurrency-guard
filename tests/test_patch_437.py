@@ -77,3 +77,12 @@ def test_django_binding_conflicts(binding: str) -> None:
 def test_asyncio_from_import_conflict() -> None:
     source = "from other import asyncio\nimport time\nasync def f(): time.sleep(1)\n"
     assert apply_all_fixes(source) == source
+
+
+def test_cancellation_fix_reuses_asyncio_import() -> None:
+    source = "import asyncio\nasync def f():\n    try: await job()\n    except BaseException: pass\n"
+    result = apply_all_fixes_with_report(source)
+    assert "except asyncio.CancelledError:" in result.code
+    assert result.unified_diff.count("@@ -") == 1
+    assert "+import" not in result.unified_diff
+    assert apply_all_fixes(result.code) == result.code
