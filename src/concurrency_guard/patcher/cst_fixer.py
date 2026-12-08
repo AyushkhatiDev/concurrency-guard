@@ -14,7 +14,10 @@ from typing import Optional, Union
 import libcst as cst
 from libcst.codemod import CodemodContext
 from libcst.codemod.visitors import AddImportsVisitor
-from libcst.metadata import MetadataWrapper, ParentNodeProvider, PositionProvider
+from libcst.metadata import (
+    MetadataWrapper, ParentNodeProvider, PositionProvider, QualifiedName, QualifiedNameProvider,
+    QualifiedNameSource,
+)
 
 from concurrency_guard.atomic_io import atomic_write_text
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
@@ -927,7 +930,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         self._active: list[bool] = []
         self.target_lines: set[int] | None = None
 
-    METADATA_DEPENDENCIES = (PositionProvider,)
+    METADATA_DEPENDENCIES = (PositionProvider, QualifiedNameProvider)
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         self._active.append(node.asynchronous is not None and
@@ -948,49 +951,32 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         self._active.pop()
         return updated_node
 
-    def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
-        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
-            return updated_node
+    def _rewrite_delay(self, value: cst.BaseExpression) -> cst.BaseExpression:
         if not self._active or not self._active[-1]:
-            return updated_node
+            return value
+        call = value.expression if isinstance(value, cst.Await) else value
+        if not isinstance(call, cst.Call):
+            return value
+        if self.target_lines is not None:
+            if self.get_metadata(PositionProvider, call).start.line not in self.target_lines:
+                return value
+            names = self.get_metadata(QualifiedNameProvider, call.func)
+            if names != {QualifiedName("time.sleep", QualifiedNameSource.IMPORT)}:
+                return value
+        elif _get_module_name(call.func) != "time.sleep":
+            return value
+        replacement = call.with_changes(
+            func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
+        )
+        if isinstance(value, cst.Await):
+            return value.with_changes(expression=replacement)
+        return cst.Await(expression=replacement)
 
-        val = updated_node.value
-        # Case 1: time.sleep(...) -> await asyncio.sleep(...)
-        if isinstance(val, cst.Call):
-            name = _get_module_name(val.func)
-            if name == "time.sleep":
-                new_call = val.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        # Case 2: await time.sleep(...) -> await asyncio.sleep(...)
-        if isinstance(val, cst.Await) and isinstance(val.expression, cst.Call):
-            call = val.expression
-            name = _get_module_name(call.func)
-            if name == "time.sleep":
-                new_call = call.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        return updated_node
+    def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
+        return updated_node.with_changes(value=self._rewrite_delay(original_node.value))
 
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
-        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
-            return updated_node
-        if not self._active or not self._active[-1]:
-            return updated_node
-
-        if isinstance(updated_node.value, cst.Call):
-            name = _get_module_name(updated_node.value.func)
-            if name == "time.sleep":
-                new_call = updated_node.value.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        return updated_node
+        return updated_node.with_changes(value=self._rewrite_delay(original_node.value))
 
 
 class CancelledErrorReraiseTransformer(cst.CSTTransformer):

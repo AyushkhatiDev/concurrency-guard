@@ -193,3 +193,14 @@ def test_database_increment_does_not_protect_balance_check() -> None:
     assert "CG-016" in rules(patched)
     assert "CG-017" not in rules(patched)
     assert "CG-016" not in rules(patched.replace("row.balance < amount", "row.active"))
+
+
+@pytest.mark.parametrize(("binding", "call"), [
+    ("import time as clock", "clock.sleep"), ("from time import sleep as pause", "pause"),
+    ("from time import sleep", "sleep"),
+])
+def test_fix_resolved_sleep_imports(binding: str, call: str) -> None:
+    code = f"{binding}\nasync def job():\n    {call}(0.1)  # yield\n"
+    patched = apply_all_fixes(code)
+    assert "await asyncio.sleep(0.1)  # yield" in patched
+    assert apply_all_fixes(patched) == patched
