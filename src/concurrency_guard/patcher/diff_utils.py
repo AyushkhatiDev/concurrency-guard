@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import difflib
 import logging
 from collections.abc import Callable
@@ -17,9 +16,9 @@ logger = logging.getLogger(__name__)
 
 
 def validate_patch_syntax(patched_code: str) -> bool:
-    """Preflight validation: parse source string with ast.parse to ensure valid Python."""
+    """Reject invalid module-level statements without executing the patch."""
     try:
-        ast.parse(patched_code)
+        compile(patched_code, "<cguard-patch>", "exec", dont_inherit=True)
         return True
     except (SyntaxError, ValueError, RecursionError) as exc:
         logger.error("Preflight syntax validation failed on generated patch: %s", exc)
@@ -115,7 +114,7 @@ class DiffGenerator:
         fromfile: Optional[str] = None,
         tofile: Optional[str] = None,
     ) -> DiffResult:
-        """Apply patch strictly in memory, validate with ast.parse, and return unified diff."""
+        """Apply patch strictly in memory, validate with compile, and return unified diff."""
         file_str = str(filepath)
         skipped: tuple[PatchSkip, ...] = ()
         applied: tuple[tuple[str, str], ...] = ()

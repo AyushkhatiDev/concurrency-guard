@@ -217,3 +217,10 @@ def test_unterminated_source_diff_has_separate_lines() -> None:
 
     diff = generate_unified_diff("old", "new")
     assert "-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n" in diff
+
+
+@pytest.mark.parametrize("invalid", ["return 1", "break", "await work()", "def f(a, a): pass"])
+def test_preflight_rejects_non_compilable_modules(invalid: str) -> None:
+    from concurrency_guard.patcher.diff_utils import validate_patch_syntax
+
+    assert not validate_patch_syntax(invalid)
