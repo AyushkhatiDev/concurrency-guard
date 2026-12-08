@@ -55,6 +55,7 @@ from concurrency_guard.patcher.diff_utils import DiffGenerator, colorize_diff
 from concurrency_guard.plugins import PluginError
 from concurrency_guard.project_graph import ProjectSymbolGraph
 from concurrency_guard.report import (
+    AUTO_FIXABLE_RULES,
     compute_audit_metrics,
     render_html_report,
     render_markdown_report,
@@ -73,7 +74,6 @@ from concurrency_guard.scanner.ast_rules import (
     load_yaml_rules,
     scan_file,
     scan_project,
-    scan_source_code,
 )
 from concurrency_guard.scanner.git_filter import get_changed_python_files
 from concurrency_guard.scanner.suppression import SuppressionFilter
@@ -1169,7 +1169,8 @@ def fix(
                 if cleaned:
                     rules_filter.add(cleaned)
 
-    diff_gen = DiffGenerator(rules=rules_filter)
+    requested = rules_filter if rules_filter is not None else AUTO_FIXABLE_RULES | {"CG-002"}
+    root = file_path if file_path.is_dir() else file_path.parent
 
     show_diff = diff or dry_run
     # --check guarantees zero disk modification
@@ -1203,10 +1204,16 @@ def fix(
 
         try:
             source_code, source_encoding = read_patch_source(target)
-        except (OSError, UnicodeDecodeError, SyntaxError):
+        except (OSError, UnicodeError, SyntaxError, LookupError) as exc:
+            any_preflight_failed = True
+            if format_clean == "json":
+                json_files.append({
+                    "file": str(target), "modified": False, "diff": "", "fixed_rules": [],
+                    "skipped": [], "is_valid": False, "error_message": str(exc),
+                })
+            else:
+                console.print(f"Failed to read {target}: {exc}", style="red", markup=False)
             continue
-
-        initial_findings = scan_file(target)
 
         try:
             rel_path = str(target.relative_to(Path.cwd()))
@@ -1216,7 +1223,11 @@ def fix(
         fromfile = f"a/{rel_path}"
         tofile = f"b/{rel_path}"
 
-        diff_result = diff_gen.generate_diff(
+        enabled = {rid for rid in requested if config.is_rule_enabled(rid, target, root)}
+        # The library accepts the legacy CG-008 spelling for file locking.
+        if "CG-008" in enabled and not config.is_rule_enabled("CG-009", target, root):
+            enabled.remove("CG-008")
+        diff_result = DiffGenerator(rules=enabled).generate_diff(
             source_code,
             filepath=target,
             fromfile=fromfile,
@@ -1252,17 +1263,12 @@ def fix(
         if is_modified:
             would_modify_count += 1
 
-        # Determine which rules were fixed
-        remaining_findings = scan_source_code(patched_code, filename=str(target))
-        remaining_ids = {f.rule_id for f in remaining_findings}
-        fixed_findings = [f for f in initial_findings if f.rule_id not in remaining_ids]
-
         if format_clean == "json":
             json_files.append({
                 "file": str(target),
                 "modified": is_modified,
                 "diff": diff_result.diff if is_modified else "",
-                "fixed_rules": [f.rule_id for f in fixed_findings],
+                "fixed_rules": sorted({rule_id for rule_id, _ in diff_result.applied}),
                 "skipped": [
                     {
                         "rule_id": s.rule_id,
@@ -1330,16 +1336,10 @@ def fix(
         summary_table.add_column("Function", style="magenta")
         summary_table.add_column("Fix Applied", style="white")
 
-        seen_fixes: set[tuple[str, str]] = set()
-        for f in fixed_findings:
-            key = (f.rule_id, f.function_name)
-            if key not in seen_fixes:
-                seen_fixes.add(key)
-                summary_table.add_row(
-                    f.rule_id,
-                    f.function_name,
-                    rule_descriptions.get(f.rule_id, "Applied auto-fix patch"),
-                )
+        for rule_id, function_name in diff_result.applied:
+            summary_table.add_row(
+                rule_id, function_name, rule_descriptions.get(rule_id, "Applied auto-fix patch")
+            )
 
         console.print(summary_table)
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 4.3.7
+
+- Preserve arithmetic grouping in Django field updates. Limit row locking to reported queries and skip unsafe model reuse, ambiguous bindings and unrelated field edits.
+- Retain warnings for balance checks followed by atomic arithmetic. Reduce false positives for independent field calculations and rebound model variables.
+- Recognize more blocking I/O imports and avoid lookalike method names. Verify sleep aliases before rewriting and reuse unshadowed asyncio imports for cancellation handlers.
+- Honor rule selection and per-file ignores during fixes. Attribute verified edits by rule and function and report manual findings against the input lines.
+- Surface unreadable inputs, compile patch candidates and preserve missing final newlines in unified diffs.
+
 ## 4.3.6
 
 - Track time imports, cancellation in exception groups and match branches, session aliases, task joins and helper lock arguments.

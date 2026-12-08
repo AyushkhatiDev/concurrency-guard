@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import difflib
 import logging
 from collections.abc import Callable
@@ -17,9 +16,9 @@ logger = logging.getLogger(__name__)
 
 
 def validate_patch_syntax(patched_code: str) -> bool:
-    """Preflight validation: parse source string with ast.parse to ensure valid Python."""
+    """Reject invalid module-level statements without executing the patch."""
     try:
-        ast.parse(patched_code)
+        compile(patched_code, "<cguard-patch>", "exec", dont_inherit=True)
         return True
     except (SyntaxError, ValueError, RecursionError) as exc:
         logger.error("Preflight syntax validation failed on generated patch: %s", exc)
@@ -55,7 +54,10 @@ def generate_unified_diff(
             tofile=to_header,
         )
     )
-    return "".join(diff_lines)
+    return "".join(
+        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+        for line in diff_lines
+    )
 
 
 def colorize_diff(diff_text: str, is_tty: bool = True) -> str:
@@ -91,6 +93,7 @@ class DiffResult:
     is_valid: bool
     error_message: Optional[str] = None
     skipped: tuple[PatchSkip, ...] = ()
+    applied: tuple[tuple[str, str], ...] = ()
 
 
 class DiffGenerator:
@@ -111,9 +114,10 @@ class DiffGenerator:
         fromfile: Optional[str] = None,
         tofile: Optional[str] = None,
     ) -> DiffResult:
-        """Apply patch strictly in memory, validate with ast.parse, and return unified diff."""
+        """Apply patch strictly in memory, validate with compile, and return unified diff."""
         file_str = str(filepath)
         skipped: tuple[PatchSkip, ...] = ()
+        applied: tuple[tuple[str, str], ...] = ()
 
         try:
             if self.patch_fn is not None:
@@ -123,12 +127,14 @@ class DiffGenerator:
                 else:
                     patched_code = getattr(raw_result, "code", str(raw_result))
                     skipped = getattr(raw_result, "skipped", ())
+                    applied = getattr(raw_result, "applied", ())
             else:
                 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 
                 patch_result = apply_all_fixes_with_report(source_code, rules=self.rules, dry_run=True)
                 patched_code = patch_result.code
                 skipped = patch_result.skipped
+                applied = patch_result.applied
         except (SyntaxError, ValueError, RecursionError) as exc:
             logger.error("Preflight syntax validation failed on patch for '%s': %s", file_str, exc)
             return DiffResult(
@@ -165,4 +171,5 @@ class DiffGenerator:
             is_valid=True,
             error_message=None,
             skipped=skipped,
+            applied=applied,
         )

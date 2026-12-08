@@ -93,6 +93,7 @@ class _DjangoObjectFlow:
     atomic_scopes: frozenset[int]
     mutated: bool = False
     reported: bool = False
+    checked_fields: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,39 @@ def build_cfg(function: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> list[CF
             successors = tuple(x for x in (next_line, statement.lineno) if x != -1)
         result.append(CFGNode(statement.lineno, type(statement).__name__, successors))
     return result
+
+
+def _io_bindings(nodes: list[ast.stmt] | list[ast.AST]) -> dict[str, str]:
+    """Resolve imported APIs without guessing which object an unrelated binding refers to."""
+    bindings: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                bindings[alias.asname or alias.name] = (
+                    f"{node.module}.{alias.name}" if not node.level else ""
+                )
+        elif isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            bindings[node.name] = ""
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name):
+                    bindings[target.id] = ""
+    return bindings
+
+
+_REQUEST_CALLS = {
+    f"{prefix}.{method}"
+    for prefix in ("requests", "requests.api", "requests.Session", "requests.session")
+    for method in ("get", "post", "put", "delete", "patch", "request", "head", "options")
+}
+_PROCESS_CALLS = {
+    f"subprocess.{method}"
+    for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+}
 
 
 def _expr_name(node: ast.AST) -> str:
@@ -675,14 +709,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
-        self.sleep_functions: set[str] = set()
-        self.time_modules = {"time"}
-        if isinstance(tree, ast.Module):
-            for statement in tree.body:
-                if isinstance(statement, ast.ImportFrom) and statement.module == "time" and not statement.level:
-                    self.sleep_functions.update(alias.asname or "sleep" for alias in statement.names if alias.name == "sleep")
-                if isinstance(statement, ast.Import):
-                    self.time_modules.update(alias.asname or "time" for alias in statement.names if alias.name == "time")
+        self.blocking_imports = _io_bindings(tree.body) if isinstance(tree, ast.Module) else {}
         self.asyncio_aliases = asyncio_names(tree) if tree is not None else {}
         self.filename = filename
         self.config = config
@@ -1671,6 +1698,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     atomic_scopes=flow.atomic_scopes,
                     mutated=flow.mutated,
                     reported=flow.reported,
+                    checked_fields=flow.checked_fields.copy(),
                 ))
             return {name: copies[id(flow)] for name, flow in flows.items()}
 
@@ -1758,10 +1786,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     isinstance(c, ast.Call) and _expr_name(c) in {"F", "models.F", "django.db.models.F"}
                     for c in ast.walk(statement.value)
                 )
-                if not has_f_call:
-                    mutation_targets.extend(
-                        target for target in statement.targets if isinstance(target, (ast.Attribute, ast.Subscript))
-                    )
+                for field_target in statement.targets:
+                    if not isinstance(field_target, (ast.Attribute, ast.Subscript)):
+                        continue
+                    # An atomic increment does not make a preceding balance check atomic.
+                    checked = flows.get(_target_root_name(field_target))
+                    if not has_f_call or (
+                        checked and isinstance(field_target, ast.Attribute) and field_target.attr in checked.checked_fields
+                    ):
+                        mutation_targets.append(field_target)
 
             for mutation_target in mutation_targets:
                 root = _target_root_name(mutation_target)
@@ -1818,6 +1851,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     if res:
                         return True
                 elif isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                    if isinstance(statement, ast.If):
+                        for part in _walk_local_nodes(statement.test):
+                            if isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name):
+                                checked = flows.get(part.value.id)
+                                if checked is not None:
+                                    checked.checked_fields.add(part.attr)
                     if analyze_block(statement.body, active_scopes, clone(flows)):
                         return True
                     if analyze_block(statement.orelse, active_scopes, clone(flows)):
@@ -1853,6 +1892,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
                     targets = [stmt.target.id]
 
+                # A new value ends the previous model lifetime for this name.
+                if val is not None:
+                    for name in targets:
+                        if isinstance(val, ast.Name) and val.id == name:
+                            continue
+                        django_fetched_vars.pop(name, None)
+                        arithmetic_mutated_vars.discard(name)
                 if val is not None and isinstance(val, (ast.Call, ast.Await)):
                     is_fetch, _ = _django_manager_call(val)
                     if is_fetch:
@@ -1898,7 +1944,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     isinstance(c, ast.Call) and _expr_name(c) in {"F", "models.F", "django.db.models.F"}
                     for c in ast.walk(stmt.value)
                 )
-                if not has_f:
+                reads_field = any(
+                    isinstance(part, ast.Attribute) and part.attr == target.attr
+                    and _expr_name(part.value) == _expr_name(target.value)
+                    for part in ast.walk(stmt.value)
+                )
+                if reads_field and not has_f:
                     root = _target_root_name(target)
                     resolved_root = self.resolve_alias(root)
                     if root in django_fetched_vars or resolved_root in django_fetched_vars:
@@ -2523,20 +2574,31 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
-        blocking_sleeps = self.sleep_functions | {f"{name}.sleep" for name in self.time_modules}
-        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        bindings = self.blocking_imports.copy()
+        bindings.update(_io_bindings(local_nodes))
+        parameters = {arg.arg for arg in ast.iter_child_nodes(node.args) if isinstance(arg, ast.arg)}
         for entry in local_nodes:
-            if isinstance(entry, ast.Import):
-                blocking_sleeps.update(f"{alias.asname or 'time'}.sleep" for alias in entry.names if alias.name == "time")
-            elif isinstance(entry, ast.ImportFrom) and entry.module == "time" and not entry.level:
-                blocking_sleeps.update(alias.asname or "sleep" for alias in entry.names if alias.name == "sleep")
+            if isinstance(entry, ast.Name) and isinstance(entry.ctx, (ast.Store, ast.Del)):
+                parameters.add(entry.id)
+            elif isinstance(entry, ast.ExceptHandler) and entry.name:
+                parameters.add(entry.name)
+        for definition in node.body:
+            if isinstance(definition, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                parameters.add(definition.name)
+
+        def resolve(name: str) -> str:
+            root, dot, suffix = name.partition(".")
+            if root in parameters:
+                return ""
+            return bindings.get(root, root) + dot + suffix
+
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()
         for call in local_nodes:
             if not isinstance(call, ast.Call):
                 continue
-            callee = _expr_name(call.func)
+            callee = resolve(_expr_name(call.func))
             if callee.endswith(".run_in_executor"):
                 index = 1
             elif callee in {"asyncio.to_thread", "anyio.to_thread.run_sync"}:
@@ -2554,13 +2616,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             call_expr = _expr_name(n.func)
-            call_lower = call_expr.lower()
+            api = resolve(call_expr)
 
             is_blocking = False
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_expr in blocking_sleeps and call_expr.partition(".")[0] not in parameters:
+            if api == "time.sleep":
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "
@@ -2568,9 +2630,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern B: requests.*()
-            elif call_lower.startswith("requests.") and any(
-                m in call_lower for m in ("get", "post", "put", "delete", "patch", "request", "head", "options")
-            ):
+            elif api in _REQUEST_CALLS:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous HTTP client '{call_expr}' with an async client "
@@ -2578,9 +2638,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern C: urllib.request.urlopen() or urllib.request.*
-            elif call_lower in ("urllib.request.urlopen", "urlopen") or (
-                call_lower.startswith("urllib.request.") and "urlopen" in call_lower
-            ):
+            elif api in {"urllib.request.urlopen", "urlopen", "urllib.request.urlretrieve"}:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous '{call_expr}' with an async HTTP client "
@@ -2588,9 +2646,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern D: subprocess.*()
-            elif call_lower.startswith("subprocess.") and any(
-                m in call_lower for m in ("run", "call", "check_output", "check_call", "popen")
-            ):
+            elif api in _PROCESS_CALLS:
                 is_blocking = True
                 hint = (
                     f"Use 'await asyncio.create_subprocess_exec(...)' or offload synchronous "

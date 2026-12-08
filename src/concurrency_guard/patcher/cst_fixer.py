@@ -14,7 +14,14 @@ from typing import Optional, Union
 import libcst as cst
 from libcst.codemod import CodemodContext
 from libcst.codemod.visitors import AddImportsVisitor
-from libcst.metadata import MetadataWrapper, ParentNodeProvider, PositionProvider
+from libcst.metadata import (
+    MetadataWrapper,
+    ParentNodeProvider,
+    PositionProvider,
+    QualifiedName,
+    QualifiedNameProvider,
+    QualifiedNameSource,
+)
 
 from concurrency_guard.atomic_io import atomic_write_text
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
@@ -41,6 +48,7 @@ class PatchResult:
     unified_diff: str = ""
     modified: bool = False
     filepath: Optional[str] = None
+    applied: tuple[tuple[str, str], ...] = ()
 
 
 _DYNAMIC_DISPATCH_NAMES = frozenset({"eval", "exec", "getattr", "globals", "locals", "__import__"})
@@ -98,6 +106,78 @@ def _finding_is_inside_atomic(function: ast.AST, lineno: int) -> bool:
     )
 
 
+def _binding_conflict(tree: ast.AST, name: str, module: str) -> bool:
+    """Conservatively reject shadowed imports, including non-Name binding sites."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name == "*":
+                    return True
+                if (alias.asname or alias.name.split(".")[0]) != name:
+                    continue
+                if isinstance(node, ast.ImportFrom):
+                    if node.level or f"{node.module}.{alias.name}" != module:
+                        return True
+                elif alias.name != module:
+                    return True
+        elif (
+            isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
+        ) or (isinstance(node, ast.arg) and node.arg == name):
+            return True
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)):
+            if node.name == name:
+                return True
+        elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"} and name in (
+            getattr(node, "name", None), getattr(node, "rest", None)
+        ):
+            return True
+    return False
+
+
+def _django_update_reason(function: ast.AST, lineno: int) -> str | None:
+    """Only replace an isolated mutation followed by a save of that same instance."""
+    updates = [
+        stmt for stmt in ast.walk(function)
+        if (isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Attribute))
+        or (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Attribute) and isinstance(stmt.value, ast.BinOp))
+    ]
+    if len(updates) != 1:
+        return "Multiple or ambiguous field updates require manual review."
+    update = updates[0]
+    assert isinstance(update, (ast.Assign, ast.AugAssign))
+    target = update.target if isinstance(update, ast.AugAssign) else update.targets[0]
+    if not isinstance(target, ast.Attribute) or not isinstance(target.value, ast.Name):
+        return "Nested field updates require manual review."
+    receiver = target.value.id
+    if any(isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Name)
+           and stmt.value.id == receiver for stmt in ast.walk(function)):
+        return "An alias may observe the assigned F() expression."
+    rhs = update.value
+    if isinstance(update, ast.Assign):
+        if not (isinstance(rhs, ast.BinOp) and isinstance(rhs.left, ast.Attribute)
+                and isinstance(rhs.left.value, ast.Name) and rhs.left.value.id == receiver
+                and rhs.left.attr == target.attr):
+            return "The assignment must read the same model field on its left side."
+        rhs = rhs.right
+    if any(isinstance(n, ast.Name) and n.id == receiver for n in ast.walk(rhs)):
+        return "The calculation depends on another in-memory model value."
+    following = [n for n in ast.walk(function)
+                 if isinstance(n, ast.Name) and n.id == receiver and n.lineno > update.lineno]
+    saves = [
+        call.func.value for call in ast.walk(function)
+        if isinstance(call, ast.Call) and call.lineno == lineno
+        and isinstance(call.func, ast.Attribute) and call.func.attr in {"save", "asave"}
+        and isinstance(call.func.value, ast.Name) and call.func.value.id == receiver
+    ]
+    if len(saves) != 1 or following != saves:
+        return "The model may be reused while an F() expression is still assigned."
+    if any(isinstance(n, (ast.For, ast.AsyncFor, ast.While)) and
+           n.lineno <= update.lineno <= (n.end_lineno or n.lineno) for n in ast.walk(function)):
+        return "Repeated updates require an explicit refresh or a queryset update."
+    return None
+
+
 def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding]) -> tuple[set[str], list[PatchSkip]]:
     """Return static targets only; ambiguous source is deliberately not patched."""
     tree = ast.parse(source_code)
@@ -119,20 +199,14 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Nested scopes require a site-specific edit."))
         elif _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
-        elif rule_id == "CG-025" and any(
-            isinstance(n, ast.arg) and n.arg == "asyncio"
-            or isinstance(n, ast.Name) and n.id == "asyncio" and isinstance(n.ctx, ast.Store)
-            or isinstance(n, ast.alias) and n.asname == "asyncio" and n.name != "asyncio"
-            or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == "asyncio"
-            for n in ast.walk(tree)
-        ):
+        elif rule_id == "CG-025" and _binding_conflict(tree, "asyncio", "asyncio"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
+        elif rule_id == "CG-017" and _binding_conflict(tree, "F", "django.db.models.F"):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "The Django F binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
-        elif rule_id == "CG-017" and sum(
-            isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) for n in ast.walk(function)
-        ) > 1:
-            skipped.append(PatchSkip(rule_id, function_name, lineno, "Multiple field updates require manual review."))
+        elif rule_id == "CG-017" and (reason := _django_update_reason(function, lineno)):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, reason))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
         elif rule_id == "CG-022" and any(
@@ -230,55 +304,9 @@ def _func_has_with_for_update(fn: cst.FunctionDef) -> bool:
 
 def _ensure_import(tree: cst.Module, module_name: str, import_name: str) -> cst.Module:
     """Ensure that import_name is imported from module_name in the module tree."""
-    has_import = False
-    has_from_mod = False
-
-    for stmt in tree.body:
-        if isinstance(stmt, cst.SimpleStatementLine):
-            for s in stmt.body:
-                if isinstance(s, cst.ImportFrom) and not isinstance(s.names, cst.ImportStar):
-                    mod_str = _get_module_name(s.module)
-                    if mod_str == module_name:
-                        has_from_mod = True
-                        for alias in s.names:
-                            if alias.name.value == import_name:
-                                has_import = True
-    if has_import:
-        return tree
-
-    class AddToFrom(cst.CSTTransformer):
-        def leave_ImportFrom(
-            self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom
-        ) -> cst.ImportFrom:
-            if isinstance(updated_node.names, cst.ImportStar):
-                return updated_node
-            mod_str = _get_module_name(updated_node.module)
-            if mod_str == module_name:
-                names = [a.name.value for a in updated_node.names]
-                if import_name not in names:
-                    new_alias = cst.ImportAlias(name=cst.Name(import_name))
-                    old = list(updated_node.names)
-                    if old and not old[-1].comma:
-                        old[-1] = old[-1].with_changes(
-                            comma=cst.Comma(whitespace_after=cst.SimpleWhitespace(" "))
-                        )
-                    return updated_node.with_changes(names=tuple(old + [new_alias]))
-            return updated_node
-
-    if has_from_mod:
-        return tree.visit(AddToFrom())
-
-    new_stmt = cst.parse_statement(f"from {module_name} import {import_name}\n")
-    body: list[Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]] = list(tree.body)
-    insert_idx = 0
-    for idx, stmt_node in enumerate(body):
-        if isinstance(stmt_node, cst.SimpleStatementLine) and any(
-            isinstance(x, cst.ImportFrom) and getattr(x.module, "value", "") == "__future__"
-            for x in stmt_node.body
-        ):
-            insert_idx = idx + 1
-    body.insert(insert_idx, new_stmt)
-    return tree.with_changes(body=tuple(body))
+    context = CodemodContext()
+    AddImportsVisitor.add_needed_import(context, module_name, import_name)
+    return AddImportsVisitor(context).transform_module(tree)
 
 
 def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
@@ -288,19 +316,13 @@ def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
             for child in statement.body:
                 if isinstance(child, cst.Import):
                     for alias in child.names:
-                        if _get_module_name(alias.name) == module_name:
+                        if _get_module_name(alias.name) == module_name and (
+                            alias.asname is None or _get_module_name(alias.asname.name) == module_name
+                        ):
                             return tree
-    new_stmt = cst.parse_statement(f"import {module_name}\n")
-    body: list[Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]] = list(tree.body)
-    insert_idx = 0
-    for idx, statement in enumerate(body):
-        if isinstance(statement, cst.SimpleStatementLine) and any(
-            isinstance(child, cst.ImportFrom) and _get_module_name(child.module) == "__future__"
-            for child in statement.body
-        ):
-            insert_idx = idx + 1
-    body.insert(insert_idx, new_stmt)
-    return tree.with_changes(body=tuple(body))
+    context = CodemodContext()
+    AddImportsVisitor.add_needed_import(context, module_name)
+    return AddImportsVisitor(context).transform_module(tree)
 
 
 def _ensure_module_lock(tree: cst.Module, asynchronous: bool) -> cst.Module:
@@ -689,8 +711,11 @@ def _is_django_manager_expression(node: cst.BaseExpression) -> bool:
 class DjangoSelectForUpdateTransformer(cst.CSTTransformer):
     """Insert select_for_update() between Django's objects manager and fetch call."""
 
+    METADATA_DEPENDENCIES = (PositionProvider,)
+
     def __init__(self, target_functions: set[str]) -> None:
         self.target_functions = target_functions
+        self.target_sites: set[tuple[int, int]] | None = None
         self._active = False
         self._atomic_depth = 0
 
@@ -722,6 +747,10 @@ class DjangoSelectForUpdateTransformer(cst.CSTTransformer):
             return updated_node
         if original_node.func.attr.value not in {"get", "filter"}:
             return updated_node
+        if self.target_sites is not None:
+            start = self.get_metadata(PositionProvider, original_node).start
+            if (start.line, start.column) not in self.target_sites:
+                return updated_node
         manager = original_node.func.value
         if not _is_django_manager_expression(manager):
             return updated_node
@@ -769,7 +798,12 @@ class DjangoFExpressionTransformer(cst.CSTTransformer):
                 func=cst.Name("F"),
                 args=[cst.Arg(cst.SimpleString(f'"{attr_name}"'))],
             )
-            bin_op = cst.BinaryOperation(left=f_call, operator=op, right=original_node.value)
+            rhs = original_node.value
+            # Augmented assignment evaluates the complete RHS before the operator.
+            if not isinstance(rhs, (cst.Name, cst.Integer, cst.Float, cst.Attribute, cst.Call, cst.Subscript)):
+                rhs = rhs.with_changes(lpar=(cst.LeftParen(), *rhs.lpar),
+                                       rpar=(*rhs.rpar, cst.RightParen()))
+            bin_op = cst.BinaryOperation(left=f_call, operator=op, right=rhs)
             return cst.Assign(
                 targets=[cst.AssignTarget(target=original_node.target)],
                 value=bin_op,
@@ -903,7 +937,7 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         self._active: list[bool] = []
         self.target_lines: set[int] | None = None
 
-    METADATA_DEPENDENCIES = (PositionProvider,)
+    METADATA_DEPENDENCIES = (PositionProvider, QualifiedNameProvider)
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         self._active.append(node.asynchronous is not None and
@@ -924,49 +958,39 @@ class AsyncSleepTransformer(cst.CSTTransformer):
         self._active.pop()
         return updated_node
 
-    def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
-        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
-            return updated_node
+    def _rewrite_delay(self, value: cst.BaseExpression) -> cst.BaseExpression:
         if not self._active or not self._active[-1]:
-            return updated_node
+            return value
+        call = value.expression if isinstance(value, cst.Await) else value
+        if not isinstance(call, cst.Call):
+            return value
+        if self.target_lines is not None:
+            if self.get_metadata(PositionProvider, call).start.line not in self.target_lines:
+                return value
+            names = self.get_metadata(QualifiedNameProvider, call.func)
+            if names != {QualifiedName("time.sleep", QualifiedNameSource.IMPORT)}:
+                return value
+        elif _get_module_name(call.func) != "time.sleep":
+            return value
+        # asyncio.sleep accepts an extra result argument and silently accepts
+        # negative delays. Neither is a valid time.sleep invocation.
+        if len(call.args) != 1 or call.args[0].keyword or call.args[0].star:
+            return value
+        delay = call.args[0].value
+        if isinstance(delay, cst.UnaryOperation) and isinstance(delay.operator, cst.Minus):
+            return value
+        replacement = call.with_changes(
+            func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
+        )
+        if isinstance(value, cst.Await):
+            return value.with_changes(expression=replacement)
+        return cst.Await(expression=replacement)
 
-        val = updated_node.value
-        # Case 1: time.sleep(...) -> await asyncio.sleep(...)
-        if isinstance(val, cst.Call):
-            name = _get_module_name(val.func)
-            if name == "time.sleep":
-                new_call = val.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        # Case 2: await time.sleep(...) -> await asyncio.sleep(...)
-        if isinstance(val, cst.Await) and isinstance(val.expression, cst.Call):
-            call = val.expression
-            name = _get_module_name(call.func)
-            if name == "time.sleep":
-                new_call = call.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        return updated_node
+    def leave_Expr(self, original_node: cst.Expr, updated_node: cst.Expr) -> cst.Expr:
+        return updated_node.with_changes(value=self._rewrite_delay(original_node.value))
 
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
-        if self.target_lines is not None and self.get_metadata(PositionProvider, original_node).start.line not in self.target_lines:
-            return updated_node
-        if not self._active or not self._active[-1]:
-            return updated_node
-
-        if isinstance(updated_node.value, cst.Call):
-            name = _get_module_name(updated_node.value.func)
-            if name == "time.sleep":
-                new_call = updated_node.value.with_changes(
-                    func=cst.Attribute(value=cst.Name("asyncio"), attr=cst.Name("sleep"))
-                )
-                return updated_node.with_changes(value=cst.Await(expression=new_call))
-
-        return updated_node
+        return updated_node.with_changes(value=self._rewrite_delay(original_node.value))
 
 
 class CancelledErrorReraiseTransformer(cst.CSTTransformer):
@@ -1019,6 +1043,7 @@ def apply_all_fixes_with_report(
             "CG-033",
         }
     current_code = source_code
+    applied: list[tuple[str, str]] = []
     suppressions = SuppressionFilter()
     skipped: list[PatchSkip] = []
 
@@ -1037,6 +1062,23 @@ def apply_all_fixes_with_report(
             ignored_targets.update((item.rule_id, item.function_name) for item in raw if id(item) not in active_ids)
             scanned_revision = code
         return revision_findings
+
+    mapped_revision: str | None = None
+    input_lines: dict[int, int] = {}
+
+    def original_line(finding: ASTFinding) -> int:
+        """Map unchanged lines once per revision, even with many manual findings."""
+        nonlocal mapped_revision
+        if current_code == source_code:
+            return finding.lineno
+        if mapped_revision != current_code:
+            input_lines.clear()
+            matcher = SequenceMatcher(None, current_code.splitlines(), source_code.splitlines())
+            for block in matcher.get_matching_blocks():
+                for offset in range(1, block.size + 1):
+                    input_lines[block.a + offset] = block.b + offset
+            mapped_revision = current_code
+        return input_lines.get(finding.lineno, 0)
 
     def _verify_gate(
         candidate_code: str,
@@ -1100,8 +1142,12 @@ def apply_all_fixes_with_report(
                              for block in matches if block.a < line <= block.a + block.size}
                 unresolved = [f for f in unresolved if (f.function_name, f.lineno) not in preserved]
             if unresolved:
-                skipped.extend(PatchSkip(rule_id, f.function_name, f.lineno,
-                                         "Targeted finding remains after rewrite.") for f in unresolved)
+                unresolved_names = {f.function_name for f in unresolved}
+                skipped.extend(
+                    PatchSkip(rule_id, f.function_name, original_line(f),
+                              "Targeted finding remains after rewrite.")
+                    for f in before if f.rule_id == rule_id and f.function_name in unresolved_names
+                )
                 return previous_code
         except Exception as exc:  # noqa: BLE001
             for fn in target_funcs:
@@ -1115,6 +1161,13 @@ def apply_all_fixes_with_report(
                 )
             return previous_code
 
+        applied.extend(
+            (rule_id, name) for name in sorted({
+                item.function_name for item in before
+                if item.rule_id == rule_id and item.function_name in target_funcs
+                and (target_lines is None or item.lineno in target_lines)
+            })
+        )
         return candidate_code
 
     def targets_for(rule_id: str) -> set[str]:
@@ -1123,6 +1176,12 @@ def apply_all_fixes_with_report(
         if not matches:
             return set()
         targets, skipped_targets = _preflight_targets(current_code, rule_id, matches)
+        if skipped_targets and current_code != source_code:
+            locations = {item.lineno: original_line(item) for item in matches}
+            skipped_targets = [
+                PatchSkip(s.rule_id, s.function_name, locations.get(s.lineno, 0), s.reason)
+                for s in skipped_targets
+            ]
         skipped.extend(skipped_targets)
         if rule_id != "CG-025":
             for name in sorted(targets.copy()):
@@ -1144,7 +1203,7 @@ def apply_all_fixes_with_report(
 
     if "CG-002" in effective_rules:
         skipped.extend(
-            PatchSkip(f.rule_id, f.function_name, f.lineno,
+            PatchSkip(f.rule_id, f.function_name, original_line(f),
                       "Implement durable request deduplication before changing the request contract.")
             for f in analyze(current_code) if f.rule_id == "CG-002"
         )
@@ -1194,9 +1253,14 @@ def apply_all_fixes_with_report(
     if "CG-016" in effective_rules:
         targets = targets_for("CG-016")
         if targets:
-            candidate = cst.parse_module(current_code).visit(
-                DjangoSelectForUpdateTransformer(targets)
-            ).code
+            lock_transformer = DjangoSelectForUpdateTransformer(targets)
+            lines = current_code.splitlines()
+            # AST columns are UTF-8 byte offsets. LibCST counts characters.
+            lock_transformer.target_sites = {
+                (f.lineno, len(lines[f.lineno - 1].encode()[:f.col_offset].decode()))
+                for f in analyze(current_code) if f.rule_id == "CG-016" and f.col_offset is not None
+            }
+            candidate = MetadataWrapper(cst.parse_module(current_code)).visit(lock_transformer).code
             current_code = _verify_gate(candidate, current_code, "CG-016", targets)
 
     # 8. CG-017: replace in-memory Django arithmetic with atomic F() expression
@@ -1236,7 +1300,7 @@ def apply_all_fixes_with_report(
         } if cancellation else set()
         for finding in cancellation:
             if finding.lineno not in safe_lines:
-                skipped.append(PatchSkip("CG-033", finding.function_name, finding.lineno,
+                skipped.append(PatchSkip("CG-033", finding.function_name, original_line(finding),
                                          "Review manually to preserve cancellation cleanup."))
         cancellation = [f for f in cancellation if f.lineno in safe_lines]
         if cancellation:
@@ -1245,7 +1309,15 @@ def apply_all_fixes_with_report(
                 if token.type == tokenize.NAME
             }
             alias = "asyncio"
-            if alias in identifiers:
+            has_import = any(
+                isinstance(stmt, ast.Import) and any(
+                    item.name == "asyncio" and item.asname is None for item in stmt.names
+                )
+                for stmt in ast.parse(current_code).body
+            )
+            if alias in identifiers and (not has_import or _binding_conflict(
+                ast.parse(current_code), "asyncio", "asyncio"
+            )):
                 alias = "_cguard_asyncio"
                 while alias in identifiers:
                     alias += "_"
@@ -1288,6 +1360,7 @@ def apply_all_fixes_with_report(
     return PatchResult(
         code=current_code,
         skipped=tuple(skipped),
+        applied=tuple(applied),
         unified_diff=diff,
         modified=modified,
         filepath=str(filepath) if filepath is not None else None,
