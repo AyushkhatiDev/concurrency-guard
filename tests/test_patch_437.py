@@ -148,3 +148,16 @@ async def f():
     assert report["fixed_rules"] == ["CG-017", "CG-033"]
     assert {s["rule_id"] for s in report["skipped"]} == {"CG-016", "CG-033"}
     assert target.read_text() == source
+
+
+@pytest.mark.parametrize("setting", ['ignore = ["CG-025"]', 'select = ["CG-033"]',
+                                     '[per_file_ignores]\n"job.py" = ["CG-025"]'])
+def test_write_respects_config(tmp_path: Path, setting: str) -> None:
+    config = tmp_path / ".cguard.toml"
+    config.write_text(setting + "\n")
+    path = tmp_path / "job.py"
+    source = "import time\nasync def job(): time.sleep(1)\n"
+    path.write_text(source)
+    result = CliRunner().invoke(app, ["fix", str(path), "--write", "--config", str(config)])
+    assert result.exit_code == 0
+    assert path.read_text() == source

@@ -55,6 +55,7 @@ from concurrency_guard.patcher.diff_utils import DiffGenerator, colorize_diff
 from concurrency_guard.plugins import PluginError
 from concurrency_guard.project_graph import ProjectSymbolGraph
 from concurrency_guard.report import (
+    AUTO_FIXABLE_RULES,
     compute_audit_metrics,
     render_html_report,
     render_markdown_report,
@@ -1168,7 +1169,8 @@ def fix(
                 if cleaned:
                     rules_filter.add(cleaned)
 
-    diff_gen = DiffGenerator(rules=rules_filter)
+    requested = rules_filter if rules_filter is not None else AUTO_FIXABLE_RULES | {"CG-002"}
+    root = file_path if file_path.is_dir() else file_path.parent
 
     show_diff = diff or dry_run
     # --check guarantees zero disk modification
@@ -1213,7 +1215,8 @@ def fix(
         fromfile = f"a/{rel_path}"
         tofile = f"b/{rel_path}"
 
-        diff_result = diff_gen.generate_diff(
+        enabled = {rid for rid in requested if config.is_rule_enabled(rid, target, root)}
+        diff_result = DiffGenerator(rules=enabled).generate_diff(
             source_code,
             filepath=target,
             fromfile=fromfile,
