@@ -59,3 +59,10 @@ def test_do_not_rewrite_unrelated_fields(extra: str) -> None:
 def test_model_dependent_operand_is_manual() -> None:
     code = wallet("row.balance -= row.fee")
     assert apply_all_fixes(code, rules={"CG-017"}) == code
+
+
+@pytest.mark.parametrize("tail", ["row.save()", "return row.balance", "emit(row)", "return row"])
+def test_persistent_f_expression_requires_manual_review(tail: str) -> None:
+    source = wallet("row.balance += amount", f"    {tail}\n")
+    result = apply_all_fixes_with_report(source, rules={"CG-017"})
+    assert result.code == source and result.skipped

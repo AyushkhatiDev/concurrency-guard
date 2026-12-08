@@ -123,6 +123,19 @@ def _django_update_reason(function: ast.AST, lineno: int) -> str | None:
         rhs = rhs.right
     if any(isinstance(n, ast.Name) and n.id == receiver for n in ast.walk(rhs)):
         return "The calculation depends on another in-memory model value."
+    following = [n for n in ast.walk(function)
+                 if isinstance(n, ast.Name) and n.id == receiver and n.lineno > update.lineno]
+    saves = [
+        call.func.value for call in ast.walk(function)
+        if isinstance(call, ast.Call) and call.lineno == lineno
+        and isinstance(call.func, ast.Attribute) and call.func.attr in {"save", "asave"}
+        and isinstance(call.func.value, ast.Name) and call.func.value.id == receiver
+    ]
+    if len(saves) != 1 or following != saves:
+        return "The model may be reused while an F() expression is still assigned."
+    if any(isinstance(n, (ast.For, ast.AsyncFor, ast.While)) and
+           n.lineno <= update.lineno <= (n.end_lineno or n.lineno) for n in ast.walk(function)):
+        return "Repeated updates require an explicit refresh or a queryset update."
     return None
 
 
