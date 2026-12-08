@@ -100,3 +100,14 @@ def test_exact_blocking_api_names(call: str) -> None:
                                   "urllib.request.urlretrieve(url)"])
 def test_synchronous_io_calls(call: str) -> None:
     assert "CG-025" in rules(f"async def f(): {call}")
+
+
+@pytest.mark.parametrize(("binding", "call"), [
+    ("import requests as http", "http.post(url)"),
+    ("from subprocess import check_output as read", "read(cmd)"),
+    ("from urllib import request as net", "net.urlopen(url)"),
+    ("import urllib.request as net", "net.urlopen(url)"),
+])
+def test_blocking_api_aliases(binding: str, call: str) -> None:
+    for code in [f"{binding}\nasync def f(): {call}", f"async def f():\n    {binding}\n    {call}"]:
+        assert "CG-025" in rules(code)

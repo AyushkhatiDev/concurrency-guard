@@ -122,6 +122,22 @@ def build_cfg(function: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> list[CF
     return result
 
 
+def _io_bindings(nodes: list[ast.stmt] | list[ast.AST]) -> dict[str, str]:
+    """Resolve imported APIs without guessing which object an unrelated binding refers to."""
+    bindings: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                bindings[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                bindings[alias.asname or alias.name] = (
+                    f"{node.module}.{alias.name}" if not node.level else ""
+                )
+    return bindings
+
+
 _REQUEST_CALLS = {
     f"{prefix}.{method}"
     for prefix in ("requests", "requests.api", "requests.Session", "requests.session")
@@ -686,14 +702,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
-        self.sleep_functions: set[str] = set()
-        self.time_modules = {"time"}
-        if isinstance(tree, ast.Module):
-            for statement in tree.body:
-                if isinstance(statement, ast.ImportFrom) and statement.module == "time" and not statement.level:
-                    self.sleep_functions.update(alias.asname or "sleep" for alias in statement.names if alias.name == "sleep")
-                if isinstance(statement, ast.Import):
-                    self.time_modules.update(alias.asname or "time" for alias in statement.names if alias.name == "time")
+        self.blocking_imports = _io_bindings(tree.body) if isinstance(tree, ast.Module) else {}
         self.asyncio_aliases = asyncio_names(tree) if tree is not None else {}
         self.filename = filename
         self.config = config
@@ -2539,20 +2548,23 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         subprocess.*) inside async coroutines.
         Sanitized if wrapped in asyncio.to_thread(), loop.run_in_executor(), or anyio.to_thread.run_sync().
         """
-        blocking_sleeps = self.sleep_functions | {f"{name}.sleep" for name in self.time_modules}
+        bindings = self.blocking_imports.copy()
+        bindings.update(_io_bindings(local_nodes))
         parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
-        for entry in local_nodes:
-            if isinstance(entry, ast.Import):
-                blocking_sleeps.update(f"{alias.asname or 'time'}.sleep" for alias in entry.names if alias.name == "time")
-            elif isinstance(entry, ast.ImportFrom) and entry.module == "time" and not entry.level:
-                blocking_sleeps.update(alias.asname or "sleep" for alias in entry.names if alias.name == "sleep")
+
+        def resolve(name: str) -> str:
+            root, dot, suffix = name.partition(".")
+            if root in parameters:
+                return ""
+            return bindings.get(root, root) + dot + suffix
+
         # Lambda bodies execute when the callback is invoked. Ordinary call
         # arguments (including lambda defaults) are evaluated on the event loop.
         sanitized_ids: set[int] = set()
         for call in local_nodes:
             if not isinstance(call, ast.Call):
                 continue
-            callee = _expr_name(call.func)
+            callee = resolve(_expr_name(call.func))
             if callee.endswith(".run_in_executor"):
                 index = 1
             elif callee in {"asyncio.to_thread", "anyio.to_thread.run_sync"}:
@@ -2570,12 +2582,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             call_expr = _expr_name(n.func)
+            api = resolve(call_expr)
 
             is_blocking = False
             hint = ""
 
             # Pattern A: time.sleep() or bare sleep()
-            if call_expr in blocking_sleeps and call_expr.partition(".")[0] not in parameters:
+            if api == "time.sleep":
                 is_blocking = True
                 hint = (
                     "Replace 'time.sleep(...)' with 'await asyncio.sleep(...)' to yield control "
@@ -2583,7 +2596,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern B: requests.*()
-            elif call_expr in _REQUEST_CALLS:
+            elif api in _REQUEST_CALLS:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous HTTP client '{call_expr}' with an async client "
@@ -2591,7 +2604,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern C: urllib.request.urlopen() or urllib.request.*
-            elif call_expr in {"urllib.request.urlopen", "urlopen", "urllib.request.urlretrieve"}:
+            elif api in {"urllib.request.urlopen", "urlopen", "urllib.request.urlretrieve"}:
                 is_blocking = True
                 hint = (
                     f"Replace synchronous '{call_expr}' with an async HTTP client "
@@ -2599,7 +2612,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             # Pattern D: subprocess.*()
-            elif call_expr in _PROCESS_CALLS:
+            elif api in _PROCESS_CALLS:
                 is_blocking = True
                 hint = (
                     f"Use 'await asyncio.create_subprocess_exec(...)' or offload synchronous "
