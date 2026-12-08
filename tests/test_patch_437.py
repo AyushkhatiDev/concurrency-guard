@@ -130,3 +130,21 @@ def test_patch_report_attributes_only_the_verified_rewrite() -> None:
     result = apply_all_fixes_with_report(wallet("row.balance -= 1"))
     assert result.applied == (("CG-017", "debit"),)
     assert any(skip.rule_id == "CG-016" for skip in result.skipped)
+
+
+def test_json_reports_partial_success_and_skips(tmp_path: Path) -> None:
+    target = tmp_path / "mixed.py"
+    source = wallet("row.balance -= 1") + """
+async def f():
+    try: await work()
+    except BaseException: pass
+    try: await work()
+    except BaseException: cleanup()
+"""
+    target.write_text(source)
+    result = CliRunner().invoke(app, ["fix", str(target), "--dry-run", "--format", "json"])
+    assert result.exit_code == 0
+    report = json.loads(result.stdout)["files"][0]
+    assert report["fixed_rules"] == ["CG-017", "CG-033"]
+    assert {s["rule_id"] for s in report["skipped"]} == {"CG-016", "CG-033"}
+    assert target.read_text() == source

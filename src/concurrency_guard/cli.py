@@ -73,7 +73,6 @@ from concurrency_guard.scanner.ast_rules import (
     load_yaml_rules,
     scan_file,
     scan_project,
-    scan_source_code,
 )
 from concurrency_guard.scanner.git_filter import get_changed_python_files
 from concurrency_guard.scanner.suppression import SuppressionFilter
@@ -1206,8 +1205,6 @@ def fix(
         except (OSError, UnicodeDecodeError, SyntaxError):
             continue
 
-        initial_findings = scan_file(target)
-
         try:
             rel_path = str(target.relative_to(Path.cwd()))
         except (ValueError, TypeError, OSError):
@@ -1252,17 +1249,12 @@ def fix(
         if is_modified:
             would_modify_count += 1
 
-        # Determine which rules were fixed
-        remaining_findings = scan_source_code(patched_code, filename=str(target))
-        remaining_ids = {f.rule_id for f in remaining_findings}
-        fixed_findings = [f for f in initial_findings if f.rule_id not in remaining_ids]
-
         if format_clean == "json":
             json_files.append({
                 "file": str(target),
                 "modified": is_modified,
                 "diff": diff_result.diff if is_modified else "",
-                "fixed_rules": [f.rule_id for f in fixed_findings],
+                "fixed_rules": sorted({rule_id for rule_id, _ in diff_result.applied}),
                 "skipped": [
                     {
                         "rule_id": s.rule_id,
@@ -1330,16 +1322,10 @@ def fix(
         summary_table.add_column("Function", style="magenta")
         summary_table.add_column("Fix Applied", style="white")
 
-        seen_fixes: set[tuple[str, str]] = set()
-        for f in fixed_findings:
-            key = (f.rule_id, f.function_name)
-            if key not in seen_fixes:
-                seen_fixes.add(key)
-                summary_table.add_row(
-                    f.rule_id,
-                    f.function_name,
-                    rule_descriptions.get(f.rule_id, "Applied auto-fix patch"),
-                )
+        for rule_id, function_name in diff_result.applied:
+            summary_table.add_row(
+                rule_id, function_name, rule_descriptions.get(rule_id, "Applied auto-fix patch")
+            )
 
         console.print(summary_table)
 
