@@ -124,3 +124,9 @@ def test_blocking_api_aliases(binding: str, call: str) -> None:
 def test_shadowed_io_names(source: str) -> None:
     assert "CG-025" not in rules(source)
     assert apply_all_fixes(source) == source
+
+
+def test_patch_report_attributes_only_the_verified_rewrite() -> None:
+    result = apply_all_fixes_with_report(wallet("row.balance -= 1"))
+    assert result.applied == (("CG-017", "debit"),)
+    assert any(skip.rule_id == "CG-016" for skip in result.skipped)

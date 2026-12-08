@@ -41,6 +41,7 @@ class PatchResult:
     unified_diff: str = ""
     modified: bool = False
     filepath: Optional[str] = None
+    applied: tuple[tuple[str, str], ...] = ()
 
 
 _DYNAMIC_DISPATCH_NAMES = frozenset({"eval", "exec", "getattr", "globals", "locals", "__import__"})
@@ -112,16 +113,17 @@ def _binding_conflict(tree: ast.AST, name: str, module: str) -> bool:
                         return True
                 elif alias.name != module:
                     return True
-        elif isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
-            return True
-        elif isinstance(node, ast.arg) and node.arg == name:
+        elif (
+            isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
+        ) or (isinstance(node, ast.arg) and node.arg == name):
             return True
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)):
             if node.name == name:
                 return True
-        elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
-            if name in (getattr(node, "name", None), getattr(node, "rest", None)):
-                return True
+        elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"} and name in (
+            getattr(node, "name", None), getattr(node, "rest", None)
+        ):
+            return True
     return False
 
 
@@ -305,7 +307,7 @@ def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
                 if isinstance(child, cst.Import):
                     for alias in child.names:
                         if _get_module_name(alias.name) == module_name and (
-                            alias.asname is None or alias.asname.name.value == module_name
+                            alias.asname is None or _get_module_name(alias.asname.name) == module_name
                         ):
                             return tree
     context = CodemodContext()
@@ -1034,6 +1036,7 @@ def apply_all_fixes_with_report(
             "CG-033",
         }
     current_code = source_code
+    applied: list[tuple[str, str]] = []
     suppressions = SuppressionFilter()
     skipped: list[PatchSkip] = []
 
@@ -1130,6 +1133,13 @@ def apply_all_fixes_with_report(
                 )
             return previous_code
 
+        applied.extend(
+            (rule_id, name) for name in sorted({
+                item.function_name for item in before
+                if item.rule_id == rule_id and item.function_name in target_funcs
+                and (target_lines is None or item.lineno in target_lines)
+            })
+        )
         return candidate_code
 
     def targets_for(rule_id: str) -> set[str]:
@@ -1311,6 +1321,7 @@ def apply_all_fixes_with_report(
     return PatchResult(
         code=current_code,
         skipped=tuple(skipped),
+        applied=tuple(applied),
         unified_diff=diff,
         modified=modified,
         filepath=str(filepath) if filepath is not None else None,

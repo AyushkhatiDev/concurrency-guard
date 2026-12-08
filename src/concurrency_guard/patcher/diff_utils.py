@@ -91,6 +91,7 @@ class DiffResult:
     is_valid: bool
     error_message: Optional[str] = None
     skipped: tuple[PatchSkip, ...] = ()
+    applied: tuple[tuple[str, str], ...] = ()
 
 
 class DiffGenerator:
@@ -114,6 +115,7 @@ class DiffGenerator:
         """Apply patch strictly in memory, validate with ast.parse, and return unified diff."""
         file_str = str(filepath)
         skipped: tuple[PatchSkip, ...] = ()
+        applied: tuple[tuple[str, str], ...] = ()
 
         try:
             if self.patch_fn is not None:
@@ -123,12 +125,14 @@ class DiffGenerator:
                 else:
                     patched_code = getattr(raw_result, "code", str(raw_result))
                     skipped = getattr(raw_result, "skipped", ())
+                    applied = getattr(raw_result, "applied", ())
             else:
                 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 
                 patch_result = apply_all_fixes_with_report(source_code, rules=self.rules, dry_run=True)
                 patched_code = patch_result.code
                 skipped = patch_result.skipped
+                applied = patch_result.applied
         except (SyntaxError, ValueError, RecursionError) as exc:
             logger.error("Preflight syntax validation failed on patch for '%s': %s", file_str, exc)
             return DiffResult(
@@ -165,4 +169,5 @@ class DiffGenerator:
             is_valid=True,
             error_message=None,
             skipped=skipped,
+            applied=applied,
         )
