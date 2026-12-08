@@ -1,0 +1,159 @@
+name: Publish to PyPI and notify cloud
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v4.3.6). Leave blank to build the default branch.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            git check-ref-format "refs/tags/$RELEASE_TAG"
+            echo "tag=refs/tags/$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+            echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag || github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and check distributions
+        run: |
+          python -m pip install build twine
+          python -m build
+          twine check dist/*
+
+      - name: Verify wheel and source distribution metadata
+        id: verify
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python - <<'PY'
+          import os
+          import tarfile
+          import tomllib
+          import zipfile
+          from email.parser import BytesParser
+          from pathlib import Path
+
+          from packaging.version import Version
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          version = os.environ["VERSION"] or project["version"]
+          if str(Version(version)) != version or project["version"] != version:
+              raise SystemExit(f"Expected version {version!r}, project declares {project['version']!r}")
+
+          dist = Path("dist")
+          wheel = dist / f"concurrency_guard-{version}-py3-none-any.whl"
+          sdist = dist / f"concurrency_guard-{version}.tar.gz"
+          if set(dist.iterdir()) != {wheel, sdist}:
+              raise SystemExit(f"Expected only the concurrency-guard {version} wheel and sdist")
+
+          with zipfile.ZipFile(wheel) as archive:
+              wheel_info = archive.read(f"concurrency_guard-{version}.dist-info/METADATA")
+          with tarfile.open(sdist) as archive:
+              source_info = archive.extractfile(f"concurrency_guard-{version}/PKG-INFO").read()
+          for data in (wheel_info, source_info):
+              meta = BytesParser().parsebytes(data, headersonly=True)
+              if meta["Name"] != "concurrency-guard" or meta["Version"] != version:
+                  raise SystemExit(f"Unexpected distribution metadata for {version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+          PY
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  notify-cloud:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Wait for PyPI release visibility
+        run: |
+          deadline=$((SECONDS + 180))
+          while (( SECONDS < deadline )); do
+            next_poll=$((SECONDS + 10))
+            if (( next_poll > deadline )); then
+              next_poll=$deadline
+            fi
+            timeout=$((next_poll - SECONDS))
+            if (( timeout <= 0 )); then
+              break
+            fi
+            status=$(curl -sS --max-time "$timeout" \
+              -o /dev/null -w '%{http_code}' \
+              "https://pypi.org/pypi/concurrency-guard/$VERSION/json") || status=000
+            if [[ "$status" == 200 ]]; then
+              exit 0
+            fi
+            remaining=$((next_poll - SECONDS))
+            if (( remaining > 0 )); then
+              sleep "$remaining"
+            fi
+          done
+          echo "::error::PyPI did not return HTTP 200 for $VERSION within three minutes"
+          exit 1
+
+      - name: Dispatch engine-released to cguard-cloud
+        env:
+          CLOUD_DISPATCH_TOKEN: ${{ secrets.CLOUD_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$CLOUD_DISPATCH_TOKEN" ]]; then
+            echo "::warning::CLOUD_DISPATCH_TOKEN is unset. Skipping cguard-cloud dispatch."
+            exit 0
+          fi
+          payload=$(jq -cn --arg version "$VERSION" \
+            '{event_type: "engine-released", client_payload: {version: $version}}')
+          status=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+            -X POST https://api.github.com/repos/AyushkhatiDev/cguard-cloud/dispatches \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $CLOUD_DISPATCH_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$payload")
+          if [[ "$status" != 204 ]]; then
+            echo "::error::Cloud dispatch returned HTTP $status, expected 204"
+            exit 1
+          fi
