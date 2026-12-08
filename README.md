@@ -33,6 +33,8 @@ CG-031 shows where the session came from and which two tasks share it. JSON and 
 
 CG-025 detects blocking calls through imports such as `import time as t` and `from time import sleep as pause`. For an async delay, use `await asyncio.sleep(seconds)`. For blocking work, pass the callable and arguments separately to `asyncio.to_thread` so the worker runs the call.
 
+CG-025 also follows direct and aliased imports of blocking Requests, urllib and subprocess APIs. The fixer uses LibCST to resolve imported `time.sleep` calls and leaves ambiguous calls for review. CG-033 can reuse an existing unshadowed `import asyncio` to keep cancellation fixes local.
+
 Preview fixes with `cguard fix . --rule CG-025 --diff`. Review skipped findings manually, especially when an import would shadow a local name or a callback would capture a changing loop variable.
 
 ### Example
@@ -127,6 +129,10 @@ Browse the [example projects](./examples), [open an issue](https://github.com/Ay
 | CG-031 | Multiple coroutines in `asyncio.gather` or a `TaskGroup` use one async database session. Give each task its own session. | CWE-362 |
 | CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
 | CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
+
+Use `cguard fix . --dry-run --format json` to inspect each file. The `fixed_rules` list identifies rules with verified edits in the preview. Check `skipped` for other sites that need review, including sites under the same rule. Project selection, ignored rules and per-file ignores apply to writes.
+
+For Django, an atomic field increment alone cannot protect a balance check made before the update. CG-016 can still report that race after a CG-017 rewrite. Review the transaction boundary or enforce the balance condition in the database update. Repeated saves and later use of a model instance require care because an assigned expression can persist across saves. [Django expression documentation](https://docs.djangoproject.com/en/5.2/ref/models/expressions/#f-assignments-persist-after-model-save)
 
 Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`. Broad handlers with cleanup and explicit cancellation handlers require manual review.
 
