@@ -135,6 +135,12 @@ def _io_bindings(nodes: list[ast.stmt] | list[ast.AST]) -> dict[str, str]:
                 bindings[alias.asname or alias.name] = (
                     f"{node.module}.{alias.name}" if not node.level else ""
                 )
+        elif isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            bindings[node.name] = ""
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name):
+                    bindings[target.id] = ""
     return bindings
 
 
@@ -2550,7 +2556,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         """
         bindings = self.blocking_imports.copy()
         bindings.update(_io_bindings(local_nodes))
-        parameters = {arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)}
+        parameters = {arg.arg for arg in ast.iter_child_nodes(node.args) if isinstance(arg, ast.arg)}
+        for entry in local_nodes:
+            if isinstance(entry, ast.Name) and isinstance(entry.ctx, (ast.Store, ast.Del)):
+                parameters.add(entry.id)
+            elif isinstance(entry, ast.ExceptHandler) and entry.name:
+                parameters.add(entry.name)
+        for definition in node.body:
+            if isinstance(definition, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                parameters.add(definition.name)
 
         def resolve(name: str) -> str:
             root, dot, suffix = name.partition(".")

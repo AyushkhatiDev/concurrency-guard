@@ -111,3 +111,16 @@ def test_synchronous_io_calls(call: str) -> None:
 def test_blocking_api_aliases(binding: str, call: str) -> None:
     for code in [f"{binding}\nasync def f(): {call}", f"async def f():\n    {binding}\n    {call}"]:
         assert "CG-025" in rules(code)
+
+
+@pytest.mark.parametrize("source", [
+    "import time\nasync def f():\n    time = client\n    time.sleep(1)",
+    "import time\nasync def f():\n    import asyncio as time\n    await time.sleep(1)",
+    "import time\nasync def f():\n    from custom import time\n    time.sleep(1)",
+    "time = clock\nasync def f(): time.sleep(1)",
+    "async def f(requests): requests.get(url)",
+    "from time import sleep\nasync def f():\n    def sleep(n): pass\n    sleep(1)",
+])
+def test_shadowed_io_names(source: str) -> None:
+    assert "CG-025" not in rules(source)
+    assert apply_all_fixes(source) == source
