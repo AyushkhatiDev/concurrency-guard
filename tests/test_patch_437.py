@@ -48,3 +48,14 @@ def test_augmented_assignment_groups_rhs(operator: str, rhs: str) -> None:
     patched = apply_all_fixes(wallet(f"row.balance {operator}= {rhs}"), rules={"CG-017"})
     assert f'F("balance") {operator} ({rhs})' in patched
     assert apply_all_fixes(patched, rules={"CG-017"}) == patched
+
+
+@pytest.mark.parametrize("extra", ["stats.n = stats.n + 1", "stats.n += 1"])
+def test_do_not_rewrite_unrelated_fields(extra: str) -> None:
+    code = wallet("row.balance -= amount", f"    {extra}\n")
+    assert apply_all_fixes(code, rules={"CG-017"}) == code
+
+
+def test_model_dependent_operand_is_manual() -> None:
+    code = wallet("row.balance -= row.fee")
+    assert apply_all_fixes(code, rules={"CG-017"}) == code

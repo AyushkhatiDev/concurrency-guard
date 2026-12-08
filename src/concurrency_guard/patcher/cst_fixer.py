@@ -98,6 +98,34 @@ def _finding_is_inside_atomic(function: ast.AST, lineno: int) -> bool:
     )
 
 
+def _django_update_reason(function: ast.AST, lineno: int) -> str | None:
+    """Only replace an isolated mutation followed by a save of that same instance."""
+    updates = [
+        stmt for stmt in ast.walk(function)
+        if (isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Attribute))
+        or (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Attribute) and isinstance(stmt.value, ast.BinOp))
+    ]
+    if len(updates) != 1:
+        return "Multiple or ambiguous field updates require manual review."
+    update = updates[0]
+    assert isinstance(update, (ast.Assign, ast.AugAssign))
+    target = update.target if isinstance(update, ast.AugAssign) else update.targets[0]
+    if not isinstance(target, ast.Attribute) or not isinstance(target.value, ast.Name):
+        return "Nested field updates require manual review."
+    receiver = target.value.id
+    rhs = update.value
+    if isinstance(update, ast.Assign):
+        if not (isinstance(rhs, ast.BinOp) and isinstance(rhs.left, ast.Attribute)
+                and isinstance(rhs.left.value, ast.Name) and rhs.left.value.id == receiver
+                and rhs.left.attr == target.attr):
+            return "The assignment must read the same model field on its left side."
+        rhs = rhs.right
+    if any(isinstance(n, ast.Name) and n.id == receiver for n in ast.walk(rhs)):
+        return "The calculation depends on another in-memory model value."
+    return None
+
+
 def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding]) -> tuple[set[str], list[PatchSkip]]:
     """Return static targets only; ambiguous source is deliberately not patched."""
     tree = ast.parse(source_code)
@@ -129,10 +157,8 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-009" and isinstance(function, ast.AsyncFunctionDef):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A blocking FileLock would stall the event loop."))
-        elif rule_id == "CG-017" and sum(
-            isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute) for n in ast.walk(function)
-        ) > 1:
-            skipped.append(PatchSkip(rule_id, function_name, lineno, "Multiple field updates require manual review."))
+        elif rule_id == "CG-017" and (reason := _django_update_reason(function, lineno)):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, reason))
         elif rule_id == "CG-016" and not _finding_is_inside_atomic(function, lineno):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "select_for_update() must be added inside transaction.atomic() manually."))
         elif rule_id == "CG-022" and any(
