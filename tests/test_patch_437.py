@@ -21,3 +21,12 @@ def test_aliased_asyncio_is_not_an_unqualified_binding() -> None:
     patched = apply_all_fixes(source)
     assert "import asyncio\n" in patched
     assert "await asyncio.sleep(1)" in patched
+
+
+@pytest.mark.parametrize("header", ['"module docs"\n', '"module docs"\nfrom __future__ import annotations\n'])
+def test_preserve_docstring_when_adding_import(header: str) -> None:
+    source = header + "import time\nasync def f(): time.sleep(1)\n"
+    patched = apply_all_fixes(source)
+    assert ast.get_docstring(ast.parse(patched)) == "module docs"
+    assert "await asyncio.sleep(1)" in patched
+    compile(patched, "fixture.py", "exec")

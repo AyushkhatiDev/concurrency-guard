@@ -230,55 +230,9 @@ def _func_has_with_for_update(fn: cst.FunctionDef) -> bool:
 
 def _ensure_import(tree: cst.Module, module_name: str, import_name: str) -> cst.Module:
     """Ensure that import_name is imported from module_name in the module tree."""
-    has_import = False
-    has_from_mod = False
-
-    for stmt in tree.body:
-        if isinstance(stmt, cst.SimpleStatementLine):
-            for s in stmt.body:
-                if isinstance(s, cst.ImportFrom) and not isinstance(s.names, cst.ImportStar):
-                    mod_str = _get_module_name(s.module)
-                    if mod_str == module_name:
-                        has_from_mod = True
-                        for alias in s.names:
-                            if alias.name.value == import_name:
-                                has_import = True
-    if has_import:
-        return tree
-
-    class AddToFrom(cst.CSTTransformer):
-        def leave_ImportFrom(
-            self, original_node: cst.ImportFrom, updated_node: cst.ImportFrom
-        ) -> cst.ImportFrom:
-            if isinstance(updated_node.names, cst.ImportStar):
-                return updated_node
-            mod_str = _get_module_name(updated_node.module)
-            if mod_str == module_name:
-                names = [a.name.value for a in updated_node.names]
-                if import_name not in names:
-                    new_alias = cst.ImportAlias(name=cst.Name(import_name))
-                    old = list(updated_node.names)
-                    if old and not old[-1].comma:
-                        old[-1] = old[-1].with_changes(
-                            comma=cst.Comma(whitespace_after=cst.SimpleWhitespace(" "))
-                        )
-                    return updated_node.with_changes(names=tuple(old + [new_alias]))
-            return updated_node
-
-    if has_from_mod:
-        return tree.visit(AddToFrom())
-
-    new_stmt = cst.parse_statement(f"from {module_name} import {import_name}\n")
-    body: list[Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]] = list(tree.body)
-    insert_idx = 0
-    for idx, stmt_node in enumerate(body):
-        if isinstance(stmt_node, cst.SimpleStatementLine) and any(
-            isinstance(x, cst.ImportFrom) and getattr(x.module, "value", "") == "__future__"
-            for x in stmt_node.body
-        ):
-            insert_idx = idx + 1
-    body.insert(insert_idx, new_stmt)
-    return tree.with_changes(body=tuple(body))
+    context = CodemodContext()
+    AddImportsVisitor.add_needed_import(context, module_name, import_name)
+    return AddImportsVisitor(context).transform_module(tree)
 
 
 def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
@@ -292,17 +246,9 @@ def _ensure_module_import(tree: cst.Module, module_name: str) -> cst.Module:
                             alias.asname is None or alias.asname.name.value == module_name
                         ):
                             return tree
-    new_stmt = cst.parse_statement(f"import {module_name}\n")
-    body: list[Union[cst.SimpleStatementLine, cst.BaseCompoundStatement]] = list(tree.body)
-    insert_idx = 0
-    for idx, statement in enumerate(body):
-        if isinstance(statement, cst.SimpleStatementLine) and any(
-            isinstance(child, cst.ImportFrom) and _get_module_name(child.module) == "__future__"
-            for child in statement.body
-        ):
-            insert_idx = idx + 1
-    body.insert(insert_idx, new_stmt)
-    return tree.with_changes(body=tuple(body))
+    context = CodemodContext()
+    AddImportsVisitor.add_needed_import(context, module_name)
+    return AddImportsVisitor(context).transform_module(tree)
 
 
 def _ensure_module_lock(tree: cst.Module, asynchronous: bool) -> cst.Module:
