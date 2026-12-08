@@ -258,3 +258,17 @@ async def f():
 """
     report = apply_all_fixes_with_report(source)
     assert [s.lineno for s in report.skipped if s.rule_id == "CG-033"] == [8, 10]
+
+
+def test_legacy_file_lock_alias_respects_disabled_rule(tmp_path: Path) -> None:
+    config = tmp_path / ".cguard.toml"
+    config.write_text('ignore = ["CG-009"]\n')
+    source = 'def save():\n    with open("shared.txt", "w") as f:\n        f.write("ok")\n'
+    source += "thread = threading.Thread(target=save)\n"
+    assert "CG-009" in rules(source)
+    assert apply_all_fixes(source, rules={"CG-008"}) != source
+    path = tmp_path / "job.py"
+    path.write_text(source)
+    result = CliRunner().invoke(app, ["fix", str(path), "-r", "CG-008", "--write", "-c", str(config)])
+    assert result.exit_code == 0
+    assert path.read_text() == source

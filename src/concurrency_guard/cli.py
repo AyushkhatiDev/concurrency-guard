@@ -1224,6 +1224,9 @@ def fix(
         tofile = f"b/{rel_path}"
 
         enabled = {rid for rid in requested if config.is_rule_enabled(rid, target, root)}
+        # The library accepts the legacy CG-008 spelling for file locking.
+        if "CG-008" in enabled and not config.is_rule_enabled("CG-009", target, root):
+            enabled.remove("CG-008")
         diff_result = DiffGenerator(rules=enabled).generate_diff(
             source_code,
             filepath=target,
