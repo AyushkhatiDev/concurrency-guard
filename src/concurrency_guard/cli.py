@@ -282,6 +282,8 @@ def scan(
     config.allow_plugins = allow_plugins
 
     py_files = discover_python_files(path, config=config)
+    if output is not None and output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Scan output would overwrite an input file", param_hint="--output")
     effective_rules = rules
     if effective_rules is None and config.rules_file:
         config_root = config.config_source.parent if config.config_source else (path.parent if path.is_file() else path)
