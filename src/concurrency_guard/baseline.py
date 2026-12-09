@@ -87,7 +87,9 @@ class Baseline:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Baseline:
         """Construct Baseline instance from parsed JSON dictionary."""
-        raw_findings = data.get("findings", [])
+        if "findings" not in data:
+            raise ValueError("Baseline must contain a findings array")
+        raw_findings = data["findings"]
         if not isinstance(raw_findings, list) or any(not isinstance(item, dict) for item in raw_findings):
             raise ValueError("Baseline findings must be an array of objects.")
         findings = [BaselineEntry.from_dict(item) for item in raw_findings]

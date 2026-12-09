@@ -113,3 +113,8 @@ def test_invalid_module_preserves_existing_snapshot(tmp_path: Path) -> None:
     target.write_text("original")
     result = CliRunner().invoke(app, ["baseline", "create", str(tmp_path), "-o", str(target)])
     assert result.exit_code == 2 and target.read_text() == "original"
+
+
+def test_incomplete_baseline_is_not_an_empty_snapshot() -> None:
+    with pytest.raises(ValueError, match="findings"):
+        Baseline.from_json("{}")
