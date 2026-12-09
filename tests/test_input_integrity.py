@@ -93,3 +93,8 @@ def test_unknown_revision(tmp_path: Path, command: str) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     result = CliRunner().invoke(app, [command, str(tmp_path), "--base-ref", "missing-ref"])
     assert result.exit_code == 2 and "missing-ref" in result.output
+
+
+def test_changed_only_outside_git(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["scan", str(tmp_path), "--changed-only"])
+    assert result.exit_code == 2 and "Git working tree" in result.output

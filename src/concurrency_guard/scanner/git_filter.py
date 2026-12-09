@@ -28,7 +28,7 @@ def get_changed_python_files(
 
     root = run_git("rev-parse", "--show-toplevel")
     if root is None:
-        return changed
+        raise ValueError("Changed-file selection requires a Git working tree")
     git_root = Path(os.fsdecode(root.removesuffix(b"\n")))
     directory = git_root
     diff = ("diff", "--name-only", "-z", "--diff-filter=ACMRTUXB")
