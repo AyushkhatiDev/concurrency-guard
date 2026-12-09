@@ -69,3 +69,11 @@ def test_per_file_policy(tmp_path: Path) -> None:
 
 def test_empty_plugin_path(tmp_path: Path) -> None:
     reject_option(tmp_path, 'plugins = ["  "]')
+
+
+def test_static_markdown_does_not_import_target(tmp_path: Path) -> None:
+    path = tmp_path / "job.py"
+    path.write_text("raise SystemExit(87)\n")
+    out = tmp_path / "pr_report.md"
+    result = CliRunner().invoke(app, ["report", str(path), "-o", str(out)])
+    assert result.exit_code == 0 and out.is_file()
