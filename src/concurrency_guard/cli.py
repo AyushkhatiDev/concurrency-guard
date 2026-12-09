@@ -278,7 +278,10 @@ def scan(
     changed_files: Optional[set[Path]] = None
     if changed_only or base_ref:
         repo_dir = path if path.is_dir() else path.parent
-        changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        try:
+            changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--base-ref") from error
         if changed_files is not None:
             py_files = [f for f in py_files if f in changed_files or f.resolve() in changed_files]
 
@@ -1155,7 +1158,10 @@ def fix(
     changed_files: Optional[set[Path]] = None
     if changed_only or base_ref:
         repo_dir = file_path if file_path.is_dir() else file_path.parent
-        changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        try:
+            changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--base-ref") from error
 
     rules_filter: Optional[set[str]] = None
     if rule:

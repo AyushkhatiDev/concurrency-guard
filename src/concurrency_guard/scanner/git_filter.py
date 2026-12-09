@@ -40,10 +40,11 @@ def get_changed_python_files(
     ]
     if base_ref:
         resolved_ref = run_git("rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
-        if resolved_ref is not None:
-            revision = resolved_ref.decode("ascii").strip()
-            committed = run_git(*diff, f"{revision}...HEAD", "--")
-            outputs.append(committed if committed is not None else run_git(*diff, revision, "--"))
+        if resolved_ref is None:
+            raise ValueError(f"Unknown Git base revision: {base_ref}")
+        revision = resolved_ref.decode("ascii").strip()
+        committed = run_git(*diff, f"{revision}...HEAD", "--")
+        outputs.append(committed if committed is not None else run_git(*diff, revision, "--"))
 
     for output in outputs:
         for name in (output or b"").split(b"\0"):

@@ -84,3 +84,12 @@ def test_encoded_markdown_input(tmp_path: Path) -> None:
     source.write_bytes(b"# coding: latin-1\n# caf\xe9\n")
     result = CliRunner().invoke(app, ["report", str(source), "-o", str(tmp_path / "pr_report.md")])
     assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("command", ["scan", "fix"])
+def test_unknown_revision(tmp_path: Path, command: str) -> None:
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    result = CliRunner().invoke(app, [command, str(tmp_path), "--base-ref", "missing-ref"])
+    assert result.exit_code == 2 and "missing-ref" in result.output
