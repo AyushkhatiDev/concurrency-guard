@@ -124,3 +124,8 @@ def test_incomplete_baseline_is_not_an_empty_snapshot() -> None:
 def test_unsupported_schema(version: object) -> None:
     with pytest.raises(ValueError, match="version"):
         Baseline.from_json(json.dumps({"version": version, "findings": []}))
+
+
+def test_truncated_snapshot_count() -> None:
+    with pytest.raises(ValueError, match="total_baselined"):
+        Baseline.from_json('{"total_baselined": 5, "findings": []}')

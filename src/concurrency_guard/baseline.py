@@ -95,12 +95,15 @@ class Baseline:
         raw_findings = data["findings"]
         if not isinstance(raw_findings, list) or any(not isinstance(item, dict) for item in raw_findings):
             raise ValueError("Baseline findings must be an array of objects.")
+        total = data.get("total_baselined", len(raw_findings))
+        if type(total) is not int or total != len(raw_findings):
+            raise ValueError("Baseline total_baselined does not match its findings")
         findings = [BaselineEntry.from_dict(item) for item in raw_findings]
         return cls(
             version=int(data.get("version", 1)),
             generated_at=str(data.get("generated_at", "")),
             cguard_version=str(data.get("cguard_version", "")),
-            total_baselined=int(data.get("total_baselined", len(findings))),
+            total_baselined=total,
             findings=findings,
         )
 
