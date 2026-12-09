@@ -118,3 +118,9 @@ def test_invalid_module_preserves_existing_snapshot(tmp_path: Path) -> None:
 def test_incomplete_baseline_is_not_an_empty_snapshot() -> None:
     with pytest.raises(ValueError, match="findings"):
         Baseline.from_json("{}")
+
+
+@pytest.mark.parametrize("version", [2, True, 1.5])
+def test_unsupported_schema(version: object) -> None:
+    with pytest.raises(ValueError, match="version"):
+        Baseline.from_json(json.dumps({"version": version, "findings": []}))

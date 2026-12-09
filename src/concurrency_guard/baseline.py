@@ -89,6 +89,9 @@ class Baseline:
         """Construct Baseline instance from parsed JSON dictionary."""
         if "findings" not in data:
             raise ValueError("Baseline must contain a findings array")
+        version = data.get("version", 1)
+        if type(version) is not int or version != 1:
+            raise ValueError(f"Unsupported baseline schema version: {version!r}")
         raw_findings = data["findings"]
         if not isinstance(raw_findings, list) or any(not isinstance(item, dict) for item in raw_findings):
             raise ValueError("Baseline findings must be an array of objects.")
