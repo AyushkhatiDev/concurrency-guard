@@ -256,8 +256,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     jobs_val = raw.get("jobs")
     jobs = int(jobs_val) if jobs_val is not None and str(jobs_val).isdigit() else None
 
-    custom_locks_val = raw.get("custom_lock_names", [])
-    custom_locks = [str(x) for x in custom_locks_val] if isinstance(custom_locks_val, list) else []
+    custom_locks = strings("custom_lock_names")
 
     per_file_raw = raw.get("per_file_ignores", {})
     per_file_ignores: dict[str, list[str]] = {}

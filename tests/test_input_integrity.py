@@ -31,3 +31,8 @@ def test_ignore(tmp_path: Path, bad: str) -> None:
 @pytest.mark.parametrize("bad", ['"oops"', "[1]", '[" "]'])
 def test_exclude(tmp_path: Path, bad: str) -> None:
     reject_option(tmp_path, f"exclude = {bad}")
+
+
+@pytest.mark.parametrize("bad", ['"oops"', "[1]", '[" "]'])
+def test_custom_lock_names(tmp_path: Path, bad: str) -> None:
+    reject_option(tmp_path, f"custom_lock_names = {bad}")
