@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from concurrency_guard.baseline import Baseline
+from concurrency_guard.cli import app
+from concurrency_guard.config import parse_toml_config
+
+
+def reject_option(root: Path, setting: str) -> None:
+    path = root / ".cguard.toml"
+    path.write_text(setting)
+    with pytest.raises(ValueError):
+        parse_toml_config(path)
+
+
+@pytest.mark.parametrize("bad", ['"oops"', "[1]", '[" "]'])
+def test_select(tmp_path: Path, bad: str) -> None:
+    reject_option(tmp_path, f"select = {bad}")

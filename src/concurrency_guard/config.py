@@ -239,8 +239,13 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     is_pyproject = file_path.name == "pyproject.toml"
     raw = _extract_cguard_table(data, is_pyproject=is_pyproject) or {}
 
-    select_val = raw.get("select", [])
-    select_list = [str(x).upper() for x in select_val] if isinstance(select_val, list) else []
+    def strings(key: str) -> list[str]:
+        values = raw.get(key, [])
+        if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+            raise ValueError(f"{key} must be a list of nonempty strings")
+        return values
+
+    select_list = [v.strip().upper() for v in strings("select")]
 
     ignore_val = raw.get("ignore", [])
     ignore_list = [str(x).upper() for x in ignore_val] if isinstance(ignore_val, (list, set, tuple)) else []
