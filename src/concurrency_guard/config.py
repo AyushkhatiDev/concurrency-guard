@@ -272,7 +272,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         raise ValueError("plugins must be a list of nonempty Python file paths")
 
     rules_file = str(raw["rules_file"]) if raw.get("rules_file") else None
-    cache = bool(raw.get("cache", True))
+    cache = raw.get("cache", True)
+    if not isinstance(cache, bool):
+        raise ValueError("cache must be a boolean")
     cross_file = bool(raw.get("cross_file", True))
     baseline = str(raw["baseline"]) if raw.get("baseline") else None
 
