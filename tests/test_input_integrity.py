@@ -98,3 +98,10 @@ def test_unknown_revision(tmp_path: Path, command: str) -> None:
 def test_changed_only_outside_git(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["scan", str(tmp_path), "--changed-only"])
     assert result.exit_code == 2 and "Git working tree" in result.output
+
+
+def test_invalid_baseline_confidence_preserves_output(tmp_path: Path) -> None:
+    out = tmp_path / "baseline.json"
+    out.write_text("original")
+    r = CliRunner().invoke(app, ["baseline", "create", str(tmp_path), "-o", str(out), "--confidence", "bad"])
+    assert r.exit_code == 2 and out.read_text() == "original"

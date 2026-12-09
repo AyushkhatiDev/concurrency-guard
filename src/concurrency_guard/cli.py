@@ -1678,6 +1678,8 @@ def baseline_create(
         findings = [f for f in findings if f.rule_id not in config.ignore]
 
     eff_conf = (confidence or config.confidence or "low").upper()
+    if eff_conf not in {"HIGH", "MEDIUM", "LOW"}:
+        raise typer.BadParameter("expected high, medium or low", param_hint="--confidence")
     allowed_conf = (
         {"HIGH"}
         if eff_conf == "HIGH"
