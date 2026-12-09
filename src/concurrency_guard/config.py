@@ -267,7 +267,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     per_file_raw = raw.get("per_file_ignores", {})
     per_file_ignores: dict[str, list[str]] = {}
     if not isinstance(per_file_raw, dict):
-        raise ValueError("per_file_ignores must be a table")
+        raise ValueError("per_file_ignores must be a table")  # noqa: TRY004
     for pat, value in per_file_raw.items():
         rules = [value] if isinstance(value, str) else value
         if not pat.strip() or not isinstance(rules, list) or not all(
@@ -285,10 +285,10 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         raise ValueError("rules_file must be a nonempty path")
     cache = raw.get("cache", True)
     if not isinstance(cache, bool):
-        raise ValueError("cache must be a boolean")
+        raise ValueError("cache must be a boolean")  # noqa: TRY004
     cross_file = raw.get("cross_file", True)
     if not isinstance(cross_file, bool):
-        raise ValueError("cross_file must be a boolean")
+        raise ValueError("cross_file must be a boolean")  # noqa: TRY004
     baseline = raw.get("baseline")
     if baseline is not None and not (isinstance(baseline, str) and baseline.strip()):
         raise ValueError("baseline must be a nonempty path")
