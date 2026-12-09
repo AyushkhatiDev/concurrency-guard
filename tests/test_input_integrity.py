@@ -105,3 +105,11 @@ def test_invalid_baseline_confidence_preserves_output(tmp_path: Path) -> None:
     out.write_text("original")
     r = CliRunner().invoke(app, ["baseline", "create", str(tmp_path), "-o", str(out), "--confidence", "bad"])
     assert r.exit_code == 2 and out.read_text() == "original"
+
+
+def test_invalid_module_preserves_existing_snapshot(tmp_path: Path) -> None:
+    (tmp_path / "bad.py").write_text("def broken(:")
+    target = tmp_path / "known.json"
+    target.write_text("original")
+    result = CliRunner().invoke(app, ["baseline", "create", str(tmp_path), "-o", str(target)])
+    assert result.exit_code == 2 and target.read_text() == "original"

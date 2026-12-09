@@ -35,7 +35,7 @@ from concurrency_guard.cache.manager import (
 )
 from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.diff_scope import changed_python_paths, impacted_python_paths
-from concurrency_guard.engine import parse_modules_parallel
+from concurrency_guard.engine import ParsedModule, parse_modules_parallel
 from concurrency_guard.explain import explain_rule
 from concurrency_guard.gh_review import (
     ReviewComment,
@@ -107,6 +107,14 @@ def _parse_cli_rules(raw_rules: Optional[list[str]]) -> list[str]:
             if cleaned:
                 result.append(cleaned)
     return result
+
+
+def _baseline_modules(files: list[Path], jobs: int) -> dict[Path, ParsedModule]:
+    modules = parse_modules_parallel(files, max_workers=jobs)
+    missing = [str(path) for path in files if path.resolve() not in modules]
+    if missing:
+        raise typer.BadParameter("Incomplete baseline scan. Could not parse " + ", ".join(missing))
+    return modules
 
 
 def _configured_rules(path: Path, config: CGuardConfig, override: Optional[Path] = None) -> Optional[list[dict[str, Any]]]:
@@ -1665,6 +1673,7 @@ def baseline_create(
     effective_jobs = config.jobs or os.cpu_count() or 4
     findings = scan_project(
         py_files,
+        parsed_modules=_baseline_modules(py_files, effective_jobs),
         roots=[path] if path.is_dir() else [path.parent],
         custom_rules=custom_rules,
         cache_manager=None,
