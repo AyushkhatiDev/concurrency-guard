@@ -34,7 +34,7 @@ from concurrency_guard.cache.manager import (
     CacheManager,
     compute_rules_hash,
 )
-from concurrency_guard.config import load_cguard_config
+from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.diff_scope import changed_python_paths, impacted_python_paths
 from concurrency_guard.engine import parse_modules_parallel
 from concurrency_guard.explain import explain_rule
@@ -108,6 +108,15 @@ def _parse_cli_rules(raw_rules: Optional[list[str]]) -> list[str]:
             if cleaned:
                 result.append(cleaned)
     return result
+
+
+def _configured_rules(path: Path, config: CGuardConfig, override: Optional[Path] = None) -> Optional[list[dict[str, Any]]]:
+    root = config.config_source.parent if config.config_source else (path if path.is_dir() else path.parent)
+    rules_path = override or (root / config.rules_file if config.rules_file else None)
+    try:
+        return load_yaml_rules(rules_path) if rules_path else None
+    except (OSError, ValueError, RuntimeError) as error:
+        raise typer.BadParameter(str(error), param_hint="--rules") from error
 
 
 @app.command()
@@ -766,14 +775,7 @@ def simulate(
     target_rules = set(cli_rules) if cli_rules else {"CG-001", "CG-002", "CG-004"}
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = (
-        path.parent / config.rules_file
-        if config.rules_file and path.is_file()
-        else path / config.rules_file
-        if config.rules_file
-        else None
-    )
-    custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
+    custom_rules = _configured_rules(path, config)
 
     suppression_filter = SuppressionFilter()
     all_findings = scan_project(
