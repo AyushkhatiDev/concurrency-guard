@@ -109,11 +109,11 @@ def _parse_cli_rules(raw_rules: Optional[list[str]]) -> list[str]:
     return result
 
 
-def _baseline_modules(files: list[Path], jobs: int) -> dict[Path, ParsedModule]:
+def _require_parsed_modules(files: list[Path], jobs: int) -> dict[Path, ParsedModule]:
     modules = parse_modules_parallel(files, max_workers=jobs)
     missing = [str(path) for path in files if path.resolve() not in modules]
     if missing:
-        raise typer.BadParameter("Incomplete baseline scan. Could not parse " + ", ".join(missing))
+        raise typer.BadParameter("Incomplete scan. Could not parse " + ", ".join(missing))
     return modules
 
 
@@ -155,6 +155,9 @@ def scan(
         help="Write scan report directly to an output file (e.g. results.sarif or report.json).",
     ),
     rules: Optional[Path] = typer.Option(None, "--rules", help="YAML file containing custom concurrency rules"),
+    strict_inputs: bool = typer.Option(
+        False, "--strict-inputs", help="Fail if a selected Python file cannot be read or parsed.",
+    ),
     allow_plugins: bool = typer.Option(
         False, "--allow-plugins", help="Execute trusted Python rule plugins declared in project config.",
     ),
@@ -311,7 +314,7 @@ def scan(
         root = path if path.is_dir() else path.parent
         try:
             changes = changed_python_paths(root, diff_base)
-            parsed = parse_modules_parallel(py_files)
+            parsed = _require_parsed_modules(py_files, config.jobs or 0) if strict_inputs else parse_modules_parallel(py_files)
             diff_graph = ProjectSymbolGraph.build(
                 list(parsed), roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names,
                 removed_files={p for p in changes if not p.exists()},
@@ -369,7 +372,8 @@ def scan(
             jobs=effective_jobs,
             config=config,
             cross_file=config.cross_file,
-            parsed_modules=_baseline_modules(py_files, effective_jobs) if update_baseline else diff_modules,
+            parsed_modules=(_require_parsed_modules(py_files, effective_jobs)
+                            if diff_modules is None and (update_baseline or strict_inputs) else diff_modules),
             project_graph=diff_graph,
         )
     except PluginError as error:
@@ -1679,7 +1683,7 @@ def baseline_create(
     effective_jobs = config.jobs or os.cpu_count() or 4
     findings = scan_project(
         py_files,
-        parsed_modules=_baseline_modules(py_files, effective_jobs),
+        parsed_modules=_require_parsed_modules(py_files, effective_jobs),
         roots=[path] if path.is_dir() else [path.parent],
         custom_rules=custom_rules,
         cache_manager=None,

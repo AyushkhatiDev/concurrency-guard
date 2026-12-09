@@ -136,3 +136,9 @@ def test_report_output_collision(tmp_path: Path) -> None:
     path.write_text("value = 42")
     result = CliRunner().invoke(app, ["report", str(path), "-o", str(path)])
     assert result.exit_code == 2 and path.read_text() == "value = 42"
+
+
+def test_strict_scan_names_unparsed_file(tmp_path: Path) -> None:
+    (tmp_path / "broken.py").write_text("if")
+    result = CliRunner().invoke(app, ["scan", str(tmp_path), "--strict-inputs", "--no-cache"])
+    assert result.exit_code == 2 and "broken.py" in result.output
