@@ -247,8 +247,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
 
     select_list = [v.strip().upper() for v in strings("select")]
 
-    ignore_val = raw.get("ignore", [])
-    ignore_list = [str(x).upper() for x in ignore_val] if isinstance(ignore_val, (list, set, tuple)) else []
+    ignore_list = [v.strip().upper() for v in strings("ignore")]
 
     exclude_val = raw.get("exclude", [])
     exclude_list = [str(x) for x in exclude_val] if isinstance(exclude_val, (list, tuple)) else []

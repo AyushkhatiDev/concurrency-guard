@@ -21,3 +21,8 @@ def reject_option(root: Path, setting: str) -> None:
 @pytest.mark.parametrize("bad", ['"oops"', "[1]", '[" "]'])
 def test_select(tmp_path: Path, bad: str) -> None:
     reject_option(tmp_path, f"select = {bad}")
+
+
+@pytest.mark.parametrize("bad", ['"oops"', "[1]", '[" "]'])
+def test_ignore(tmp_path: Path, bad: str) -> None:
+    reject_option(tmp_path, f"ignore = {bad}")
