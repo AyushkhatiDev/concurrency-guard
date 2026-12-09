@@ -40,3 +40,7 @@ def test_custom_lock_names(tmp_path: Path, bad: str) -> None:
 
 def test_cache(tmp_path: Path) -> None:
     reject_option(tmp_path, 'cache = "false"')
+
+
+def test_cross_file(tmp_path: Path) -> None:
+    reject_option(tmp_path, 'cross_file = "false"')

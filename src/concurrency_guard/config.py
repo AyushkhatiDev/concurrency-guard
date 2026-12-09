@@ -275,7 +275,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     cache = raw.get("cache", True)
     if not isinstance(cache, bool):
         raise ValueError("cache must be a boolean")
-    cross_file = bool(raw.get("cross_file", True))
+    cross_file = raw.get("cross_file", True)
+    if not isinstance(cross_file, bool):
+        raise ValueError("cross_file must be a boolean")
     baseline = str(raw["baseline"]) if raw.get("baseline") else None
 
     return CGuardConfig(
