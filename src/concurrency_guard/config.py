@@ -278,7 +278,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     cross_file = raw.get("cross_file", True)
     if not isinstance(cross_file, bool):
         raise ValueError("cross_file must be a boolean")
-    baseline = str(raw["baseline"]) if raw.get("baseline") else None
+    baseline = raw.get("baseline")
+    if baseline is not None and not (isinstance(baseline, str) and baseline.strip()):
+        raise ValueError("baseline must be a nonempty path")
 
     return CGuardConfig(
         select=select_list,
