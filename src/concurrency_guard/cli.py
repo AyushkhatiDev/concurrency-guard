@@ -1658,11 +1658,7 @@ def baseline_create(
         config.jobs = jobs
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = rules or (path.parent / config.rules_file if config.rules_file and path.is_file() else path / config.rules_file if config.rules_file else None)
-    try:
-        custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
-    except (OSError, ValueError, RuntimeError) as error:
-        raise typer.BadParameter(str(error), param_hint="--rules") from error
+    custom_rules = _configured_rules(path, config, rules)
 
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
     effective_jobs = jobs or os.cpu_count() or 4
