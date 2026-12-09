@@ -1464,7 +1464,7 @@ def report(
     """Generate an executive concurrency health score and interactive HTML/Markdown audit report."""
     # Backward compatibility with legacy PR barrier report
     if file_path.is_file() and output is not None and str(output).endswith("pr_report.md") and format != "markdown":
-        source_code = file_path.read_text(encoding="utf-8")
+        source_code, _ = read_patch_source(file_path)
         findings = scan_file(file_path)
 
         patched_code = apply_all_fixes(source_code)

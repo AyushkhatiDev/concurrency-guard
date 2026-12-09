@@ -77,3 +77,10 @@ def test_static_markdown_does_not_import_target(tmp_path: Path) -> None:
     out = tmp_path / "pr_report.md"
     result = CliRunner().invoke(app, ["report", str(path), "-o", str(out)])
     assert result.exit_code == 0 and out.is_file()
+
+
+def test_encoded_markdown_input(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_bytes(b"# coding: latin-1\n# caf\xe9\n")
+    result = CliRunner().invoke(app, ["report", str(source), "-o", str(tmp_path / "pr_report.md")])
+    assert result.exit_code == 0
