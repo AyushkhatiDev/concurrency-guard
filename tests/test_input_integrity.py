@@ -97,7 +97,7 @@ def test_unknown_revision(tmp_path: Path, command: str) -> None:
 
 def test_changed_only_outside_git(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["scan", str(tmp_path), "--changed-only"])
-    assert result.exit_code == 2 and "Git working tree" in result.output
+    assert result.exit_code == 2 and "Changed-file selection" in result.output
 
 
 def test_invalid_baseline_confidence_preserves_output(tmp_path: Path) -> None:

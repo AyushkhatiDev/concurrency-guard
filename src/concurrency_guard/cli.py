@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import importlib.util
 import json
 import os
 import sys
@@ -290,7 +289,7 @@ def scan(
         try:
             changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
         except ValueError as error:
-            raise typer.BadParameter(str(error), param_hint="--base-ref") from error
+            raise typer.BadParameter(str(error), param_hint="--base-ref" if base_ref else "--changed-only") from error
         if changed_files is not None:
             py_files = [f for f in py_files if f in changed_files or f.resolve() in changed_files]
 
@@ -1156,7 +1155,7 @@ def fix(
         try:
             changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
         except ValueError as error:
-            raise typer.BadParameter(str(error), param_hint="--base-ref") from error
+            raise typer.BadParameter(str(error), param_hint="--base-ref" if base_ref else "--changed-only") from error
 
     rules_filter: Optional[set[str]] = None
     if rule:

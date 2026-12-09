@@ -366,6 +366,7 @@ def test_git_filter_changed_only(tmp_path: Path) -> None:
 
 
 def test_cli_changed_only_flag(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     file_clean = tmp_path / "clean.py"
     file_clean.write_text("def ok():\n    pass\n", encoding="utf-8")
 
