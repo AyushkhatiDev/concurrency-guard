@@ -253,6 +253,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
 
     confidence = str(raw.get("confidence", "low")).lower()
 
+    if confidence not in {"low", "medium", "high"}:
+        raise ValueError("confidence must be low, medium or high")
+
     jobs_val = raw.get("jobs")
     if jobs_val is not None and (isinstance(jobs_val, bool) or not str(jobs_val).isascii()
                                  or not str(jobs_val).isdigit()):
