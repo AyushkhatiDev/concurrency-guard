@@ -1661,7 +1661,7 @@ def baseline_create(
     custom_rules = _configured_rules(path, config, rules)
 
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
-    effective_jobs = jobs or os.cpu_count() or 4
+    effective_jobs = config.jobs or os.cpu_count() or 4
     findings = scan_project(
         py_files,
         roots=[path] if path.is_dir() else [path.parent],
