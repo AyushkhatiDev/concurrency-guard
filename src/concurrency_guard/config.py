@@ -266,12 +266,15 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
 
     per_file_raw = raw.get("per_file_ignores", {})
     per_file_ignores: dict[str, list[str]] = {}
-    if isinstance(per_file_raw, dict):
-        for pat, rules in per_file_raw.items():
-            if isinstance(rules, list):
-                per_file_ignores[str(pat)] = [str(r).upper() for r in rules]
-            elif isinstance(rules, str):
-                per_file_ignores[str(pat)] = [rules.upper()]
+    if not isinstance(per_file_raw, dict):
+        raise ValueError("per_file_ignores must be a table")
+    for pat, value in per_file_raw.items():
+        rules = [value] if isinstance(value, str) else value
+        if not pat.strip() or not isinstance(rules, list) or not all(
+            isinstance(r, str) and r.strip() for r in rules
+        ):
+            raise ValueError("per_file_ignores requires a pattern and nonempty rule IDs")
+        per_file_ignores[pat] = [r.strip().upper() for r in rules]
 
     plugins = raw.get("plugins", [])
     if not isinstance(plugins, list) or not all(isinstance(item, str) and item for item in plugins):

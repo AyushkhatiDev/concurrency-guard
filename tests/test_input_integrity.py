@@ -61,3 +61,7 @@ def test_jobs(tmp_path: Path, value: str) -> None:
 
 def test_confidence(tmp_path: Path) -> None:
     reject_option(tmp_path, 'confidence = "critical"')
+
+
+def test_per_file_policy(tmp_path: Path) -> None:
+    reject_option(tmp_path, '[per_file_ignores]\n"wallet.py" = [true]')
