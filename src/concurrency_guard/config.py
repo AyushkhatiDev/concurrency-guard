@@ -249,8 +249,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
 
     ignore_list = [v.strip().upper() for v in strings("ignore")]
 
-    exclude_val = raw.get("exclude", [])
-    exclude_list = [str(x) for x in exclude_val] if isinstance(exclude_val, (list, tuple)) else []
+    exclude_list = strings("exclude")
 
     confidence = str(raw.get("confidence", "low")).lower()
 
