@@ -1671,6 +1671,8 @@ def baseline_create(
         config.jobs = jobs
 
     py_files = discover_python_files(path, config=config)
+    if output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Baseline output would overwrite an input file", param_hint="--output")
     custom_rules = _configured_rules(path, config, rules)
 
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
