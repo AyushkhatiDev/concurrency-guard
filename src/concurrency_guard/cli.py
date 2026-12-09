@@ -1518,7 +1518,9 @@ def report(
         py_files = discover_python_files(file_path, config=cfg)
         roots = [file_path]
 
-    effective_jobs = jobs if jobs is not None else (workers or os.cpu_count() or 4)
+    if output is not None and output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Report output would overwrite an input file", param_hint="--output")
+    effective_jobs = jobs if jobs is not None else (workers or cfg.jobs or os.cpu_count() or 4)
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
 
     findings = scan_project(
@@ -1527,10 +1529,14 @@ def report(
         suppression_filter=suppression_filter,
         jobs=effective_jobs,
         config=cfg,
+        cross_file=cfg.cross_file,
+        custom_rules=_configured_rules(file_path, cfg),
     )
 
-    if confidence:
-        eff_conf = confidence.upper()
+    if confidence or cfg.confidence:
+        eff_conf = (confidence or cfg.confidence).upper()
+        if eff_conf not in {"HIGH", "MEDIUM", "LOW"}:
+            raise typer.BadParameter("expected high, medium or low", param_hint="--confidence")
         allowed = {"HIGH"} if eff_conf == "HIGH" else ({"HIGH", "MEDIUM"} if eff_conf == "MEDIUM" else {"HIGH", "MEDIUM", "LOW"})
         findings = [f for f in findings if getattr(f, "confidence", "HIGH").upper() in allowed]
 
