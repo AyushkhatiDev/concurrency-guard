@@ -1670,6 +1670,7 @@ def baseline_create(
         suppression_filter=suppression_filter,
         jobs=effective_jobs,
         config=config,
+        cross_file=config.cross_file,
     )
     if config.select:
         findings = [f for f in findings if f.rule_id in config.select]
