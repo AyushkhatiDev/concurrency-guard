@@ -944,14 +944,7 @@ def gh_review(
         raise typer.BadParameter(str(err), param_hint="--config") from err
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = (
-        path.parent / config.rules_file
-        if config.rules_file and path.is_file()
-        else path / config.rules_file
-        if config.rules_file
-        else None
-    )
-    custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
+    custom_rules = _configured_rules(path, config)
 
     suppression_filter = SuppressionFilter()
     all_findings = scan_project(
