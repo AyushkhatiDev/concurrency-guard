@@ -367,7 +367,7 @@ def scan(
             jobs=effective_jobs,
             config=config,
             cross_file=config.cross_file,
-            parsed_modules=diff_modules,
+            parsed_modules=_baseline_modules(py_files, effective_jobs) if update_baseline else diff_modules,
             project_graph=diff_graph,
         )
     except PluginError as error:
