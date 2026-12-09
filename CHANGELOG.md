@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.3.8
+
+- Generate legacy PR Markdown reports without importing the scanned Python module.
+- Add optional strict input checks to scans. Protect baseline snapshots against parse failures, partial Git scopes and inconsistent metadata.
+- Reject invalid Git bases and malformed configuration settings. Resolve custom rule files consistently for simulation, review and baseline generation.
+- Guard against source/output collisions and apply project scan settings to executive reports.
+
 ## 4.3.7
 
 - Preserve arithmetic grouping in Django field updates. Limit row locking to reported queries and skip unsafe model reuse, ambiguous bindings and unrelated field edits.

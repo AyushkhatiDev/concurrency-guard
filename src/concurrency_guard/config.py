@@ -239,40 +239,59 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     is_pyproject = file_path.name == "pyproject.toml"
     raw = _extract_cguard_table(data, is_pyproject=is_pyproject) or {}
 
-    select_val = raw.get("select", [])
-    select_list = [str(x).upper() for x in select_val] if isinstance(select_val, list) else []
+    def strings(key: str) -> list[str]:
+        values = raw.get(key, [])
+        if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+            raise ValueError(f"{key} must be a list of nonempty strings")
+        return values
 
-    ignore_val = raw.get("ignore", [])
-    ignore_list = [str(x).upper() for x in ignore_val] if isinstance(ignore_val, (list, set, tuple)) else []
+    select_list = [v.strip().upper() for v in strings("select")]
 
-    exclude_val = raw.get("exclude", [])
-    exclude_list = [str(x) for x in exclude_val] if isinstance(exclude_val, (list, tuple)) else []
+    ignore_list = [v.strip().upper() for v in strings("ignore")]
+
+    exclude_list = strings("exclude")
 
     confidence = str(raw.get("confidence", "low")).lower()
 
-    jobs_val = raw.get("jobs")
-    jobs = int(jobs_val) if jobs_val is not None and str(jobs_val).isdigit() else None
+    if confidence not in {"low", "medium", "high"}:
+        raise ValueError("confidence must be low, medium or high")
 
-    custom_locks_val = raw.get("custom_lock_names", [])
-    custom_locks = [str(x) for x in custom_locks_val] if isinstance(custom_locks_val, list) else []
+    jobs_val = raw.get("jobs")
+    if jobs_val is not None and (isinstance(jobs_val, bool) or not str(jobs_val).isascii()
+                                 or not str(jobs_val).isdigit()):
+        raise ValueError("jobs must be a nonnegative integer")
+    jobs = int(jobs_val) if jobs_val is not None else None
+
+    custom_locks = strings("custom_lock_names")
 
     per_file_raw = raw.get("per_file_ignores", {})
     per_file_ignores: dict[str, list[str]] = {}
-    if isinstance(per_file_raw, dict):
-        for pat, rules in per_file_raw.items():
-            if isinstance(rules, list):
-                per_file_ignores[str(pat)] = [str(r).upper() for r in rules]
-            elif isinstance(rules, str):
-                per_file_ignores[str(pat)] = [rules.upper()]
+    if not isinstance(per_file_raw, dict):
+        raise ValueError("per_file_ignores must be a table")  # noqa: TRY004
+    for pat, value in per_file_raw.items():
+        rules = [value] if isinstance(value, str) else value
+        if not pat.strip() or not isinstance(rules, list) or not all(
+            isinstance(r, str) and r.strip() for r in rules
+        ):
+            raise ValueError("per_file_ignores requires a pattern and nonempty rule IDs")
+        per_file_ignores[pat] = [r.strip().upper() for r in rules]
 
     plugins = raw.get("plugins", [])
-    if not isinstance(plugins, list) or not all(isinstance(item, str) and item for item in plugins):
+    if not isinstance(plugins, list) or not all(isinstance(item, str) and item.strip() for item in plugins):
         raise ValueError("plugins must be a list of nonempty Python file paths")
 
-    rules_file = str(raw["rules_file"]) if raw.get("rules_file") else None
-    cache = bool(raw.get("cache", True))
-    cross_file = bool(raw.get("cross_file", True))
-    baseline = str(raw["baseline"]) if raw.get("baseline") else None
+    rules_file = raw.get("rules_file")
+    if rules_file is not None and not (isinstance(rules_file, str) and rules_file.strip()):
+        raise ValueError("rules_file must be a nonempty path")
+    cache = raw.get("cache", True)
+    if not isinstance(cache, bool):
+        raise ValueError("cache must be a boolean")  # noqa: TRY004
+    cross_file = raw.get("cross_file", True)
+    if not isinstance(cross_file, bool):
+        raise ValueError("cross_file must be a boolean")  # noqa: TRY004
+    baseline = raw.get("baseline")
+    if baseline is not None and not (isinstance(baseline, str) and baseline.strip()):
+        raise ValueError("baseline must be a nonempty path")
 
     return CGuardConfig(
         select=select_list,

@@ -87,15 +87,23 @@ class Baseline:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Baseline:
         """Construct Baseline instance from parsed JSON dictionary."""
-        raw_findings = data.get("findings", [])
+        if "findings" not in data:
+            raise ValueError("Baseline must contain a findings array")
+        version = data.get("version", 1)
+        if type(version) is not int or version != 1:
+            raise ValueError(f"Unsupported baseline schema version: {version!r}")
+        raw_findings = data["findings"]
         if not isinstance(raw_findings, list) or any(not isinstance(item, dict) for item in raw_findings):
             raise ValueError("Baseline findings must be an array of objects.")
+        total = data.get("total_baselined", len(raw_findings))
+        if type(total) is not int or total != len(raw_findings):
+            raise ValueError("Baseline total_baselined does not match its findings")
         findings = [BaselineEntry.from_dict(item) for item in raw_findings]
         return cls(
             version=int(data.get("version", 1)),
             generated_at=str(data.get("generated_at", "")),
             cguard_version=str(data.get("cguard_version", "")),
-            total_baselined=int(data.get("total_baselined", len(findings))),
+            total_baselined=total,
             findings=findings,
         )
 

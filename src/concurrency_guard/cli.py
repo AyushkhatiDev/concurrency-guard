@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import importlib.util
 import json
 import os
 import sys
@@ -34,9 +33,9 @@ from concurrency_guard.cache.manager import (
     CacheManager,
     compute_rules_hash,
 )
-from concurrency_guard.config import load_cguard_config
+from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.diff_scope import changed_python_paths, impacted_python_paths
-from concurrency_guard.engine import parse_modules_parallel
+from concurrency_guard.engine import ParsedModule, parse_modules_parallel
 from concurrency_guard.explain import explain_rule
 from concurrency_guard.gh_review import (
     ReviewComment,
@@ -62,9 +61,7 @@ from concurrency_guard.report import (
 )
 from concurrency_guard.reporter.github_pr import generate_github_pr_markdown
 from concurrency_guard.runner.barrier_engine import (
-    BarrierResult,
     DynamicBarrierResult,
-    run_barrier_test,
     run_dynamic_barrier_verification,
 )
 from concurrency_guard.runner.runtime_verifier import verify_function
@@ -112,6 +109,23 @@ def _parse_cli_rules(raw_rules: Optional[list[str]]) -> list[str]:
     return result
 
 
+def _require_parsed_modules(files: list[Path], jobs: int) -> dict[Path, ParsedModule]:
+    modules = parse_modules_parallel(files, max_workers=jobs)
+    missing = [str(path) for path in files if path.resolve() not in modules]
+    if missing:
+        raise typer.BadParameter("Incomplete scan. Could not parse " + ", ".join(missing))
+    return modules
+
+
+def _configured_rules(path: Path, config: CGuardConfig, override: Optional[Path] = None) -> Optional[list[dict[str, Any]]]:
+    root = config.config_source.parent if config.config_source else (path if path.is_dir() else path.parent)
+    rules_path = override or (root / config.rules_file if config.rules_file else None)
+    try:
+        return load_yaml_rules(rules_path) if rules_path else None
+    except (OSError, ValueError, RuntimeError) as error:
+        raise typer.BadParameter(str(error), param_hint="--rules") from error
+
+
 @app.command()
 def explain(rule_id: str) -> None:
     """Show the impact, examples and fix availability for a built-in rule."""
@@ -141,6 +155,9 @@ def scan(
         help="Write scan report directly to an output file (e.g. results.sarif or report.json).",
     ),
     rules: Optional[Path] = typer.Option(None, "--rules", help="YAML file containing custom concurrency rules"),
+    strict_inputs: bool = typer.Option(
+        False, "--strict-inputs", help="Fail if a selected Python file cannot be read or parsed.",
+    ),
     allow_plugins: bool = typer.Option(
         False, "--allow-plugins", help="Execute trusted Python rule plugins declared in project config.",
     ),
@@ -268,6 +285,8 @@ def scan(
     config.allow_plugins = allow_plugins
 
     py_files = discover_python_files(path, config=config)
+    if output is not None and output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Scan output would overwrite an input file", param_hint="--output")
     effective_rules = rules
     if effective_rules is None and config.rules_file:
         config_root = config.config_source.parent if config.config_source else (path.parent if path.is_file() else path)
@@ -280,7 +299,10 @@ def scan(
     changed_files: Optional[set[Path]] = None
     if changed_only or base_ref:
         repo_dir = path if path.is_dir() else path.parent
-        changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        try:
+            changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--base-ref" if base_ref else "--changed-only") from error
         if changed_files is not None:
             py_files = [f for f in py_files if f in changed_files or f.resolve() in changed_files]
 
@@ -292,7 +314,7 @@ def scan(
         root = path if path.is_dir() else path.parent
         try:
             changes = changed_python_paths(root, diff_base)
-            parsed = parse_modules_parallel(py_files)
+            parsed = _require_parsed_modules(py_files, config.jobs or 0) if strict_inputs else parse_modules_parallel(py_files)
             diff_graph = ProjectSymbolGraph.build(
                 list(parsed), roots=[root], parsed_modules=parsed, custom_lock_names=config.custom_lock_names,
                 removed_files={p for p in changes if not p.exists()},
@@ -350,7 +372,8 @@ def scan(
             jobs=effective_jobs,
             config=config,
             cross_file=config.cross_file,
-            parsed_modules=diff_modules,
+            parsed_modules=(_require_parsed_modules(py_files, effective_jobs)
+                            if diff_modules is None and (update_baseline or strict_inputs) else diff_modules),
             project_graph=diff_graph,
         )
     except PluginError as error:
@@ -389,6 +412,8 @@ def scan(
         flag = "--update-baseline" if update_baseline else "--fail-on-stale-baseline"
         raise typer.BadParameter("requires a baseline path from --baseline or project configuration", param_hint=flag)
 
+    if update_baseline and (changed_only or base_ref or diff_base):
+        raise typer.BadParameter("requires a complete scan of the baseline scope", param_hint="--update-baseline")
     baseline_result: Optional[BaselineFilterResult] = None
     if effective_baseline_path is not None:
         if not effective_baseline_path.is_file():
@@ -765,14 +790,7 @@ def simulate(
     target_rules = set(cli_rules) if cli_rules else {"CG-001", "CG-002", "CG-004"}
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = (
-        path.parent / config.rules_file
-        if config.rules_file and path.is_file()
-        else path / config.rules_file
-        if config.rules_file
-        else None
-    )
-    custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
+    custom_rules = _configured_rules(path, config)
 
     suppression_filter = SuppressionFilter()
     all_findings = scan_project(
@@ -941,14 +959,7 @@ def gh_review(
         raise typer.BadParameter(str(err), param_hint="--config") from err
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = (
-        path.parent / config.rules_file
-        if config.rules_file and path.is_file()
-        else path / config.rules_file
-        if config.rules_file
-        else None
-    )
-    custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
+    custom_rules = _configured_rules(path, config)
 
     suppression_filter = SuppressionFilter()
     all_findings = scan_project(
@@ -1157,7 +1168,10 @@ def fix(
     changed_files: Optional[set[Path]] = None
     if changed_only or base_ref:
         repo_dir = file_path if file_path.is_dir() else file_path.parent
-        changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        try:
+            changed_files = get_changed_python_files(repo_dir, base_ref=base_ref)
+        except ValueError as error:
+            raise typer.BadParameter(str(error), param_hint="--base-ref" if base_ref else "--changed-only") from error
 
     rules_filter: Optional[set[str]] = None
     if rule:
@@ -1464,55 +1478,18 @@ def report(
     ),
 ) -> None:
     """Generate an executive concurrency health score and interactive HTML/Markdown audit report."""
-    # Backward compatibility with legacy PR barrier report
+    if output is not None and file_path.is_file() and output.resolve() == file_path.resolve():
+        raise typer.BadParameter("Report output would overwrite the source file", param_hint="--output")
+    # Legacy PR Markdown layout
     if file_path.is_file() and output is not None and str(output).endswith("pr_report.md") and format != "markdown":
-        source_code = file_path.read_text(encoding="utf-8")
+        source_code, _ = read_patch_source(file_path)
         findings = scan_file(file_path)
-
-        barrier_result: Optional[BarrierResult] = None
-        try:
-            module_name = f"cguard_report_target_{file_path.stem}"
-            spec = importlib.util.spec_from_file_location(module_name, file_path)
-            if spec is not None and spec.loader is not None:
-                module = importlib.util.module_from_spec(spec)
-                sys.modules[module_name] = module
-                spec.loader.exec_module(module)
-                target_app: Any = getattr(module, "app", None)
-                if target_app is not None:
-                    engine: Any = getattr(module, "engine", None)
-                    session_factory: Any = getattr(
-                        module, "async_session", getattr(module, "AsyncSessionLocal", None)
-                    )
-                    wallet_model: Any = getattr(module, "Wallet", None)
-                    base_class: Any = getattr(module, "Base", None)
-                    base_metadata: Any = getattr(base_class, "metadata", None) if base_class else None
-
-                    has_withdraw_route = any(
-                        getattr(route, "path", None) == "/wallet/withdraw"
-                        for route in getattr(target_app, "routes", [])
-                    )
-                    if has_withdraw_route:
-                        barrier_result = asyncio.run(
-                            run_barrier_test(
-                                app=target_app,
-                                endpoint="/wallet/withdraw",
-                                workers=workers or 20,
-                                initial_balance=50,
-                                withdraw_amount=50,
-                                engine=engine,
-                                session_factory=session_factory,
-                                wallet_model=wallet_model,
-                                base_metadata=base_metadata,
-                            )
-                        )
-        except Exception:  # noqa: BLE001
-            barrier_result = None
 
         patched_code = apply_all_fixes(source_code)
         markdown_report = generate_github_pr_markdown(
             file_path=file_path,
             findings=findings,
-            barrier_result=barrier_result,
+            barrier_result=None,
             patched_code=patched_code if patched_code != source_code else None,
             original_code=source_code,
         )
@@ -1524,7 +1501,7 @@ def report(
                 border_style="green",
             )
         )
-        if findings or (barrier_result and barrier_result.get("invariant_violated")):
+        if findings:
             raise typer.Exit(code=1)
         raise typer.Exit(code=0)
 
@@ -1541,7 +1518,9 @@ def report(
         py_files = discover_python_files(file_path, config=cfg)
         roots = [file_path]
 
-    effective_jobs = jobs if jobs is not None else (workers or os.cpu_count() or 4)
+    if output is not None and output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Report output would overwrite an input file", param_hint="--output")
+    effective_jobs = jobs if jobs is not None else (workers or cfg.jobs or os.cpu_count() or 4)
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
 
     findings = scan_project(
@@ -1550,10 +1529,14 @@ def report(
         suppression_filter=suppression_filter,
         jobs=effective_jobs,
         config=cfg,
+        cross_file=cfg.cross_file,
+        custom_rules=_configured_rules(file_path, cfg),
     )
 
-    if confidence:
-        eff_conf = confidence.upper()
+    if confidence or cfg.confidence:
+        eff_conf = (confidence or cfg.confidence).upper()
+        if eff_conf not in {"HIGH", "MEDIUM", "LOW"}:
+            raise typer.BadParameter("expected high, medium or low", param_hint="--confidence")
         allowed = {"HIGH"} if eff_conf == "HIGH" else ({"HIGH", "MEDIUM"} if eff_conf == "MEDIUM" else {"HIGH", "MEDIUM", "LOW"})
         findings = [f for f in findings if getattr(f, "confidence", "HIGH").upper() in allowed]
 
@@ -1698,22 +1681,22 @@ def baseline_create(
         config.jobs = jobs
 
     py_files = discover_python_files(path, config=config)
-    effective_rules = rules or (path.parent / config.rules_file if config.rules_file and path.is_file() else path / config.rules_file if config.rules_file else None)
-    try:
-        custom_rules = load_yaml_rules(effective_rules) if effective_rules else None
-    except (OSError, ValueError, RuntimeError) as error:
-        raise typer.BadParameter(str(error), param_hint="--rules") from error
+    if output.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Baseline output would overwrite an input file", param_hint="--output")
+    custom_rules = _configured_rules(path, config, rules)
 
     suppression_filter = SuppressionFilter(ignore_pragma=ignore_pragma)
-    effective_jobs = jobs or os.cpu_count() or 4
+    effective_jobs = config.jobs or os.cpu_count() or 4
     findings = scan_project(
         py_files,
+        parsed_modules=_require_parsed_modules(py_files, effective_jobs),
         roots=[path] if path.is_dir() else [path.parent],
         custom_rules=custom_rules,
         cache_manager=None,
         suppression_filter=suppression_filter,
         jobs=effective_jobs,
         config=config,
+        cross_file=config.cross_file,
     )
     if config.select:
         findings = [f for f in findings if f.rule_id in config.select]
@@ -1721,6 +1704,8 @@ def baseline_create(
         findings = [f for f in findings if f.rule_id not in config.ignore]
 
     eff_conf = (confidence or config.confidence or "low").upper()
+    if eff_conf not in {"HIGH", "MEDIUM", "LOW"}:
+        raise typer.BadParameter("expected high, medium or low", param_hint="--confidence")
     allowed_conf = (
         {"HIGH"}
         if eff_conf == "HIGH"

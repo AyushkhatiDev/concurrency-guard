@@ -35,6 +35,8 @@ CG-025 detects blocking calls through imports such as `import time as t` and `fr
 
 CG-025 also follows direct and aliased imports of blocking Requests, urllib and subprocess APIs. The fixer uses LibCST to resolve imported `time.sleep` calls and leaves ambiguous calls for review. CG-033 can reuse an existing unshadowed `import asyncio` to keep cancellation fixes local.
 
+Use `cguard scan . --strict-inputs` in CI to fail when an input cannot be read or parsed. Baseline creation and updates require parseable inputs. Run updates against the complete baseline scope. Changed-file scans reject an unknown Git base.
+
 Preview fixes with `cguard fix . --rule CG-025 --diff`. Review skipped findings manually, especially when an import would shadow a local name or a callback would capture a changing loop variable.
 
 ### Example
