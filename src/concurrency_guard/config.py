@@ -254,7 +254,10 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     confidence = str(raw.get("confidence", "low")).lower()
 
     jobs_val = raw.get("jobs")
-    jobs = int(jobs_val) if jobs_val is not None and str(jobs_val).isdigit() else None
+    if jobs_val is not None and (isinstance(jobs_val, bool) or not str(jobs_val).isascii()
+                                 or not str(jobs_val).isdigit()):
+        raise ValueError("jobs must be a nonnegative integer")
+    jobs = int(jobs_val) if jobs_val is not None else None
 
     custom_locks = strings("custom_lock_names")
 

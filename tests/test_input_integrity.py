@@ -52,3 +52,8 @@ def test_baseline_path(tmp_path: Path) -> None:
 
 def test_rules_file_path(tmp_path: Path) -> None:
     reject_option(tmp_path, "rules_file = false")
+
+
+@pytest.mark.parametrize("value", ["true", "-1", "2.5"])
+def test_jobs(tmp_path: Path, value: str) -> None:
+    reject_option(tmp_path, f"jobs = {value}")
