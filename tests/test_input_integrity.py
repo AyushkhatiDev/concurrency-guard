@@ -65,3 +65,7 @@ def test_confidence(tmp_path: Path) -> None:
 
 def test_per_file_policy(tmp_path: Path) -> None:
     reject_option(tmp_path, '[per_file_ignores]\n"wallet.py" = [true]')
+
+
+def test_empty_plugin_path(tmp_path: Path) -> None:
+    reject_option(tmp_path, 'plugins = ["  "]')

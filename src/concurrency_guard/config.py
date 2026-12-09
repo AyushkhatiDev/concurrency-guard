@@ -277,7 +277,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         per_file_ignores[pat] = [r.strip().upper() for r in rules]
 
     plugins = raw.get("plugins", [])
-    if not isinstance(plugins, list) or not all(isinstance(item, str) and item for item in plugins):
+    if not isinstance(plugins, list) or not all(isinstance(item, str) and item.strip() for item in plugins):
         raise ValueError("plugins must be a list of nonempty Python file paths")
 
     rules_file = raw.get("rules_file")
