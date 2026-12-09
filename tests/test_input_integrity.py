@@ -129,3 +129,10 @@ def test_unsupported_schema(version: object) -> None:
 def test_truncated_snapshot_count() -> None:
     with pytest.raises(ValueError, match="total_baselined"):
         Baseline.from_json('{"total_baselined": 5, "findings": []}')
+
+
+def test_report_output_collision(tmp_path: Path) -> None:
+    path = tmp_path / "source.py"
+    path.write_text("value = 42")
+    result = CliRunner().invoke(app, ["report", str(path), "-o", str(path)])
+    assert result.exit_code == 2 and path.read_text() == "value = 42"
