@@ -271,7 +271,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     if not isinstance(plugins, list) or not all(isinstance(item, str) and item for item in plugins):
         raise ValueError("plugins must be a list of nonempty Python file paths")
 
-    rules_file = str(raw["rules_file"]) if raw.get("rules_file") else None
+    rules_file = raw.get("rules_file")
+    if rules_file is not None and not (isinstance(rules_file, str) and rules_file.strip()):
+        raise ValueError("rules_file must be a nonempty path")
     cache = raw.get("cache", True)
     if not isinstance(cache, bool):
         raise ValueError("cache must be a boolean")

@@ -48,3 +48,7 @@ def test_cross_file(tmp_path: Path) -> None:
 
 def test_baseline_path(tmp_path: Path) -> None:
     reject_option(tmp_path, "baseline = false")
+
+
+def test_rules_file_path(tmp_path: Path) -> None:
+    reject_option(tmp_path, "rules_file = false")
