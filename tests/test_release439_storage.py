@@ -67,3 +67,13 @@ def test_graph_does_not_guess_between_ambiguous_modules(tmp_path: Path) -> None:
 
     known = {tmp_path / package / "worker.py" for package in ("a", "b")}
     assert resolve_module_path(tmp_path / "root.py", "worker", roots=[tmp_path], known_files=known) is None
+
+
+def test_baseline_form_feed_preserves_anchor(tmp_path: Path) -> None:
+    from concurrency_guard.baseline import get_finding_source_snippet
+    from concurrency_guard.scanner.ast_rules import ASTFinding
+
+    path = tmp_path / "source.py"
+    path.write_text("# heading\fcontinued\nwork()")
+    finding = ASTFinding("CG-033", str(path), 2, "f", "message", "")
+    assert get_finding_source_snippet(finding)[0] == "work()"
