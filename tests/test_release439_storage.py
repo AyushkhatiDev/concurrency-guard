@@ -43,3 +43,19 @@ def test_baseline_respects_source_cookie(tmp_path: Path) -> None:
     path.write_bytes("# coding: latin-1\nvalue = 'café'\n".encode("latin-1"))
     finding = ASTFinding("CG-001", str(path), 2, "f", "message", "")
     assert get_finding_source_snippet(finding)[0] == "value = 'café'"
+
+
+def test_graph_resolution_cache_respects_packages(tmp_path: Path) -> None:
+    from concurrency_guard.project_graph import ProjectSymbolGraph
+
+    paths = []
+    for package in ("a", "b"):
+        root = tmp_path / package
+        root.mkdir()
+        (root / "peer.py").touch()
+        (root / "caller.py").write_text("from .peer import work")
+        paths.extend(root.glob("*.py"))
+    graph = ProjectSymbolGraph.build(paths, roots=[tmp_path])
+    for package in ("a", "b"):
+        root = tmp_path / package
+        assert graph.get_imported_files(root / "caller.py") == {root / "peer.py"}
