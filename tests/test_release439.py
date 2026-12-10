@@ -139,3 +139,7 @@ def test_future_cancellation_cannot_mask_asyncio_handler() -> None:
 
 def test_finally_after_early_return() -> None:
     assert reraises('try:\n    exc = other\n    return\nfinally:\n    raise exc') is False
+
+
+def test_iteration_variable_shadows_session() -> None:
+    assert not session_rule("for db in unrelated:\n    await asyncio.gather(a(db), b(db))")

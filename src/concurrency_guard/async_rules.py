@@ -409,6 +409,8 @@ def shared_sessions(
                 check_escape(node, groups[group_name], group_name)
         loop_history = history.copy() if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else None
         for field, value in ast.iter_fields(node):
+            if field == "body" and isinstance(node, (ast.For, ast.AsyncFor)):
+                bind(node.target, None)
             if field in {"body", "orelse", "finalbody"} and isinstance(value, list):
                 walk_block(value)
             elif isinstance(value, ast.AST):
