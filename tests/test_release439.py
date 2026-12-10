@@ -135,3 +135,7 @@ def test_future_cancellation_cannot_mask_asyncio_handler() -> None:
 
     code = "from concurrent.futures import CancelledError\nasync def job():\n    try: await run()\n    except CancelledError: raise\n    except BaseException: pass"
     assert [f.lineno for f in scan_source_code(code) if f.rule_id == "CG-033"] == [5]
+
+
+def test_finally_after_early_return() -> None:
+    assert reraises('try:\n    exc = other\n    return\nfinally:\n    raise exc') is False

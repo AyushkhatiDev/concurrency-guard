@@ -531,6 +531,9 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if continuing:
                     names.clear()
                     names.update(set.intersection(*continuing))
+                else:
+                    # A finally suite still runs after a return or an explicit raise.
+                    names.intersection_update(success_names)
                 cleanup = outcomes(stmt.finalbody, names, original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
