@@ -207,6 +207,12 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The generated exception bindings may be shadowed."))
         elif rule_id == "CG-009" and _binding_conflict(tree, "FileLock", "filelock.FileLock"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The FileLock binding may be shadowed."))
+        elif rule_id in {"CG-006", "CG-007"} and any(
+            _binding_conflict(tree, name, name) for name in (
+                ("asyncio", "_cguard_async_lock") if rule_id == "CG-006" else ("threading", "_cguard_thread_lock")
+            )
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "A generated lock or its constructor may be shadowed."))
         elif rule_id == "CG-025" and _binding_conflict(tree, "asyncio", "asyncio"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-017" and _binding_conflict(tree, "F", "django.db.models.F"):
