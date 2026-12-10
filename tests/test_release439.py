@@ -114,3 +114,7 @@ def test_sync_context_replaces_session() -> None:
 
 def test_assert_aborts_before_task_join() -> None:
     assert session_rule('async with AsyncSession() as scoped:\n    task = asyncio.create_task(a(scoped))\n    assert False\n    await task', 'CG-034') is True
+
+
+def test_join_literal_gather() -> None:
+    assert session_rule('async with AsyncSession() as scoped:\n    task = asyncio.create_task(a(scoped))\n    await asyncio.gather(*[task])', 'CG-034') is False

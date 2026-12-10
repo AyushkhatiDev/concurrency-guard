@@ -93,6 +93,10 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     if None in keywords:
         return set()
     if callee == "asyncio.gather":
+        if len(awaitable.args) == 1 and isinstance(awaitable.args[0], ast.Starred):
+            if isinstance(awaitable.args[0].value, (ast.List, ast.Tuple)):
+                expanded = ast.Call(func=awaitable.func, args=awaitable.args[0].value.elts, keywords=awaitable.keywords)
+                return joined_task_names(ast.Await(expanded), aliases)
         returns = keywords.get("return_exceptions")
         if len(awaitable.args) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
             return {arg.id for arg in awaitable.args if isinstance(arg, ast.Name)}
