@@ -9,3 +9,7 @@ def reraises(body: str) -> bool:
 
 def test_saved_cancellation_identity() -> None:
     assert reraises('saved = exc\nexc = other\nraise saved') is True
+
+
+def test_annotation_preserves_exception() -> None:
+    assert reraises('exc: BaseException\nraise exc') is True
