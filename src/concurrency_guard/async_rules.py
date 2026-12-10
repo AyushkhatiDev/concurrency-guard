@@ -93,13 +93,15 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     if None in keywords:
         return set()
     if callee == "asyncio.gather":
-        if len(awaitable.args) == 1 and isinstance(awaitable.args[0], ast.Starred):
-            if isinstance(awaitable.args[0].value, (ast.List, ast.Tuple)):
-                expanded = ast.Call(func=awaitable.func, args=awaitable.args[0].value.elts, keywords=awaitable.keywords)
-                return joined_task_names(ast.Await(expanded), aliases)
+        arguments = []
+        for arg in awaitable.args:
+            if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.List, ast.Tuple)):
+                arguments.extend(arg.value.elts)
+            else:
+                arguments.append(arg)
         returns = keywords.get("return_exceptions")
-        if len(awaitable.args) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
-            return {arg.id for arg in awaitable.args if isinstance(arg, ast.Name)}
+        if len(arguments) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
+            return {arg.id for arg in arguments if isinstance(arg, ast.Name)}
     if callee == "asyncio.wait":
         tasks = awaitable.args[0] if len(awaitable.args) == 1 else keywords.get("fs")
         if len(awaitable.args) > 1 or awaitable.args and "fs" in keywords:
@@ -392,8 +394,8 @@ def shared_sessions(
             if qualified(node.func, aliases) == "asyncio.gather":
                 for coroutine in node.args:
                     if isinstance(coroutine, ast.Starred) and isinstance(coroutine.value, (ast.List, ast.Tuple)):
-                        for item in coroutine.value.elts:
-                            record(node, item, item)
+                        for task_expr in coroutine.value.elts:
+                            record(node, task_expr, task_expr)
                     else:
                         record(node, coroutine, coroutine)
             elif (isinstance(node.func, ast.Attribute) and node.func.attr == "create_task"

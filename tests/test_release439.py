@@ -72,6 +72,7 @@ def test_fully_qualified_cancellation_handler() -> None:
 
 def session_rule(body: str, rule: str = "CG-031") -> bool:
     from textwrap import indent
+
     from concurrency_guard.scanner.ast_rules import scan_source_code
 
     source = "async def job(db: AsyncSession):\n" + indent(body, "    ")
@@ -122,3 +123,8 @@ def test_join_literal_gather() -> None:
 
 def test_wait_keyword_completes_task() -> None:
     assert session_rule('async with AsyncSession() as scoped:\n    task = asyncio.create_task(a(scoped))\n    await asyncio.wait(fs={task})', 'CG-034') is False
+
+
+def test_join_handles_mixed_gather_arguments() -> None:
+    body = "async with AsyncSession() as scoped:\n    task = asyncio.create_task(a(scoped))\n    await asyncio.gather(other, *[task], return_exceptions=True)"
+    assert not session_rule(body, "CG-034")

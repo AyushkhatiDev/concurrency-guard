@@ -21,6 +21,7 @@ def test_cached_evidence_coordinates() -> None:
 
 def test_locked_database_is_not_corruption() -> None:
     import sqlite3
+
     from concurrency_guard.cache.manager import CacheManager
 
     assert not CacheManager._is_corruption(sqlite3.OperationalError("database is locked"))
