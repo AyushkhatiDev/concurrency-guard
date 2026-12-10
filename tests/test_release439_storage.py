@@ -49,7 +49,7 @@ def test_baseline_respects_source_cookie(tmp_path: Path) -> None:
 def test_graph_resolution_cache_respects_packages(tmp_path: Path) -> None:
     from concurrency_guard.project_graph import ProjectSymbolGraph
 
-    paths = []
+    paths: list[Path] = []
     for package in ("a", "b"):
         root = tmp_path / package
         root.mkdir()
