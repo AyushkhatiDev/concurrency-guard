@@ -134,14 +134,9 @@ def resolve_module_path(
 
         # Suffix matching fallback against known files
         parts_tuple = tuple(parts[:-1]) + (f"{parts[-1]}.py",)
-        for kf in sorted(canonical_known):
-            if len(kf.parts) >= len(parts_tuple) and kf.parts[-len(parts_tuple):] == parts_tuple:
-                return kf
-
-        single_suffix = (f"{parts[-1]}.py",)
-        for kf in sorted(canonical_known):
-            if len(kf.parts) >= 1 and kf.parts[-1:] == single_suffix and len(parts) > 1 and parts[-2] in kf.parts:
-                return kf
+        matches = [kf for kf in canonical_known if kf.parts[-len(parts_tuple):] == parts_tuple]
+        if len(matches) == 1:
+            return matches[0]
 
     return None
 

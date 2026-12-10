@@ -59,3 +59,10 @@ def test_graph_resolution_cache_respects_packages(tmp_path: Path) -> None:
     for package in ("a", "b"):
         root = tmp_path / package
         assert graph.get_imported_files(root / "caller.py") == {root / "peer.py"}
+
+
+def test_graph_does_not_guess_between_ambiguous_modules(tmp_path: Path) -> None:
+    from concurrency_guard.project_graph import resolve_module_path
+
+    known = {tmp_path / package / "worker.py" for package in ("a", "b")}
+    assert resolve_module_path(tmp_path / "root.py", "worker", roots=[tmp_path], known_files=known) is None
