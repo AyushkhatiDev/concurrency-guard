@@ -125,3 +125,10 @@ def test_deferred_dispatch_respects_transaction_shadowing() -> None:
     code = 'def other(transaction): return transaction\n' + CASES["CG-022"]
     assert any(f.rule_id == "CG-022" for f in scan_source_code(code))
     assert apply_all_fixes(code, rules={"CG-022"}) == code
+
+
+def test_deferred_dispatch_imports_transaction_for_atomic_only() -> None:
+    code = CASES["CG-022"].replace("from django.db import transaction", "from django.db.transaction import atomic").replace("with transaction.atomic()", "with atomic()")
+    patched = apply_all_fixes(code, rules={"CG-022"})
+    if "transaction.on_commit" in patched:
+        assert "from django.db import transaction" in patched

@@ -1292,7 +1292,7 @@ def apply_all_fixes_with_report(
         targets = targets_for("CG-022")
         if targets:
             tree = cst.parse_module(current_code).visit(TransactionOnCommitTransformer(target_functions=targets))
-            candidate = tree.code
+            candidate = _ensure_import(tree, "django.db", "transaction").code
             current_code = _verify_gate(candidate, current_code, "CG-022", targets)
 
     # 10. CG-025: replace time.sleep() inside async def with await asyncio.sleep()
