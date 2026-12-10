@@ -33,3 +33,7 @@ def test_try_alias_on_fallthrough() -> None:
 
 def test_try_rebind_on_fallthrough() -> None:
     assert reraises('try:\n    exc = replacement\nfinally:\n    pass\nraise exc') is False
+
+
+def test_finally_rebinds_exception() -> None:
+    assert reraises('try:\n    pass\nfinally:\n    exc = other\nraise exc') is False

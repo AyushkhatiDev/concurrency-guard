@@ -475,7 +475,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if continuing:
                     names.clear()
                     names.update(set.intersection(*continuing))
-                cleanup = outcomes(stmt.finalbody, names.copy(), original_active)
+                cleanup = outcomes(stmt.finalbody, names, original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
