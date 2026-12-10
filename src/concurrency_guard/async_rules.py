@@ -455,7 +455,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if last.guard is not None or not isinstance(last.pattern, ast.MatchAs) or last.pattern.pattern is not None:
                     paths.add("next")
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
-                paths.update(outcomes(stmt.orelse, names.copy(), original_active))
+                paths.update(outcomes(stmt.orelse, names, original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
                 success_names = names.copy()
                 attempted = outcomes(stmt.body, success_names, original_active)

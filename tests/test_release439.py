@@ -41,3 +41,7 @@ def test_finally_rebinds_exception() -> None:
 
 def test_nested_handler_shadow() -> None:
     assert reraises('try:\n    work()\nexcept ValueError as exc:\n    raise exc\nraise') is False
+
+
+def test_zero_iteration_loop_else() -> None:
+    assert reraises('while False:\n    pass\nelse:\n    saved = exc\nraise saved') is True
