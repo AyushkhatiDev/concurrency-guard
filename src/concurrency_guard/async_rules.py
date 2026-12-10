@@ -199,6 +199,13 @@ def shared_sessions(
                     if isinstance(source, ast.Name) and source.id in prior and isinstance(target, ast.Name):
                         bindings[target.id] = prior[source.id]
             return
+        if isinstance(name, (ast.Tuple, ast.List)):
+            for element in name.elts:
+                bind(element, None)
+            return
+        if isinstance(name, ast.Starred):
+            bind(name.value, None)
+            return
         if not isinstance(name, ast.Name):
             return
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None

@@ -90,3 +90,7 @@ def test_annotated_module_factory_keeps_binding() -> None:
 
     code = "factory = async_sessionmaker(engine)\nfactory: object\nasync def job():\n    db = factory()\n    await asyncio.gather(a(db), b(db))"
     assert any(f.rule_id == "CG-031" for f in scan_source_code(code))
+
+
+def test_unknown_unpack_rebinds_session() -> None:
+    assert session_rule('db, other = values\nawait asyncio.gather(a(db), b(db))', 'CG-031') is False
