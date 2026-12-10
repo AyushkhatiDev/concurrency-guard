@@ -371,6 +371,13 @@ def shared_sessions(
             # A context manager can suppress a raise. Return and loop control
             # propagate, but an arbitrary async manager may allow fallthrough.
             return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
+        if isinstance(node, ast.With):
+            for item in node.items:
+                walk(item.context_expr)
+                if item.optional_vars:
+                    bind(item.optional_vars, None)
+            falls_through = walk_block(node.body)
+            return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
         if isinstance(node, ast.Call):
             if qualified(node.func, aliases) == "asyncio.create_task":
                 check_escape(node, None)

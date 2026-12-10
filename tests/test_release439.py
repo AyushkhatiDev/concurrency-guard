@@ -106,3 +106,7 @@ def test_inplace_replacement_invalidates_alias() -> None:
 
 def test_literal_starred_gather() -> None:
     assert session_rule('await asyncio.gather(*[a(db), b(db)])', 'CG-031') is True
+
+
+def test_sync_context_replaces_session() -> None:
+    assert session_rule('with resource() as db:\n    await asyncio.gather(a(db), b(db))', 'CG-031') is False
