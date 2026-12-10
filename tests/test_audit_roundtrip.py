@@ -144,3 +144,9 @@ def test_multiple_file_targets_require_separate_lock_selection() -> None:
     code = CASES["CG-009"].replace('as handle:', 'as handle, open("second.txt", "w") as second:')
     assert any(f.rule_id == "CG-009" for f in scan_source_code(code))
     assert apply_all_fixes(code, rules={"CG-009"}) == code
+
+
+def test_patch_validation_uses_target_future_flags() -> None:
+    from concurrency_guard.patcher.diff_utils import validate_patch_syntax
+
+    assert not validate_patch_syntax("def f(x: (y := 1)): pass\nfrom __future__ import annotations")

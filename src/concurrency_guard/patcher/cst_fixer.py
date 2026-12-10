@@ -1128,7 +1128,7 @@ def apply_all_fixes_with_report(
             return previous_code
 
         try:
-            compile(candidate_code, str(filepath or "<memory>"), "exec")
+            compile(candidate_code, str(filepath or "<memory>"), "exec", dont_inherit=True)
             cst.parse_module(candidate_code)
         except Exception as exc:  # noqa: BLE001
             for fn in target_funcs:

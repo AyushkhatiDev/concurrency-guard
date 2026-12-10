@@ -125,7 +125,7 @@ class DiffGenerator:
                 if isinstance(raw_result, str):
                     patched_code = raw_result
                 else:
-                    patched_code = getattr(raw_result, "code", str(raw_result))
+                    patched_code = raw_result.code
                     skipped = getattr(raw_result, "skipped", ())
                     applied = getattr(raw_result, "applied", ())
             else:
