@@ -1,0 +1,14 @@
+from io import BytesIO
+
+from concurrency_guard.lsp import LanguageServer, read_message
+
+
+def test_invalid_version_cannot_poison_next_editor_update() -> None:
+    output = BytesIO()
+    server = LanguageServer(BytesIO(), output)
+    server.handle_message({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///x.py", "text": "", "version": "bad"}}})
+    assert not output.getvalue()
+    server.handle_message({"method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///x.py", "version": 2}, "contentChanges": [{"text": "pass"}]}})
+    output.seek(0)
+    msg = read_message(output)
+    assert msg and msg["method"] == "textDocument/publishDiagnostics"

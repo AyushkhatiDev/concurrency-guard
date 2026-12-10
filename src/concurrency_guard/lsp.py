@@ -560,6 +560,8 @@ class LanguageServer:
         }:
             document = params.get("textDocument")
             valid = isinstance(document, dict) and isinstance(document.get("uri"), str)
+            if valid and method in {"textDocument/didOpen", "textDocument/didChange"} and "version" in document:
+                valid = type(document["version"]) is int
             if valid and method == "textDocument/didOpen":
                 valid = isinstance(document.get("text"), str)
             if valid and method == "textDocument/didSave":
