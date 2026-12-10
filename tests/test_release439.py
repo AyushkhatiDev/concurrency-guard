@@ -83,3 +83,10 @@ def test_relative_orm_lookalike() -> None:
 
     code = "from .sqlalchemy import AsyncSession\nasync def job(db: AsyncSession):\n    await asyncio.gather(a(db), b(db))"
     assert not any(f.rule_id == "CG-031" for f in scan_source_code(code))
+
+
+def test_annotated_module_factory_keeps_binding() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "factory = async_sessionmaker(engine)\nfactory: object\nasync def job():\n    db = factory()\n    await asyncio.gather(a(db), b(db))"
+    assert any(f.rule_id == "CG-031" for f in scan_source_code(code))

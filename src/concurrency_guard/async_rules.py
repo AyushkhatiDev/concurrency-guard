@@ -53,6 +53,8 @@ def session_symbols(module: ast.AST | None) -> dict[str, str]:
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             kind = "unknown"
+            if isinstance(stmt, ast.AnnAssign) and stmt.value is None:
+                continue
             if isinstance(stmt.value, ast.Call) and session_kind(stmt.value.func, symbols) == "maker":
                 kind = "factory"
             elif isinstance(stmt.value, ast.Name):
