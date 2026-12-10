@@ -30,12 +30,9 @@ def compute_cache_key(
 ) -> str:
     """Compute SHA-256 hash based on: file_bytes + scanner_version + rules_config_hash + dependency_digest."""
     hasher = hashlib.sha256()
-    hasher.update(file_bytes)
-    hasher.update(scanner_version.encode("utf-8"))
-    hasher.update(rules_hash.encode("utf-8"))
-    if dependency_digest:
-        hasher.update(b"\x00")
-        hasher.update(dependency_digest.encode("utf-8"))
+    for component in (file_bytes, scanner_version.encode(), rules_hash.encode(), (dependency_digest or "").encode()):
+        hasher.update(len(component).to_bytes(8, "big"))
+        hasher.update(component)
     return hasher.hexdigest()
 
 
