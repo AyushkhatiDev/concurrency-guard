@@ -49,3 +49,8 @@ def test_zero_iteration_loop_else() -> None:
 
 def test_with_target_shadow() -> None:
     assert reraises('with manager() as exc:\n    pass\nraise exc') is False
+
+
+def test_match_capture_shadows_exception() -> None:
+    if hasattr(ast, "Match"):
+        assert not reraises("match value:\n    case exc:\n        raise exc")
