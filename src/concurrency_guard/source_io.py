@@ -15,3 +15,8 @@ def read_patch_source(path: Path) -> tuple[str, str]:
     raw = path.read_bytes()
     encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
     return raw.decode(encoding), encoding
+
+
+def source_lines(text: str) -> list[str]:
+    """Return Python physical lines, preserving form feeds and Unicode separators."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")

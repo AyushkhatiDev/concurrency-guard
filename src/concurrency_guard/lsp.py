@@ -25,6 +25,7 @@ from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 from concurrency_guard.report import AUTO_FIXABLE_RULES
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
 from concurrency_guard.scanner.suppression import SuppressionFilter
+from concurrency_guard.source_io import source_lines
 
 logger = logging.getLogger("cguard.lsp")
 
@@ -267,7 +268,7 @@ def generate_code_actions(
             continue
 
         # Create a full-document TextEdit replacing the entire source
-        lines = source_code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        lines = source_lines(source_code)
         end_line = len(lines) - 1
         end_char = len(lines[-1].encode("utf-16-le")) // 2
 
@@ -419,8 +420,8 @@ class LanguageServer:
         except Exception:  # noqa: BLE001
             findings = []
 
-        source_lines = source_code.splitlines()
-        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, source_lines, uri)) for f in findings]
+        lines = source_lines(source_code)
+        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, lines, uri)) for f in findings]
 
         # Cache diagnostics for code action requests
         self._cached_diagnostics[uri] = diagnostics

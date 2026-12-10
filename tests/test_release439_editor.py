@@ -31,3 +31,9 @@ def test_shutdown_rejects_new_requests() -> None:
     read_message(output)
     msg = read_message(output)
     assert msg and msg["error"]["code"] == -32600
+
+
+def test_editor_physical_line_boundaries() -> None:
+    from concurrency_guard.source_io import source_lines
+
+    assert source_lines("a\fb\r\nc\u2028d\re") == ["a\fb", "c\u2028d", "e"]
