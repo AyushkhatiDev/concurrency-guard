@@ -20,9 +20,13 @@ def asyncio_names(module: ast.AST) -> dict[str, str]:
                 for alias in stmt.names:
                     if alias.name == "asyncio":
                         names[alias.asname or alias.name] = "asyncio"
-            elif isinstance(stmt, ast.ImportFrom) and stmt.module == "asyncio" and stmt.level == 0:
+            elif isinstance(stmt, ast.ImportFrom):
                 for alias in stmt.names:
-                    names[alias.asname or alias.name] = f"asyncio.{alias.name}"
+                    local = alias.asname or alias.name
+                    if stmt.module in {"asyncio", "asyncio.exceptions"} and stmt.level == 0:
+                        names[local] = f"asyncio.{alias.name}"
+                    elif local in names or local in {"CancelledError", "BaseException"}:
+                        names[local] = f"{'.' * stmt.level}{stmt.module or ''}.{alias.name}"
     return names
 
 
@@ -43,7 +47,7 @@ def session_symbols(module: ast.AST | None) -> dict[str, str]:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             for alias in stmt.names:
                 name = alias.asname or alias.name.split(".")[0]
-                if isinstance(stmt, ast.ImportFrom) and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
+                if isinstance(stmt, ast.ImportFrom) and not stmt.level and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
                     kind = {"AsyncSession": "session", "async_sessionmaker": "maker"}.get(alias.name)
                     symbols[name] = kind or "unknown"
                 elif isinstance(stmt, ast.Import) and alias.name.split(".")[0] in {"sqlalchemy", "sqlmodel"}:
@@ -53,6 +57,8 @@ def session_symbols(module: ast.AST | None) -> dict[str, str]:
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             kind = "unknown"
+            if isinstance(stmt, ast.AnnAssign) and stmt.value is None:
+                continue
             if isinstance(stmt.value, ast.Call) and session_kind(stmt.value.func, symbols) == "maker":
                 kind = "factory"
             elif isinstance(stmt.value, ast.Name):
@@ -91,11 +97,19 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     if None in keywords:
         return set()
     if callee == "asyncio.gather":
+        arguments = []
+        for arg in awaitable.args:
+            if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.List, ast.Tuple)):
+                arguments.extend(arg.value.elts)
+            else:
+                arguments.append(arg)
         returns = keywords.get("return_exceptions")
-        if len(awaitable.args) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
-            return {arg.id for arg in awaitable.args if isinstance(arg, ast.Name)}
-    if callee == "asyncio.wait" and len(awaitable.args) == 1:
-        tasks = awaitable.args[0]
+        if len(arguments) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
+            return {arg.id for arg in arguments if isinstance(arg, ast.Name)}
+    if callee == "asyncio.wait":
+        tasks = awaitable.args[0] if len(awaitable.args) == 1 else keywords.get("fs")
+        if len(awaitable.args) > 1 or awaitable.args and "fs" in keywords:
+            return set()
         timeout = keywords.get("timeout")
         mode = keywords.get("return_when")
         if (isinstance(tasks, (ast.List, ast.Tuple, ast.Set))
@@ -135,6 +149,8 @@ def shared_sessions(
             value = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)) else None
             if handle in joined_task_names(value, aliases):
                 return True
+            if isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                return False
             if isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
                     branch = stmt.body if stmt.test.value else stmt.orelse
@@ -196,6 +212,13 @@ def shared_sessions(
                     bind(target, source)
                     if isinstance(source, ast.Name) and source.id in prior and isinstance(target, ast.Name):
                         bindings[target.id] = prior[source.id]
+            return
+        if isinstance(name, (ast.Tuple, ast.List)):
+            for element in name.elts:
+                bind(element, None)
+            return
+        if isinstance(name, ast.Starred):
+            bind(name.value, None)
             return
         if not isinstance(name, ast.Name):
             return
@@ -362,12 +385,23 @@ def shared_sessions(
             # A context manager can suppress a raise. Return and loop control
             # propagate, but an arbitrary async manager may allow fallthrough.
             return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
+        if isinstance(node, ast.With):
+            for item in node.items:
+                walk(item.context_expr)
+                if item.optional_vars:
+                    bind(item.optional_vars, None)
+            falls_through = walk_block(node.body)
+            return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
         if isinstance(node, ast.Call):
             if qualified(node.func, aliases) == "asyncio.create_task":
                 check_escape(node, None)
             if qualified(node.func, aliases) == "asyncio.gather":
                 for coroutine in node.args:
-                    record(node, coroutine, coroutine)
+                    if isinstance(coroutine, ast.Starred) and isinstance(coroutine.value, (ast.List, ast.Tuple)):
+                        for task_expr in coroutine.value.elts:
+                            record(node, task_expr, task_expr)
+                    else:
+                        record(node, coroutine, coroutine)
             elif (isinstance(node.func, ast.Attribute) and node.func.attr == "create_task"
                   and isinstance(node.func.value, ast.Name) and node.func.value.id in groups and node.args):
                 group_name = node.func.value.id
@@ -375,6 +409,8 @@ def shared_sessions(
                 check_escape(node, groups[group_name], group_name)
         loop_history = history.copy() if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else None
         for field, value in ast.iter_fields(node):
+            if field == "body" and isinstance(node, (ast.For, ast.AsyncFor)):
+                bind(node.target, None)
             if field in {"body", "orelse", "finalbody"} and isinstance(value, list):
                 walk_block(value)
             elif isinstance(value, ast.AST):
@@ -392,6 +428,11 @@ def shared_sessions(
             if isinstance(node.value, ast.Call):
                 completed.add(node.value)
             retire(completed)
+        if isinstance(node, ast.AugAssign):
+            bind(node.target, None)
+        if isinstance(node, ast.Delete):
+            for target in node.targets:
+                bind(target, None)
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 bind(target, node.value)
@@ -421,54 +462,113 @@ def is_async_lock_name(name: str) -> bool:
 
 
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
-    def outcomes(statements: list[ast.stmt], original_active: bool = True) -> set[str]:
+    def outcomes(statements: list[ast.stmt], names: set[str], original_active: bool = True) -> set[str]:
         paths = {"next"}
-        bound_name = exception_name
         for stmt in statements:
             if "next" not in paths:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == bound_name
+                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id in names
                 paths.add("raise" if same else "stop")
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
-                if any(isinstance(n, ast.Name) and n.id == bound_name and isinstance(n.ctx, (ast.Store, ast.Del))
-                       for n in ast.walk(stmt)):
-                    bound_name = None
+                if isinstance(stmt, ast.AnnAssign) and stmt.value is None:
+                    paths.add("next")
+                    continue
+                targets = (stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target])
+                value = stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign)) else None
+                original = isinstance(value, ast.Name) and value.id in names
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        names.discard(target.id)
+                        if original:
+                            names.add(target.id)
+                    elif isinstance(target, (ast.List, ast.Tuple)):
+                        names.difference_update(n.id for n in ast.walk(target)
+                                                if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
                 paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                continuing = []
                 for case in stmt.cases:
-                    paths.update(outcomes(case.body, original_active))
+                    case_names = names.copy()
+                    for pattern in ast.walk(case.pattern):
+                        capture = getattr(pattern, "name", None) or getattr(pattern, "rest", None)
+                        if isinstance(capture, str):
+                            case_names.discard(capture)
+                    case_paths = outcomes(case.body, case_names, original_active)
+                    paths.update(case_paths)
+                    if "next" in case_paths:
+                        continuing.append(case_names)
                 last = stmt.cases[-1]
                 if last.guard is not None or not isinstance(last.pattern, ast.MatchAs) or last.pattern.pattern is not None:
                     paths.add("next")
+                    continuing.append(names.copy())
+                if continuing:
+                    names.clear()
+                    names.update(set.intersection(*continuing))
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
-                paths.update(outcomes(stmt.orelse, original_active))
+                paths.update(outcomes(stmt.orelse, names, original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
-                attempted = outcomes(stmt.body, original_active)
+                success_names = names.copy()
+                attempted = outcomes(stmt.body, success_names, original_active)
+                continuing = []
                 if "next" in attempted:
                     attempted.remove("next")
-                    attempted.update(outcomes(stmt.orelse, original_active))
+                    success = outcomes(stmt.orelse, success_names, original_active)
+                    attempted.update(success)
+                    if "next" in success:
+                        continuing.append(success_names)
                 for handler in stmt.handlers:
-                    attempted.update(outcomes(handler.body, False))
-                cleanup = outcomes(stmt.finalbody, original_active)
+                    handler_names = names & success_names
+                    if handler.name:
+                        handler_names.discard(handler.name)
+                    handled = outcomes(handler.body, handler_names, False)
+                    if handler.name:
+                        handler_names.discard(handler.name)
+                    attempted.update(handled)
+                    if "next" in handled:
+                        continuing.append(handler_names)
+                if continuing:
+                    names.clear()
+                    names.update(set.intersection(*continuing))
+                else:
+                    # A finally suite still runs after a return or an explicit raise.
+                    names.intersection_update(success_names)
+                cleanup = outcomes(stmt.finalbody, names, original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    if item.optional_vars:
+                        names.difference_update(n.id for n in ast.walk(item.optional_vars)
+                                                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+                nested = outcomes(stmt.body, names, original_active)
+                paths.update(nested)
+                if nested & {"raise", "stop"}:
+                    paths.add("next")
             elif isinstance(stmt, ast.If):
-                if isinstance(stmt.test, ast.Constant):
-                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse, original_active))
-                else:
-                    paths.update(outcomes(stmt.body, original_active) | outcomes(stmt.orelse, original_active))
+                branches = ([stmt.body if stmt.test.value else stmt.orelse]
+                            if isinstance(stmt.test, ast.Constant) else [stmt.body, stmt.orelse])
+                continuing = []
+                for branch in branches:
+                    branch_names = names.copy()
+                    branch_paths = outcomes(branch, branch_names, original_active)
+                    paths.update(branch_paths)
+                    if "next" in branch_paths:
+                        continuing.append(branch_names)
+                if continuing:
+                    names.clear()
+                    names.update(set.intersection(*continuing))
             else:
                 paths.add("next")
                 if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
-                    paths.update(outcomes(stmt.body, original_active) - {"next"})
+                    paths.update(outcomes(stmt.body, names.copy(), original_active) - {"next"})
         return paths
 
-    return outcomes(body) == {"raise"}
+    return outcomes(body, {exception_name} if exception_name else set()) == {"raise"}
 
 
 def swallowed_cancellation(
@@ -481,7 +581,7 @@ def swallowed_cancellation(
             catch_types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
             names = {qualified(item, aliases) for item in catch_types if item is not None}
             broad = handler.type is None or bool(names & {"BaseException", "builtins.BaseException"})
-            if broad or names & {"asyncio.CancelledError", "CancelledError"}:
+            if broad or names & {"asyncio.CancelledError", "asyncio.exceptions.CancelledError", "CancelledError"}:
                 if not handler_reraises(handler.body, handler.name):
                     yield handler
                 break

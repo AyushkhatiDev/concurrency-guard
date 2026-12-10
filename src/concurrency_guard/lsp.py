@@ -25,6 +25,7 @@ from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
 from concurrency_guard.report import AUTO_FIXABLE_RULES
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
 from concurrency_guard.scanner.suppression import SuppressionFilter
+from concurrency_guard.source_io import source_lines
 
 logger = logging.getLogger("cguard.lsp")
 
@@ -267,7 +268,7 @@ def generate_code_actions(
             continue
 
         # Create a full-document TextEdit replacing the entire source
-        lines = source_code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        lines = source_lines(source_code)
         end_line = len(lines) - 1
         end_char = len(lines[-1].encode("utf-16-le")) // 2
 
@@ -419,8 +420,8 @@ class LanguageServer:
         except Exception:  # noqa: BLE001
             findings = []
 
-        source_lines = source_code.splitlines()
-        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, source_lines, uri)) for f in findings]
+        lines = source_lines(source_code)
+        diagnostics = [diagnostic_to_dict(finding_to_diagnostic(f, lines, uri)) for f in findings]
 
         # Cache diagnostics for code action requests
         self._cached_diagnostics[uri] = diagnostics
@@ -560,6 +561,8 @@ class LanguageServer:
         }:
             document = params.get("textDocument")
             valid = isinstance(document, dict) and isinstance(document.get("uri"), str)
+            if valid and method in {"textDocument/didOpen", "textDocument/didChange"} and "version" in document:
+                valid = type(document["version"]) is int
             if valid and method == "textDocument/didOpen":
                 valid = isinstance(document.get("text"), str)
             if valid and method == "textDocument/didSave":
@@ -582,6 +585,10 @@ class LanguageServer:
                 self._send_error(request_id, -32602, "Invalid params")
             return True
 
+        if self._shutdown_requested and method != "exit":
+            if has_id:
+                self._send_error(request_id, -32600, "Server has shut down")
+            return True
         if method == "initialize":
             self._handle_initialize(request_id, params)
         elif method == "initialized":
@@ -600,7 +607,7 @@ class LanguageServer:
             self._handle_did_close(params)
         elif method == "textDocument/codeAction":
             self._handle_code_action(request_id, params)
-        elif request_id is not None:
+        elif has_id:
             # Unknown request method: respond with MethodNotFound
             self._send_error(request_id, -32601, f"Method not found: {method}")
 

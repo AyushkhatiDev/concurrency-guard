@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 from concurrency_guard.atomic_io import atomic_write_text
+from concurrency_guard.source_io import read_python_source, source_lines
 
 if TYPE_CHECKING:
     from concurrency_guard.scanner.ast_rules import ASTFinding
@@ -184,9 +185,9 @@ def get_finding_source_snippet(
             file_path = Path(root_dir) / filename
         if file_path.is_file():
             try:
-                lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                lines = source_lines(read_python_source(file_path))
                 cache[filename] = lines
-            except OSError:
+            except (OSError, SyntaxError, UnicodeError):
                 lines = []
         else:
             lines = []

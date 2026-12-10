@@ -134,14 +134,9 @@ def resolve_module_path(
 
         # Suffix matching fallback against known files
         parts_tuple = tuple(parts[:-1]) + (f"{parts[-1]}.py",)
-        for kf in sorted(canonical_known):
-            if len(kf.parts) >= len(parts_tuple) and kf.parts[-len(parts_tuple):] == parts_tuple:
-                return kf
-
-        single_suffix = (f"{parts[-1]}.py",)
-        for kf in sorted(canonical_known):
-            if len(kf.parts) >= 1 and kf.parts[-1:] == single_suffix and len(parts) > 1 and parts[-2] in kf.parts:
-                return kf
+        matches = [kf for kf in canonical_known if kf.parts[-len(parts_tuple):] == parts_tuple]
+        if len(matches) == 1:
+            return matches[0]
 
     return None
 
@@ -227,19 +222,21 @@ class ProjectSymbolGraph:
             graph.module_trees[resolved_path] = tree
 
         # --- PASS 2: Import & Cross-File Call Resolution ---
+        resolution_cache: dict[tuple[Path, Optional[str], int], Optional[Path]] = {}
+
+        def resolve_import(source: Path, module: Optional[str], level: int) -> Optional[Path]:
+            key = (source.parent, module, level)
+            if key not in resolution_cache:
+                resolution_cache[key] = resolve_module_path(source, module, level, effective_roots, known_files)
+            return resolution_cache[key]
+
         for resolved_path, (tree, _) in parsed_mods.items():
             imports: dict[str, tuple[Path, str]] = {}
 
             for stmt in tree.body:
                 if isinstance(stmt, ast.Import):
                     for alias in stmt.names:
-                        target = resolve_module_path(
-                            resolved_path,
-                            alias.name,
-                            level=0,
-                            roots=effective_roots,
-                            known_files=known_files,
-                        )
+                        target = resolve_import(resolved_path, alias.name, 0)
                         if target is not None:
                             local_name = alias.asname or alias.name.split(".")[0]
                             imports[local_name] = (target, "*")
@@ -250,25 +247,13 @@ class ProjectSymbolGraph:
                 elif isinstance(stmt, ast.ImportFrom):
                     mod_name = stmt.module
                     lvl = stmt.level or 0
-                    target_file = resolve_module_path(
-                        resolved_path,
-                        mod_name,
-                        level=lvl,
-                        roots=effective_roots,
-                        known_files=known_files,
-                    )
+                    target_file = resolve_import(resolved_path, mod_name, lvl)
 
                     for alias in stmt.names:
                         local_name = alias.asname or alias.name
                         # Check if the imported symbol is itself a submodule
                         combined_mod = f"{mod_name}.{alias.name}" if mod_name else alias.name
-                        sub_target = resolve_module_path(
-                            resolved_path,
-                            combined_mod,
-                            level=lvl,
-                            roots=effective_roots,
-                            known_files=known_files,
-                        )
+                        sub_target = resolve_import(resolved_path, combined_mod, lvl)
 
                         if sub_target is not None and sub_target != target_file:
                             imports[local_name] = (sub_target, "*")

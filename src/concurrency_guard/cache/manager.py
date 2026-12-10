@@ -30,12 +30,9 @@ def compute_cache_key(
 ) -> str:
     """Compute SHA-256 hash based on: file_bytes + scanner_version + rules_config_hash + dependency_digest."""
     hasher = hashlib.sha256()
-    hasher.update(file_bytes)
-    hasher.update(scanner_version.encode("utf-8"))
-    hasher.update(rules_hash.encode("utf-8"))
-    if dependency_digest:
-        hasher.update(b"\x00")
-        hasher.update(dependency_digest.encode("utf-8"))
+    for component in (file_bytes, scanner_version.encode(), rules_hash.encode(), (dependency_digest or "").encode()):
+        hasher.update(len(component).to_bytes(8, "big"))
+        hasher.update(component)
     return hasher.hexdigest()
 
 
@@ -107,11 +104,13 @@ def dict_to_finding(data: dict[str, Any]) -> ASTFinding:
         raise ValueError("Invalid cached CWE")
     if data.get("lineno", 0) is None or data.get("lineno", 0) < 0 or (data.get("col_offset") or 0) < 0:
         raise ValueError("Invalid cached location")
+    if data.get("end_lineno") is not None and data["end_lineno"] < data.get("lineno", 0):
+        raise ValueError("Invalid cached end line")
     evidence = data.get("evidence", [])
     if not isinstance(evidence, list) or any(
         not isinstance(step, dict) or not isinstance(step.get("file"), str)
         or not isinstance(step.get("message"), str) or type(step.get("line")) is not int
-        or type(step.get("column")) is not int for step in evidence
+        or type(step.get("column")) is not int or step["line"] < 1 or step["column"] < 0 for step in evidence
     ):
         raise ValueError("Invalid cached evidence")
 
@@ -185,13 +184,22 @@ class CacheManager:
                     )
                     conn.commit()
             except (sqlite3.Error, OSError) as exc:
-                if not force:
+                if not force and self._is_corruption(exc):
                     logger.warning(
-                        "Cache database at '%s' is corrupted or unreadable (%s). Recreating clean cache.",
+                        "Cache database at '%s' is corrupted or unreadable (%s).",
                         self.cache_db_path,
                         exc,
                     )
                     self._recreate_db()
+
+    @staticmethod
+    def _is_corruption(exc: BaseException) -> bool:
+        code = getattr(exc, "sqlite_errorcode", None)
+        if isinstance(code, int):
+            return code & 0xff in {11, 26}  # SQLITE_CORRUPT, SQLITE_NOTADB
+        return isinstance(exc, sqlite3.DatabaseError) and any(
+            reason in str(exc).lower() for reason in ("malformed", "not a database")
+        )
 
     def _recreate_db(self) -> None:
         """Delete corrupted database files and reinitialize a clean cache."""
@@ -266,11 +274,12 @@ class CacheManager:
                         return None
             except (sqlite3.Error, OSError, json.JSONDecodeError) as exc:
                 logger.warning(
-                    "Cache read failed on '%s' (%s). Recreating clean cache.",
+                    "Cache read failed on '%s' (%s).",
                     self.cache_db_path,
                     exc,
                 )
-                self._recreate_db()
+                if self._is_corruption(exc):
+                    self._recreate_db()
                 return None
             return None
 
@@ -306,10 +315,12 @@ class CacheManager:
                     break
                 except (sqlite3.Error, OSError) as exc:
                     logger.warning(
-                        "Cache write failed on '%s' (%s). Recreating clean cache.",
+                        "Cache write failed on '%s' (%s).",
                         self.cache_db_path,
                         exc,
                     )
+                    if not self._is_corruption(exc):
+                        return
                     self._recreate_db()
                     if attempt == 1:
                         break
@@ -333,7 +344,8 @@ class CacheManager:
                         conn.commit()
             except (sqlite3.Error, OSError) as exc:
                 logger.warning("Cache purge failed on '%s': %s", self.cache_db_path, exc)
-                self._recreate_db()
+                if self._is_corruption(exc):
+                    self._recreate_db()
 
     def clear_cache(self) -> None:
         """Clear all cached entries from the database."""
@@ -344,4 +356,5 @@ class CacheManager:
                     conn.commit()
             except (sqlite3.Error, OSError) as exc:
                 logger.warning("Cache clear failed on '%s': %s", self.cache_db_path, exc)
-                self._recreate_db()
+                if self._is_corruption(exc):
+                    self._recreate_db()

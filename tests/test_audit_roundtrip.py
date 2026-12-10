@@ -101,3 +101,57 @@ def test_round_trip(rule: str, snippet: str) -> None:
     assert not (after - before)
     assert start in result and result.endswith(end)
     assert apply_all_fixes(result, rules={rule}) == result
+
+
+def test_integrity_guard_respects_application_exception() -> None:
+    code = 'class IntegrityError(Exception): pass\n' + CASES["CG-004"]
+    assert any(f.rule_id == "CG-004" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-004"}) == code
+
+
+def test_file_lock_respects_application_binding() -> None:
+    code = 'FileLock = custom_factory\n' + CASES["CG-009"]
+    assert any(f.rule_id == "CG-009" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-009"}) == code
+
+
+def test_module_lock_respects_user_lock_name() -> None:
+    code = '_cguard_async_lock = None\n' + CASES["CG-006"]
+    assert any(f.rule_id == "CG-006" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-006"}) == code
+
+
+def test_deferred_dispatch_respects_transaction_shadowing() -> None:
+    code = 'def other(transaction): return transaction\n' + CASES["CG-022"]
+    assert any(f.rule_id == "CG-022" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-022"}) == code
+
+
+def test_deferred_dispatch_imports_transaction_for_atomic_only() -> None:
+    code = CASES["CG-022"].replace("from django.db import transaction", "from django.db.transaction import atomic").replace("with transaction.atomic()", "with atomic()")
+    patched = apply_all_fixes(code, rules={"CG-022"})
+    if "transaction.on_commit" in patched:
+        assert "from django.db import transaction" in patched
+
+
+def test_deferred_dispatch_preserves_argument_evaluation_time() -> None:
+    code = CASES["CG-022"].replace("delay(order.id)", "delay(reserve_id())")
+    assert any(f.rule_id == "CG-022" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-022"}) == code
+
+
+def test_multiple_file_targets_require_separate_lock_selection() -> None:
+    code = CASES["CG-009"].replace('as handle:', 'as handle, open("second.txt", "w") as second:')
+    assert any(f.rule_id == "CG-009" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-009"}) == code
+
+
+def test_patch_validation_uses_target_future_flags() -> None:
+    from concurrency_guard.patcher.diff_utils import validate_patch_syntax
+
+    assert not validate_patch_syntax("def f(x: (y := 1)): pass\nfrom __future__ import annotations")
+
+
+def test_form_feed_before_target_keeps_row_lock_line() -> None:
+    code = "# comment\fcontinued\n" + CASES["CG-016"]
+    assert "select_for_update()" in apply_all_fixes(code, rules={"CG-016"})
