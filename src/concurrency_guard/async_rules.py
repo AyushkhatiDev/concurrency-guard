@@ -421,54 +421,58 @@ def is_async_lock_name(name: str) -> bool:
 
 
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
-    def outcomes(statements: list[ast.stmt], original_active: bool = True) -> set[str]:
+    def outcomes(statements: list[ast.stmt], names: set[str], original_active: bool = True) -> set[str]:
         paths = {"next"}
-        bound_name = exception_name
         for stmt in statements:
             if "next" not in paths:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id == bound_name
+                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id in names
                 paths.add("raise" if same else "stop")
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
-                if any(isinstance(n, ast.Name) and n.id == bound_name and isinstance(n.ctx, (ast.Store, ast.Del))
-                       for n in ast.walk(stmt)):
-                    bound_name = None
+                targets = (stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target])
+                value = stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign)) else None
+                original = isinstance(value, ast.Name) and value.id in names
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        names.discard(target.id)
+                        if original:
+                            names.add(target.id)
                 paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
                 for case in stmt.cases:
-                    paths.update(outcomes(case.body, original_active))
+                    paths.update(outcomes(case.body, names.copy(), original_active))
                 last = stmt.cases[-1]
                 if last.guard is not None or not isinstance(last.pattern, ast.MatchAs) or last.pattern.pattern is not None:
                     paths.add("next")
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
-                paths.update(outcomes(stmt.orelse, original_active))
+                paths.update(outcomes(stmt.orelse, names.copy(), original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
-                attempted = outcomes(stmt.body, original_active)
+                attempted = outcomes(stmt.body, names.copy(), original_active)
                 if "next" in attempted:
                     attempted.remove("next")
-                    attempted.update(outcomes(stmt.orelse, original_active))
+                    attempted.update(outcomes(stmt.orelse, names.copy(), original_active))
                 for handler in stmt.handlers:
-                    attempted.update(outcomes(handler.body, False))
-                cleanup = outcomes(stmt.finalbody, original_active)
+                    attempted.update(outcomes(handler.body, names.copy(), False))
+                cleanup = outcomes(stmt.finalbody, names.copy(), original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
             elif isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
-                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse, original_active))
+                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse, names.copy(), original_active))
                 else:
-                    paths.update(outcomes(stmt.body, original_active) | outcomes(stmt.orelse, original_active))
+                    paths.update(outcomes(stmt.body, names.copy(), original_active) | outcomes(stmt.orelse, names.copy(), original_active))
             else:
                 paths.add("next")
                 if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
-                    paths.update(outcomes(stmt.body, original_active) - {"next"})
+                    paths.update(outcomes(stmt.body, names.copy(), original_active) - {"next"})
         return paths
 
-    return outcomes(body) == {"raise"}
+    return outcomes(body, {exception_name} if exception_name else set()) == {"raise"}
 
 
 def swallowed_cancellation(
