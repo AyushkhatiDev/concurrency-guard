@@ -483,6 +483,15 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    if item.optional_vars:
+                        names.difference_update(n.id for n in ast.walk(item.optional_vars)
+                                                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+                nested = outcomes(stmt.body, names, original_active)
+                paths.update(nested)
+                if nested & {"raise", "stop"}:
+                    paths.add("next")
             elif isinstance(stmt, ast.If):
                 branches = ([stmt.body if stmt.test.value else stmt.orelse]
                             if isinstance(stmt.test, ast.Constant) else [stmt.body, stmt.orelse])

@@ -45,3 +45,7 @@ def test_nested_handler_shadow() -> None:
 
 def test_zero_iteration_loop_else() -> None:
     assert reraises('while False:\n    pass\nelse:\n    saved = exc\nraise saved') is True
+
+
+def test_with_target_shadow() -> None:
+    assert reraises('with manager() as exc:\n    pass\nraise exc') is False
