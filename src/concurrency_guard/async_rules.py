@@ -376,7 +376,11 @@ def shared_sessions(
                 check_escape(node, None)
             if qualified(node.func, aliases) == "asyncio.gather":
                 for coroutine in node.args:
-                    record(node, coroutine, coroutine)
+                    if isinstance(coroutine, ast.Starred) and isinstance(coroutine.value, (ast.List, ast.Tuple)):
+                        for item in coroutine.value.elts:
+                            record(node, item, item)
+                    else:
+                        record(node, coroutine, coroutine)
             elif (isinstance(node.func, ast.Attribute) and node.func.attr == "create_task"
                   and isinstance(node.func.value, ast.Name) and node.func.value.id in groups and node.args):
                 group_name = node.func.value.id
