@@ -213,7 +213,11 @@ class FileCache:
             count = 0
             if self._entry("clear") is None or not self.cache_dir.exists():
                 return 0
-            for item in list(self.cache_dir.iterdir()):
+            try:
+                entries = list(self.cache_dir.iterdir())
+            except OSError:
+                return 0
+            for item in entries:
                 if re.fullmatch(r"[0-9a-f]{64}\.json", item.name) is None:
                     continue
                 try:

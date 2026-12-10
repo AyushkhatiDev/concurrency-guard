@@ -25,3 +25,11 @@ def test_locked_database_is_not_corruption() -> None:
 
     assert not CacheManager._is_corruption(sqlite3.OperationalError("database is locked"))
     assert CacheManager._is_corruption(sqlite3.DatabaseError("file is not a database"))
+
+
+def test_clear_unavailable_cache_directory(tmp_path: Path) -> None:
+    from concurrency_guard.cache.file_cache import FileCache
+
+    path = tmp_path / "cache"
+    path.touch()
+    assert FileCache(path).clear() == 0
