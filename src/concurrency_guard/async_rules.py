@@ -468,10 +468,18 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if "next" in cleanup:
                     paths.update(attempted)
             elif isinstance(stmt, ast.If):
-                if isinstance(stmt.test, ast.Constant):
-                    paths.update(outcomes(stmt.body if stmt.test.value else stmt.orelse, names.copy(), original_active))
-                else:
-                    paths.update(outcomes(stmt.body, names.copy(), original_active) | outcomes(stmt.orelse, names.copy(), original_active))
+                branches = ([stmt.body if stmt.test.value else stmt.orelse]
+                            if isinstance(stmt.test, ast.Constant) else [stmt.body, stmt.orelse])
+                continuing = []
+                for branch in branches:
+                    branch_names = names.copy()
+                    branch_paths = outcomes(branch, branch_names, original_active)
+                    paths.update(branch_paths)
+                    if "next" in branch_paths:
+                        continuing.append(branch_names)
+                if continuing:
+                    names.clear()
+                    names.update(set.intersection(*continuing))
             else:
                 paths.add("next")
                 if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):

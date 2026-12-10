@@ -17,3 +17,11 @@ def test_annotation_preserves_exception() -> None:
 
 def test_unpacking_overwrites_exception() -> None:
     assert reraises('exc, value = pair\nraise exc') is False
+
+
+def test_conditional_exception_rebinding() -> None:
+    assert reraises('if flag:\n    exc = replacement\nraise exc') is False
+
+
+def test_conditional_alias_on_continuing_path() -> None:
+    assert reraises('if flag:\n    raise\nelse:\n    saved = exc\nraise saved') is True
