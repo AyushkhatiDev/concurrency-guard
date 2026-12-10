@@ -602,7 +602,7 @@ class LanguageServer:
             self._handle_did_close(params)
         elif method == "textDocument/codeAction":
             self._handle_code_action(request_id, params)
-        elif request_id is not None:
+        elif has_id:
             # Unknown request method: respond with MethodNotFound
             self._send_error(request_id, -32601, f"Method not found: {method}")
 

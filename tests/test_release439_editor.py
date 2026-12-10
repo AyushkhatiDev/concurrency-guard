@@ -12,3 +12,11 @@ def test_invalid_version_cannot_poison_next_editor_update() -> None:
     output.seek(0)
     msg = read_message(output)
     assert msg and msg["method"] == "textDocument/publishDiagnostics"
+
+
+def test_null_id_request_receives_method_error() -> None:
+    output = BytesIO()
+    LanguageServer(BytesIO(), output).handle_message({"id": None, "method": "unknown"})
+    output.seek(0)
+    msg = read_message(output)
+    assert msg and msg["id"] is None and msg["error"]["code"] == -32601
