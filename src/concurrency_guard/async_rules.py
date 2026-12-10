@@ -468,7 +468,11 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                         continuing.append(success_names)
                 for handler in stmt.handlers:
                     handler_names = names & success_names
+                    if handler.name:
+                        handler_names.discard(handler.name)
                     handled = outcomes(handler.body, handler_names, False)
+                    if handler.name:
+                        handler_names.discard(handler.name)
                     attempted.update(handled)
                     if "next" in handled:
                         continuing.append(handler_names)

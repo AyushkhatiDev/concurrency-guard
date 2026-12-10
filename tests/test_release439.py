@@ -37,3 +37,7 @@ def test_try_rebind_on_fallthrough() -> None:
 
 def test_finally_rebinds_exception() -> None:
     assert reraises('try:\n    pass\nfinally:\n    exc = other\nraise exc') is False
+
+
+def test_nested_handler_shadow() -> None:
+    assert reraises('try:\n    work()\nexcept ValueError as exc:\n    raise exc\nraise') is False
