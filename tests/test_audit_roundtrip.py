@@ -138,3 +138,9 @@ def test_deferred_dispatch_preserves_argument_evaluation_time() -> None:
     code = CASES["CG-022"].replace("delay(order.id)", "delay(reserve_id())")
     assert any(f.rule_id == "CG-022" for f in scan_source_code(code))
     assert apply_all_fixes(code, rules={"CG-022"}) == code
+
+
+def test_multiple_file_targets_require_separate_lock_selection() -> None:
+    code = CASES["CG-009"].replace('as handle:', 'as handle, open("second.txt", "w") as second:')
+    assert any(f.rule_id == "CG-009" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-009"}) == code

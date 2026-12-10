@@ -461,7 +461,10 @@ class FileLockTransformer(cst.CSTTransformer):
     def leave_With(self, original_node: cst.With, updated_node: cst.With) -> cst.With:
         if not self._active or not any(_is_write_open(item) for item in original_node.items):
             return updated_node
-        open_item = next(item for item in original_node.items if _is_write_open(item))
+        writes = [item for item in original_node.items if _is_write_open(item)]
+        if len(writes) != 1:
+            return updated_node
+        open_item = writes[0]
         assert isinstance(open_item.item, cst.Call) and open_item.item.args
         literal = open_item.item.args[0].value
         if not isinstance(literal, cst.SimpleString) or not isinstance(literal.evaluated_value, str):
