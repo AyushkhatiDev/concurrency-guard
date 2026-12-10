@@ -107,3 +107,9 @@ def test_integrity_guard_respects_application_exception() -> None:
     code = 'class IntegrityError(Exception): pass\n' + CASES["CG-004"]
     assert any(f.rule_id == "CG-004" for f in scan_source_code(code))
     assert apply_all_fixes(code, rules={"CG-004"}) == code
+
+
+def test_file_lock_respects_application_binding() -> None:
+    code = 'FileLock = custom_factory\n' + CASES["CG-009"]
+    assert any(f.rule_id == "CG-009" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-009"}) == code
