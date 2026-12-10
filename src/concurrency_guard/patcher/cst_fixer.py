@@ -215,6 +215,14 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "A generated lock or its constructor may be shadowed."))
         elif rule_id == "CG-022" and _binding_conflict(tree, "transaction", "django.db.transaction"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The transaction binding may be shadowed."))
+        elif rule_id == "CG-022" and any(
+            isinstance(node, ast.Call) and node.lineno == lineno
+            and isinstance(node.func, ast.Attribute) and node.func.attr in TransactionOnCommitTransformer._DISPATCH_ATTRS
+            and any(isinstance(expr, (ast.Call, ast.Await, ast.NamedExpr, ast.Yield, ast.YieldFrom))
+                    for arg in [*node.args, *(kw.value for kw in node.keywords)] for expr in ast.walk(arg))
+            for node in ast.walk(function)
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "Dispatch arguments have effects that would move to commit time."))
         elif rule_id == "CG-025" and _binding_conflict(tree, "asyncio", "asyncio"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-017" and _binding_conflict(tree, "F", "django.db.models.F"):

@@ -132,3 +132,9 @@ def test_deferred_dispatch_imports_transaction_for_atomic_only() -> None:
     patched = apply_all_fixes(code, rules={"CG-022"})
     if "transaction.on_commit" in patched:
         assert "from django.db import transaction" in patched
+
+
+def test_deferred_dispatch_preserves_argument_evaluation_time() -> None:
+    code = CASES["CG-022"].replace("delay(order.id)", "delay(reserve_id())")
+    assert any(f.rule_id == "CG-022" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-022"}) == code
