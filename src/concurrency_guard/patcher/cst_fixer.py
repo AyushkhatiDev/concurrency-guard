@@ -26,7 +26,7 @@ from libcst.metadata import (
 from concurrency_guard.atomic_io import atomic_write_text
 from concurrency_guard.scanner.ast_rules import ASTFinding, scan_source_code
 from concurrency_guard.scanner.suppression import SuppressionFilter
-from concurrency_guard.source_io import read_patch_source
+from concurrency_guard.source_io import read_patch_source, source_lines
 
 
 @dataclass(frozen=True)
@@ -1100,7 +1100,7 @@ def apply_all_fixes_with_report(
             return finding.lineno
         if mapped_revision != current_code:
             input_lines.clear()
-            matcher = SequenceMatcher(None, current_code.splitlines(), source_code.splitlines())
+            matcher = SequenceMatcher(None, source_lines(current_code), source_lines(source_code))
             for block in matcher.get_matching_blocks():
                 for offset in range(1, block.size + 1):
                     input_lines[block.a + offset] = block.b + offset
@@ -1147,7 +1147,7 @@ def apply_all_fixes_with_report(
             remaining = analyze(candidate_code)
 
             def counts(items: list[ASTFinding], code: str) -> Counter[tuple[str, str, str, str]]:
-                lines = code.splitlines()
+                lines = source_lines(code)
                 return Counter(
                     (f.rule_id, f.function_name, f.message,
                      lines[f.lineno - 1].strip() if 0 < f.lineno <= len(lines) else "")
@@ -1163,7 +1163,7 @@ def apply_all_fixes_with_report(
                 # A manual-only handler may remain in the same function after line shifts.
                 untargeted = {(f.function_name, f.lineno) for f in before
                               if f.rule_id == rule_id and f.lineno not in target_lines}
-                matches = SequenceMatcher(None, previous_code.splitlines(), candidate_code.splitlines(),
+                matches = SequenceMatcher(None, source_lines(previous_code), source_lines(candidate_code),
                                           autojunk=False).get_matching_blocks()
                 preserved = {(fn, line + block.b - block.a) for fn, line in untargeted
                              for block in matches if block.a < line <= block.a + block.size}
@@ -1281,7 +1281,7 @@ def apply_all_fixes_with_report(
         targets = targets_for("CG-016")
         if targets:
             lock_transformer = DjangoSelectForUpdateTransformer(targets)
-            lines = current_code.splitlines()
+            lines = source_lines(current_code)
             # AST columns are UTF-8 byte offsets. LibCST counts characters.
             lock_transformer.target_sites = {
                 (f.lineno, len(lines[f.lineno - 1].encode()[:f.col_offset].decode()))

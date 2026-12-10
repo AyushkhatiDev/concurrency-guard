@@ -150,3 +150,8 @@ def test_patch_validation_uses_target_future_flags() -> None:
     from concurrency_guard.patcher.diff_utils import validate_patch_syntax
 
     assert not validate_patch_syntax("def f(x: (y := 1)): pass\nfrom __future__ import annotations")
+
+
+def test_form_feed_before_target_keeps_row_lock_line() -> None:
+    code = "# comment\fcontinued\n" + CASES["CG-016"]
+    assert "select_for_update()" in apply_all_fixes(code, rules={"CG-016"})
