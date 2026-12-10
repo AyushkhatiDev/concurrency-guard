@@ -33,3 +33,13 @@ def test_clear_unavailable_cache_directory(tmp_path: Path) -> None:
     path = tmp_path / "cache"
     path.touch()
     assert FileCache(path).clear() == 0
+
+
+def test_baseline_respects_source_cookie(tmp_path: Path) -> None:
+    from concurrency_guard.baseline import get_finding_source_snippet
+    from concurrency_guard.scanner.ast_rules import ASTFinding
+
+    path = tmp_path / "source.py"
+    path.write_bytes("# coding: latin-1\nvalue = 'café'\n".encode("latin-1"))
+    finding = ASTFinding("CG-001", str(path), 2, "f", "message", "")
+    assert get_finding_source_snippet(finding)[0] == "value = 'café'"
