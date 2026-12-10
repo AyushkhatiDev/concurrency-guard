@@ -104,6 +104,8 @@ def dict_to_finding(data: dict[str, Any]) -> ASTFinding:
         raise ValueError("Invalid cached CWE")
     if data.get("lineno", 0) is None or data.get("lineno", 0) < 0 or (data.get("col_offset") or 0) < 0:
         raise ValueError("Invalid cached location")
+    if data.get("end_lineno") is not None and data["end_lineno"] < data.get("lineno", 0):
+        raise ValueError("Invalid cached end line")
     evidence = data.get("evidence", [])
     if not isinstance(evidence, list) or any(
         not isinstance(step, dict) or not isinstance(step.get("file"), str)

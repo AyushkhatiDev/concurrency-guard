@@ -7,3 +7,8 @@ from concurrency_guard.cache.manager import compute_cache_key, dict_to_finding
 
 def test_cache_component_boundaries() -> None:
     assert compute_cache_key(b"a1", "2", "rules") != compute_cache_key(b"a", "12", "rules")
+
+
+def test_cached_range_must_be_ordered() -> None:
+    with pytest.raises(ValueError):
+        dict_to_finding({"rule_id": "CG-031", "lineno": 5, "end_lineno": 2})
