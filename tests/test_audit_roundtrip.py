@@ -101,3 +101,9 @@ def test_round_trip(rule: str, snippet: str) -> None:
     assert not (after - before)
     assert start in result and result.endswith(end)
     assert apply_all_fixes(result, rules={rule}) == result
+
+
+def test_integrity_guard_respects_application_exception() -> None:
+    code = 'class IntegrityError(Exception): pass\n' + CASES["CG-004"]
+    assert any(f.rule_id == "CG-004" for f in scan_source_code(code))
+    assert apply_all_fixes(code, rules={"CG-004"}) == code

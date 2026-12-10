@@ -199,6 +199,12 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Nested scopes require a site-specific edit."))
         elif _contains_dynamic_or_unpacking(function):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Dynamic dispatch or **kwargs requires a manual fix."))
+        elif rule_id == "CG-004" and any(
+            _binding_conflict(tree, name, module) for name, module in (
+                ("IntegrityError", "sqlalchemy.exc.IntegrityError"), ("HTTPException", "fastapi.HTTPException")
+            )
+        ):
+            skipped.append(PatchSkip(rule_id, function_name, lineno, "The generated exception bindings may be shadowed."))
         elif rule_id == "CG-025" and _binding_conflict(tree, "asyncio", "asyncio"):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "The asyncio binding may be shadowed."))
         elif rule_id == "CG-017" and _binding_conflict(tree, "F", "django.db.models.F"):
