@@ -94,3 +94,7 @@ def test_annotated_module_factory_keeps_binding() -> None:
 
 def test_unknown_unpack_rebinds_session() -> None:
     assert session_rule('db, other = values\nawait asyncio.gather(a(db), b(db))', 'CG-031') is False
+
+
+def test_deleted_session_alias() -> None:
+    assert session_rule('alias = db\ndel alias\nawait asyncio.gather(a(alias), b(alias))', 'CG-031') is False

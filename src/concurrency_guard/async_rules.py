@@ -401,6 +401,9 @@ def shared_sessions(
             if isinstance(node.value, ast.Call):
                 completed.add(node.value)
             retire(completed)
+        if isinstance(node, ast.Delete):
+            for target in node.targets:
+                bind(target, None)
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 bind(target, node.value)
