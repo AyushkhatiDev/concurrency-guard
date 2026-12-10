@@ -137,6 +137,8 @@ def shared_sessions(
             value = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)) else None
             if handle in joined_task_names(value, aliases):
                 return True
+            if isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                return False
             if isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
                     branch = stmt.body if stmt.test.value else stmt.orelse
