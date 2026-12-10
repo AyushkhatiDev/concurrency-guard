@@ -20,3 +20,14 @@ def test_null_id_request_receives_method_error() -> None:
     output.seek(0)
     msg = read_message(output)
     assert msg and msg["id"] is None and msg["error"]["code"] == -32601
+
+
+def test_shutdown_rejects_new_requests() -> None:
+    output = BytesIO()
+    server = LanguageServer(BytesIO(), output)
+    server.handle_message({"id": 1, "method": "shutdown"})
+    server.handle_message({"id": 2, "method": "initialize"})
+    output.seek(0)
+    read_message(output)
+    msg = read_message(output)
+    assert msg and msg["error"]["code"] == -32600

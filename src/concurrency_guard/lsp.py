@@ -584,6 +584,10 @@ class LanguageServer:
                 self._send_error(request_id, -32602, "Invalid params")
             return True
 
+        if self._shutdown_requested and method != "exit":
+            if has_id:
+                self._send_error(request_id, -32600, "Server has shut down")
+            return True
         if method == "initialize":
             self._handle_initialize(request_id, params)
         elif method == "initialized":
