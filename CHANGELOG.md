@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 4.3.9
+
+- Follow cancellation aliases across branches, nested handlers and cleanup. Distinguish asyncio cancellation from the exception raised by concurrent futures.
+- Recognize literal task collections in gather calls and keyword task inputs to wait. Respect more session rebinding sites.
+- Skip automatic rewrites that conflict with application bindings, defer effectful arguments or use one lock for multiple output files.
+- Reuse import resolutions within a package directory. Leave ambiguous module suffixes unresolved.
+- Preserve SQLite caches on transient errors, validate cached evidence and use Python source encoding and physical lines for baseline anchors.
+- Reject invalid editor document versions and align editor and fixer positions on files containing form feeds.
+
 ## 4.3.8
 
 - Generate legacy PR Markdown reports without importing the scanned Python module.
