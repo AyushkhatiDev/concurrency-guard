@@ -20,7 +20,7 @@ def asyncio_names(module: ast.AST) -> dict[str, str]:
                 for alias in stmt.names:
                     if alias.name == "asyncio":
                         names[alias.asname or alias.name] = "asyncio"
-            elif isinstance(stmt, ast.ImportFrom) and stmt.module == "asyncio" and stmt.level == 0:
+            elif isinstance(stmt, ast.ImportFrom) and stmt.module in {"asyncio", "asyncio.exceptions"} and stmt.level == 0:
                 for alias in stmt.names:
                     names[alias.asname or alias.name] = f"asyncio.{alias.name}"
     return names
@@ -537,7 +537,7 @@ def swallowed_cancellation(
             catch_types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
             names = {qualified(item, aliases) for item in catch_types if item is not None}
             broad = handler.type is None or bool(names & {"BaseException", "builtins.BaseException"})
-            if broad or names & {"asyncio.CancelledError", "CancelledError"}:
+            if broad or names & {"asyncio.CancelledError", "asyncio.exceptions.CancelledError", "CancelledError"}:
                 if not handler_reraises(handler.body, handler.name):
                     yield handler
                 break

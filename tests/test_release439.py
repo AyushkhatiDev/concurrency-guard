@@ -54,3 +54,17 @@ def test_with_target_shadow() -> None:
 def test_match_capture_shadows_exception() -> None:
     if hasattr(ast, "Match"):
         assert not reraises("match value:\n    case exc:\n        raise exc")
+
+
+def test_aliased_cancellation_exception_module() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "from asyncio.exceptions import CancelledError as Stop\nasync def job():\n    try: await run()\n    except Stop: pass"
+    assert any(f.rule_id == "CG-033" for f in scan_source_code(code))
+
+
+def test_fully_qualified_cancellation_handler() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "async def job():\n    try: await run()\n    except asyncio.exceptions.CancelledError: pass"
+    assert any(f.rule_id == "CG-033" for f in scan_source_code(code))
