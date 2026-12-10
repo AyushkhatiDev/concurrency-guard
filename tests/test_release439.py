@@ -98,3 +98,7 @@ def test_unknown_unpack_rebinds_session() -> None:
 
 def test_deleted_session_alias() -> None:
     assert session_rule('alias = db\ndel alias\nawait asyncio.gather(a(alias), b(alias))', 'CG-031') is False
+
+
+def test_inplace_replacement_invalidates_alias() -> None:
+    assert session_rule('alias = db\nalias += other\nawait asyncio.gather(a(alias), b(alias))', 'CG-031') is False
