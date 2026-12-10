@@ -100,8 +100,10 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
         returns = keywords.get("return_exceptions")
         if len(awaitable.args) == 1 or isinstance(returns, ast.Constant) and returns.value is True:
             return {arg.id for arg in awaitable.args if isinstance(arg, ast.Name)}
-    if callee == "asyncio.wait" and len(awaitable.args) == 1:
-        tasks = awaitable.args[0]
+    if callee == "asyncio.wait":
+        tasks = awaitable.args[0] if len(awaitable.args) == 1 else keywords.get("fs")
+        if len(awaitable.args) > 1 or awaitable.args and "fs" in keywords:
+            return set()
         timeout = keywords.get("timeout")
         mode = keywords.get("return_when")
         if (isinstance(tasks, (ast.List, ast.Tuple, ast.Set))
