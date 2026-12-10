@@ -110,7 +110,7 @@ def dict_to_finding(data: dict[str, Any]) -> ASTFinding:
     if not isinstance(evidence, list) or any(
         not isinstance(step, dict) or not isinstance(step.get("file"), str)
         or not isinstance(step.get("message"), str) or type(step.get("line")) is not int
-        or type(step.get("column")) is not int for step in evidence
+        or type(step.get("column")) is not int or step["line"] < 1 or step["column"] < 0 for step in evidence
     ):
         raise ValueError("Invalid cached evidence")
 

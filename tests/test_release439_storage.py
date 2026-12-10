@@ -12,3 +12,8 @@ def test_cache_component_boundaries() -> None:
 def test_cached_range_must_be_ordered() -> None:
     with pytest.raises(ValueError):
         dict_to_finding({"rule_id": "CG-031", "lineno": 5, "end_lineno": 2})
+
+
+def test_cached_evidence_coordinates() -> None:
+    with pytest.raises(ValueError):
+        dict_to_finding({"rule_id": "CG-031", "evidence": [{"line": 0, "column": -1, "message": "site", "file": "job.py"}]})
