@@ -68,3 +68,18 @@ def test_fully_qualified_cancellation_handler() -> None:
 
     code = "async def job():\n    try: await run()\n    except asyncio.exceptions.CancelledError: pass"
     assert any(f.rule_id == "CG-033" for f in scan_source_code(code))
+
+
+def session_rule(body: str, rule: str = "CG-031") -> bool:
+    from textwrap import indent
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    source = "async def job(db: AsyncSession):\n" + indent(body, "    ")
+    return any(f.rule_id == rule for f in scan_source_code(source))
+
+
+def test_relative_orm_lookalike() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "from .sqlalchemy import AsyncSession\nasync def job(db: AsyncSession):\n    await asyncio.gather(a(db), b(db))"
+    assert not any(f.rule_id == "CG-031" for f in scan_source_code(code))

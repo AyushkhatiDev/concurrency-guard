@@ -43,7 +43,7 @@ def session_symbols(module: ast.AST | None) -> dict[str, str]:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             for alias in stmt.names:
                 name = alias.asname or alias.name.split(".")[0]
-                if isinstance(stmt, ast.ImportFrom) and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
+                if isinstance(stmt, ast.ImportFrom) and not stmt.level and (stmt.module or "").split(".")[0] in {"sqlalchemy", "sqlmodel"}:
                     kind = {"AsyncSession": "session", "async_sessionmaker": "maker"}.get(alias.name)
                     symbols[name] = kind or "unknown"
                 elif isinstance(stmt, ast.Import) and alias.name.split(".")[0] in {"sqlalchemy", "sqlmodel"}:
