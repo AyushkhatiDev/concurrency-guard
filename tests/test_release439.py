@@ -25,3 +25,11 @@ def test_conditional_exception_rebinding() -> None:
 
 def test_conditional_alias_on_continuing_path() -> None:
     assert reraises('if flag:\n    raise\nelse:\n    saved = exc\nraise saved') is True
+
+
+def test_try_alias_on_fallthrough() -> None:
+    assert reraises('try:\n    saved = exc\nexcept LookupError:\n    return\nraise saved') is False
+
+
+def test_try_rebind_on_fallthrough() -> None:
+    assert reraises('try:\n    exc = replacement\nfinally:\n    pass\nraise exc') is False

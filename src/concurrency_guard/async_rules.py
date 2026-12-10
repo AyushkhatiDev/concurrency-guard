@@ -457,12 +457,24 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 paths.update(outcomes(stmt.orelse, names.copy(), original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
-                attempted = outcomes(stmt.body, names.copy(), original_active)
+                success_names = names.copy()
+                attempted = outcomes(stmt.body, success_names, original_active)
+                continuing = []
                 if "next" in attempted:
                     attempted.remove("next")
-                    attempted.update(outcomes(stmt.orelse, names.copy(), original_active))
+                    success = outcomes(stmt.orelse, success_names, original_active)
+                    attempted.update(success)
+                    if "next" in success:
+                        continuing.append(success_names)
                 for handler in stmt.handlers:
-                    attempted.update(outcomes(handler.body, names.copy(), False))
+                    handler_names = names & success_names
+                    handled = outcomes(handler.body, handler_names, False)
+                    attempted.update(handled)
+                    if "next" in handled:
+                        continuing.append(handler_names)
+                if continuing:
+                    names.clear()
+                    names.update(set.intersection(*continuing))
                 cleanup = outcomes(stmt.finalbody, names.copy(), original_active)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
