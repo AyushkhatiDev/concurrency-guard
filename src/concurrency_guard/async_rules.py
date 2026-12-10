@@ -20,9 +20,13 @@ def asyncio_names(module: ast.AST) -> dict[str, str]:
                 for alias in stmt.names:
                     if alias.name == "asyncio":
                         names[alias.asname or alias.name] = "asyncio"
-            elif isinstance(stmt, ast.ImportFrom) and stmt.module in {"asyncio", "asyncio.exceptions"} and stmt.level == 0:
+            elif isinstance(stmt, ast.ImportFrom):
                 for alias in stmt.names:
-                    names[alias.asname or alias.name] = f"asyncio.{alias.name}"
+                    local = alias.asname or alias.name
+                    if stmt.module in {"asyncio", "asyncio.exceptions"} and stmt.level == 0:
+                        names[local] = f"asyncio.{alias.name}"
+                    elif local in names or local in {"CancelledError", "BaseException"}:
+                        names[local] = f"{'.' * stmt.level}{stmt.module or ''}.{alias.name}"
     return names
 
 

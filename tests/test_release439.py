@@ -128,3 +128,10 @@ def test_wait_keyword_completes_task() -> None:
 def test_join_handles_mixed_gather_arguments() -> None:
     body = "async with AsyncSession() as scoped:\n    task = asyncio.create_task(a(scoped))\n    await asyncio.gather(other, *[task], return_exceptions=True)"
     assert not session_rule(body, "CG-034")
+
+
+def test_future_cancellation_cannot_mask_asyncio_handler() -> None:
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    code = "from concurrent.futures import CancelledError\nasync def job():\n    try: await run()\n    except CancelledError: raise\n    except BaseException: pass"
+    assert [f.lineno for f in scan_source_code(code) if f.rule_id == "CG-033"] == [5]
