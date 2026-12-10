@@ -13,3 +13,7 @@ def test_saved_cancellation_identity() -> None:
 
 def test_annotation_preserves_exception() -> None:
     assert reraises('exc: BaseException\nraise exc') is True
+
+
+def test_unpacking_overwrites_exception() -> None:
+    assert reraises('exc, value = pair\nraise exc') is False
