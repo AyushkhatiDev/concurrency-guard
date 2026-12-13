@@ -169,3 +169,7 @@ def test_handler_raises_assignment_value() -> None:
 def test_handler_conditional_raise_value() -> None:
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        saved = exc\n        raise (exc if flag else saved)')
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (exc if flag else ValueError())')
+
+
+def test_short_circuit_assignment_is_optional() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        if flag and (saved := exc): pass\n        raise saved')

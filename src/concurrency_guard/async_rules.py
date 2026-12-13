@@ -556,6 +556,15 @@ def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
         else:
             names.discard(expr.target.id)
         return original
+    if isinstance(expr, ast.BoolOp):
+        original = _exception_expression(expr.values[0], names)
+        possible = names.copy()
+        for part in expr.values[1:]:
+            value_original = _exception_expression(part, names)
+            possible.intersection_update(names)
+            original = original and value_original
+        names.intersection_update(possible)
+        return original
     if isinstance(expr, ast.IfExp):
         _exception_expression(expr.test, names)
         if isinstance(expr.test, ast.Constant):
