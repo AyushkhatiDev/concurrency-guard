@@ -1,4 +1,5 @@
 """Compare end-to-end async scan cost across branch counts and shared-session outcomes."""
+from functools import partial
 from statistics import median
 from timeit import repeat
 
@@ -16,7 +17,7 @@ def program(branches: int) -> str:
 def main() -> None:
     for branches in (0, 4, 16, 64):
         source = program(branches)
-        timings = repeat(lambda: scan_source_code(source), number=5, repeat=5)
+        timings = repeat(partial(scan_source_code, source), number=5, repeat=5)
         findings = sum(f.rule_id == "CG-031" for f in scan_source_code(source))
         print(f"{branches} branches: {median(timings) * 200:.3f} ms/scan, {findings} CG-031")
 

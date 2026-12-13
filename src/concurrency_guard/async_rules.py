@@ -543,8 +543,7 @@ def shared_sessions(
               and any(isinstance(n, ast.Name) and n.id in used_names and isinstance(n.ctx, (ast.Store, ast.Del))
                       for n in local_nodes(node))):
             decisions.append(node)
-        if 2 ** (len(decisions) + 1) > MAX_SESSION_PATHS:
-            break
+
     seen: set[tuple[ast.AST, ast.AST]] = set()
     escapes: set[tuple[ast.Call, ast.AST]] = set()
 
@@ -555,8 +554,12 @@ def shared_sessions(
 
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     parents.update((child, function) for child in ast.iter_child_nodes(function))
-    for mask in range(2 ** len(decisions)):
-        path = {n: bool(mask & (1 << index)) for index, n in enumerate(decisions)}
+    explicit = decisions[:MAX_SESSION_PATHS.bit_length() - 1]
+    for mask in range(1 << len(explicit)):
+        path = {n: bool(mask & (1 << index)) for index, n in enumerate(explicit)}
+        if not mask:
+            # Preserve the incoming identities even beyond the enumeration budget.
+            path.update(dict.fromkeys(decisions[len(explicit):], False))
         for site, name, evidence in _shared_sessions(function, aliases, symbols, path, parents, emit if on_escape else None):
             key = (site, evidence[0])
             if key not in seen:
