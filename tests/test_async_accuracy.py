@@ -253,3 +253,7 @@ def test_method_resolves_module_coroutine() -> None:
 
 def test_dynamic_decorator_replaces_coroutine() -> None:
     assert not reports('CG-035', '@wrap\nasync def work(): pass\nasync def job(db: AsyncSession):\n    work()')
+
+
+def test_wildcard_import_can_replace_coroutine() -> None:
+    assert not reports('CG-035', 'async def work(): pass\nfrom adapter import *\nasync def job(db: AsyncSession):\n    work()')

@@ -43,6 +43,9 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
         definitions = {n.name: n for n in scope.body if isinstance(n, ast.AsyncFunctionDef)
                        and n.name not in externally_bound and writes[n.name] == 1 and not n.decorator_list
                        and not any(isinstance(child, (ast.Yield, ast.YieldFrom)) for child in scope_nodes(n))}
+        if writes["*"]:
+            visible.clear()
+            definitions.clear()
         visible.update(definitions)
         for node in local:
             if isinstance(node, ast.ClassDef):
