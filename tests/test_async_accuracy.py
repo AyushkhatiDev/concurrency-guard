@@ -221,3 +221,8 @@ def test_match_subject_rebinds_exception() -> None:
 
 def test_bare_raise_survives_alias_overwrite() -> None:
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        exc = replacement\n        raise')
+
+
+def test_exception_chaining_does_not_propagate_original() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise ValueError() from exc')
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise exc from None')
