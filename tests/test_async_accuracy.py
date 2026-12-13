@@ -142,3 +142,7 @@ def test_wait_timeout_alias() -> None:
 
 def test_partial_wait_alias() -> None:
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias, other}, return_when=asyncio.FIRST_COMPLETED)')
+
+
+def test_stored_bound_session_method() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = db.execute(stmt)\n    b = db.flush()\n    await asyncio.gather(a,b)')
