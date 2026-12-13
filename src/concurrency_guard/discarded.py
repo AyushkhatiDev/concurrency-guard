@@ -11,6 +11,26 @@ from concurrency_guard.async_scope import scope_nodes
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
 
+def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    for stmt in body:
+        yield stmt
+        if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+            return
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant):
+            if isinstance(stmt, ast.If) or not stmt.test.value:
+                yield from reachable_statements(stmt.body if stmt.test.value else stmt.orelse)
+                continue
+        for _, field in ast.iter_fields(stmt):
+            if isinstance(field, list) and field:
+                if isinstance(field[0], ast.stmt):
+                    yield from reachable_statements(field)
+                elif isinstance(field[0], (ast.ExceptHandler, getattr(ast, "match_case", ast.ExceptHandler))):
+                    for clause in field:
+                        yield from reachable_statements(clause.body)
+
+
 def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
@@ -47,7 +67,7 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
             visible.clear()
             definitions.clear()
         visible.update(definitions)
-        for node in local:
+        for node in reachable_statements(scope.body):
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
                     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):

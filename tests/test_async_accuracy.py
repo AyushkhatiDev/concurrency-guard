@@ -296,3 +296,7 @@ def test_nested_coroutine_shadows_outer_sync() -> None:
 
 def test_explicit_call_consumption() -> None:
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    coro = work()\n    coro.close()')
+
+
+def test_unreachable_discard_after_return() -> None:
+    assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    return\n    work()')
