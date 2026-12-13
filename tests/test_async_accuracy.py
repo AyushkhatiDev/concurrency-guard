@@ -39,3 +39,8 @@ def test_match_capture_shadows_module() -> None:
 
 def test_module_definition_masks_cancelled_error() -> None:
     assert not reports('CG-033', 'class CancelledError(Exception): pass\nasync def job(db: AsyncSession):\n    try: await work()\n    except CancelledError:\n        pass')
+
+
+def test_dotted_asyncio_import() -> None:
+    assert reports('CG-031', 'import asyncio.tasks\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
+    assert not reports('CG-031', 'import foreign as asyncio\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
