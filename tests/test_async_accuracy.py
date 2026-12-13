@@ -192,3 +192,7 @@ def test_comprehension_conditional_exception_write() -> None:
 
 def test_handler_import_replaces_exception() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        import logging as exc\n        raise exc')
+
+
+def test_local_definition_replaces_exception() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        class exc(Exception): pass\n        raise exc')

@@ -625,6 +625,9 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 for alias in stmt.names:
                     names.discard(alias.asname or alias.name.partition(".")[0])
                 paths.add("next")
+            elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.discard(stmt.name)
+                paths.add("next")
             elif isinstance(stmt, ast.Expr):
                 _exception_expression(stmt.value, names)
                 paths.add("next")
