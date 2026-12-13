@@ -217,3 +217,7 @@ def test_match_subject_rebinds_exception() -> None:
 
     if sys.version_info >= (3, 10):
         assert reports("CG-033", "async def f():\n    try: await work()\n    except asyncio.CancelledError as exc:\n        match (exc := other):\n            case _: raise exc")
+
+
+def test_bare_raise_survives_alias_overwrite() -> None:
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        exc = replacement\n        raise')
