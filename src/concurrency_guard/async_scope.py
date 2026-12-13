@@ -27,4 +27,6 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             names[node.id] = ""
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names[node.name] = ""
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            names[node.name] = ""
     return names

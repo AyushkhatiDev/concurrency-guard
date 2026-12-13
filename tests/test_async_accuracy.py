@@ -19,3 +19,7 @@ def test_local_rebinding_masks_gather() -> None:
 
 def test_nested_definition_shadows_import() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    class asyncio: pass\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_handler_name_shadows_module() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    try: await f()\n    except Exception as asyncio:\n        await asyncio.gather(f(db), g(db))')
