@@ -20,6 +20,7 @@ from concurrency_guard.async_rules import (
     shared_sessions,
     swallowed_cancellation,
 )
+from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
@@ -2876,7 +2877,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         self.aliases, self.context_stack = {}, []
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
-            for handler in swallowed_cancellation(node, self.asyncio_aliases):
+            async_names = stable_names(node, self.asyncio_aliases)
+            for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,
                     "Exception handler can swallow asyncio cancellation.",
@@ -2897,7 +2899,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             for site, session, sites in shared_sessions(
-                node, self.asyncio_aliases, self.session_symbols, on_escape=add_escape,
+                node, async_names, self.session_symbols, on_escape=add_escape,
             ):
                 self._add(
                     "CG-031", site, node.name,

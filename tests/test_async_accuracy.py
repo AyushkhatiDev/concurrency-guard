@@ -1,0 +1,13 @@
+"""Behavioral regression cases for async rule precision."""
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def reports(rule: str, source: str) -> bool:
+    preamble = "import asyncio\nfrom sqlalchemy.ext.asyncio import AsyncSession\n"
+    return any(f.rule_id == rule for f in scan_source_code(preamble + source))
+
+
+def test_parameter_shadows_asyncio() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession, asyncio):\n    await asyncio.gather(f(db), g(db))')
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
