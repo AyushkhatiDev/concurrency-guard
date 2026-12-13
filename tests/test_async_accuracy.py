@@ -263,3 +263,10 @@ def test_discarded_evidence_points_to_definition_and_call() -> None:
     source = "async def cleanup(): pass\nasync def job():\n    cleanup()"
     finding, = [f for f in scan_source_code(source, filename="job.py") if f.rule_id == "CG-035"]
     assert [(s.file, s.line, s.column) for s in finding.evidence] == [("job.py", 1, 0), ("job.py", 3, 4)]
+
+
+def test_discarded_rule_guidance() -> None:
+    from concurrency_guard.explain import explain_rule
+
+    text = explain_rule("CG-035")
+    assert all(term in text for term in ("CWE-252", "await flush()", "Autofix: manual"))
