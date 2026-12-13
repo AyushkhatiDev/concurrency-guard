@@ -210,3 +210,10 @@ def test_assertion_interrupts_cancellation() -> None:
 def test_loop_target_overwrites_exception() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for exc in errors: pass\n        raise exc')
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in errors: pass\n        raise exc')
+
+
+def test_match_subject_rebinds_exception() -> None:
+    import sys
+
+    if sys.version_info >= (3, 10):
+        assert reports("CG-033", "async def f():\n    try: await work()\n    except asyncio.CancelledError as exc:\n        match (exc := other):\n            case _: raise exc")

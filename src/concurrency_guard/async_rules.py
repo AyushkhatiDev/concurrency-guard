@@ -639,6 +639,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                _exception_expression(stmt.subject, names)
                 continuing = []
                 for case in stmt.cases:
                     case_names = names.copy()
@@ -646,6 +647,8 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                         capture = getattr(pattern, "name", None) or getattr(pattern, "rest", None)
                         if isinstance(capture, str):
                             case_names.discard(capture)
+                    if case.guard:
+                        _exception_expression(case.guard, case_names)
                     case_paths = outcomes(case.body, case_names, original_active)
                     paths.update(case_paths)
                     if "next" in case_paths:
