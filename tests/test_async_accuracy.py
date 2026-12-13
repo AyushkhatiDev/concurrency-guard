@@ -78,3 +78,7 @@ def test_stored_coroutines_share_session() -> None:
 def test_stored_call_snapshots_arguments() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    old = db\n    db = AsyncSession()\n    await asyncio.gather(a, g(old))')
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    db = AsyncSession()\n    await asyncio.gather(a, g(db))')
+
+
+def test_gather_deduplicates_coroutine() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = a\n    await asyncio.gather(a, b)')
