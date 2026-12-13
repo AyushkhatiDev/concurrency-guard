@@ -91,3 +91,7 @@ def test_detached_stored_coroutine() -> None:
 def test_task_join_via_alias() -> None:
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await alias')
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        alias = other\n        await alias')
+
+
+def test_task_alias_survives_original_overwrite() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        task = other\n        await alias')
