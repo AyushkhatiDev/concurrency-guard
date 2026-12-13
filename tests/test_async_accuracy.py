@@ -35,3 +35,7 @@ def test_match_capture_shadows_module() -> None:
 
     if sys.version_info >= (3, 10):
         assert not reports("CG-031", "async def job(db: AsyncSession):\n    match obj:\n        case asyncio: await asyncio.gather(a(db), b(db))")
+
+
+def test_module_definition_masks_cancelled_error() -> None:
+    assert not reports('CG-033', 'class CancelledError(Exception): pass\nasync def job(db: AsyncSession):\n    try: await work()\n    except CancelledError:\n        pass')
