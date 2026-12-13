@@ -133,3 +133,8 @@ def test_zero_trip_async_iteration() -> None:
 
 def test_stored_coroutine_in_taskgroup() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = g(db)\n    async with asyncio.TaskGroup() as group:\n        group.create_task(a)\n        group.create_task(b)')
+
+
+def test_wait_timeout_alias() -> None:
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias}, timeout=1)')
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias}, timeout=None)')
