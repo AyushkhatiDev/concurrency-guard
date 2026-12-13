@@ -26,7 +26,9 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     shadowed = ({arg.arg for arg in [*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs,
                                       scope.args.vararg, scope.args.kwarg] if arg is not None}
                 if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else set())
-    for node in scope_nodes(scope):
+    nodes = list(scope_nodes(scope))
+    declarations = {node.target for node in nodes if isinstance(node, ast.AnnAssign) and node.value is None}
+    for node in nodes:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 local = alias.asname or alias.name.partition(".")[0]
@@ -36,7 +38,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
                     target = "." * node.level + (node.module or "") + "." + alias.name
                 imports.setdefault(local, set()).add(target if node in direct else "")
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            shadowed.add(node.id)
+            if node not in declarations or isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.id not in imports:
+                shadowed.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             shadowed.add(node.name)
         elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):

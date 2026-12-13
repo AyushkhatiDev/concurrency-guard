@@ -344,3 +344,7 @@ def test_break_in_cleanup_reaches_reraise() -> None:
 
 def test_stdlib_exception_alias_is_resolved() -> None:
     assert reports('CG-033', 'from builtins import BaseException as Root\nasync def job(db: AsyncSession):\n    try: await work()\n    except Root:\n        pass')
+
+
+def test_annotation_preserves_import() -> None:
+    assert reports('CG-031', 'asyncio: object\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
