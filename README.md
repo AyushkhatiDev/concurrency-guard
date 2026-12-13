@@ -41,6 +41,22 @@ Use `cguard scan . --strict-inputs` in CI to fail when an input cannot be read o
 
 Preview fixes with `cguard fix . --rule CG-025 --diff`. Review skipped findings manually, especially when an import would shadow a local name or a callback would capture a changing loop variable.
 
+### Find a coroutine that never runs
+
+CG-035 flags a known local coroutine called as a standalone statement. In the example below, `finish()` returns without flushing the queue.
+
+```python
+async def flush():
+    await queue.flush()
+
+async def finish():
+    flush()  # CG-035
+```
+
+Use `await flush()` when the caller needs the flush to finish. If the work should run concurrently, give the task a lifetime and decide who joins it. Run `cguard explain CG-035` for examples. The report links the coroutine definition to the discarded call. Decorated or dynamically resolved callables require manual review.
+
+CG-031 follows sessions captured by coroutine variables passed to `gather`. CG-034 follows local task aliases through a guaranteed join. Branch analysis explores up to 16 alternatives per function, so complex paths can still require review.
+
 ### Example
 
 Two requests can read the same wallet balance, each subtract an amount, and then overwrite each other’s update:
