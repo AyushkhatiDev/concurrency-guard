@@ -48,3 +48,12 @@ def test_file_cache_parity(tmp_path: Path) -> None:
     warm = scan(source, *options)
     assert cold["findings"] == warm["findings"] == uncached["findings"]
     assert cold["cache_misses"] == warm["cache_hits"] == 1
+
+
+def test_sqlite_invalidation(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    options = ("--cache-path", str(tmp_path / "scan.sqlite"))
+    assert scan(source, *options)["findings"] == scan(source, *options)["findings"]
+    source.write_text(SOURCE.replace("    flush()", "    await flush()"))
+    assert scan(source, *options, expected=0)["findings"] == []
