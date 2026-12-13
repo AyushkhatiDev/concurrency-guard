@@ -52,3 +52,7 @@ def test_local_import_restores_module() -> None:
 
 def test_comprehension_does_not_leak() -> None:
     assert reports('CG-031', 'values = [asyncio for asyncio in providers]\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_conditional_import_is_ambiguous() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    if flag:\n        from alternate import gather as launch\n    else:\n        from asyncio import gather as launch\n    await launch(a(db), b(db))')
