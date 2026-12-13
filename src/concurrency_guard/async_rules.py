@@ -143,30 +143,44 @@ def shared_sessions(
     parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
     escapes: set[tuple[ast.Call, ast.AST]] = set()
 
-    def joined(statements: list[ast.stmt], handle: str) -> bool | None:
+    def joined(statements: list[ast.stmt], live: set[str]) -> bool | None:
         """Return True for a join, False for an unsafe exit, None for fallthrough."""
         for stmt in statements:
             value = stmt.value if isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.Return)) else None
-            if handle in joined_task_names(value, aliases):
+            if live & joined_task_names(value, aliases):
                 return True
             if isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 return False
             if isinstance(stmt, ast.If):
                 if isinstance(stmt.test, ast.Constant):
                     branch = stmt.body if stmt.test.value else stmt.orelse
-                    outcome = joined(branch, handle)
+                    outcome = joined(branch, live)
                     if outcome is not None:
                         return outcome
                     continue
-                branches = (joined(stmt.body, handle), joined(stmt.orelse, handle))
+                left, right = live.copy(), live.copy()
+                branches = (joined(stmt.body, left), joined(stmt.orelse, right))
+                continuing = [state for state, outcome in zip((left, right), branches) if outcome is None]
+                if continuing:
+                    live.clear()
+                    live.update(set.intersection(*continuing))
                 if False in branches:
                     return False
                 if branches == (True, True):
                     return True
             elif isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue, ast.Try,
-                                   ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)) or any(isinstance(n, ast.Name) and n.id == handle
-                     and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(stmt)):
+                                   ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
                 return False
+            else:
+                source_is_task = isinstance(value, ast.Name) and value.id in live
+                writes = {n.id for n in local_nodes(stmt) if isinstance(n, ast.Name)
+                          and isinstance(n.ctx, (ast.Store, ast.Del))}
+                live.difference_update(writes)
+                if source_is_task and isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                    targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                    live.update(t.id for t in targets if isinstance(t, ast.Name))
+                if not live:
+                    return False
         return None
 
     def joined_before_exit(site: ast.Call, scope: ast.AsyncWith) -> bool:
@@ -187,12 +201,13 @@ def shared_sessions(
             return False
         if not isinstance(target, ast.Name):
             return False
+        live = {target.id}
         current: ast.AST = parent
         while current in parents:
             outer = parents[current]
             for _, statements in ast.iter_fields(outer):
                 if isinstance(statements, list) and current in statements:
-                    outcome = joined(statements[statements.index(current) + 1:], target.id)
+                    outcome = joined(statements[statements.index(current) + 1:], live)
                     if outcome is not None:
                         return outcome
             if outer is scope or not isinstance(outer, ast.If):

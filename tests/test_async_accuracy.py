@@ -86,3 +86,8 @@ def test_gather_deduplicates_coroutine() -> None:
 
 def test_detached_stored_coroutine() -> None:
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        work = f(db)\n        asyncio.create_task(work)')
+
+
+def test_task_join_via_alias() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await alias')
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        alias = other\n        await alias')
