@@ -155,3 +155,27 @@ def test_simulation_default_scope(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["simulate", str(source), "--format", "json"])
     assert result.exit_code == 0, result.output
     assert "No race conditions found to simulate" in result.output or json.loads(result.stdout)["simulated_findings"] == 0
+
+
+def test_diff_and_full_parity(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    source.write_text("async def flush(): pass\n")
+    (tmp_path / "unchanged.py").write_text(SOURCE)
+    git("add", ".")
+    git("commit", "-m", "base")
+    source.write_text(SOURCE)
+    git("add", "job.py")
+    git("commit", "-m", "discard")
+    full = scan(tmp_path, "--no-cache")
+    diff = scan(tmp_path, "--no-cache", "--diff-base", "HEAD~1")
+    assert diff["scanned_files"] == 1
+    assert diff["findings"] == [f for f in full["findings"] if Path(f["filename"]).name == "job.py"]
