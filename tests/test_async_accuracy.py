@@ -164,3 +164,8 @@ def test_handler_assignment_expression_as_value() -> None:
 def test_handler_raises_assignment_value() -> None:
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (saved := exc)')
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (exc := replacement)')
+
+
+def test_handler_conditional_raise_value() -> None:
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        saved = exc\n        raise (exc if flag else saved)')
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (exc if flag else ValueError())')

@@ -556,6 +556,16 @@ def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
         else:
             names.discard(expr.target.id)
         return original
+    if isinstance(expr, ast.IfExp):
+        _exception_expression(expr.test, names)
+        if isinstance(expr.test, ast.Constant):
+            return _exception_expression(expr.body if expr.test.value else expr.orelse, names)
+        left, right = names.copy(), names.copy()
+        original_left = _exception_expression(expr.body, left)
+        original_right = _exception_expression(expr.orelse, right)
+        names.clear()
+        names.update(left & right)
+        return original_left and original_right
     if isinstance(expr, ast.Lambda):
         return False
     for child in ast.iter_child_nodes(expr):
