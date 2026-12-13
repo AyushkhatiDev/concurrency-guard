@@ -572,7 +572,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 break
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
-                same = (stmt.exc is None and original_active) or isinstance(stmt.exc, ast.Name) and stmt.exc.id in names
+                same = original_active if stmt.exc is None else _exception_expression(stmt.exc, names)
                 paths.add("raise" if same else "stop")
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
                 if isinstance(stmt, ast.AnnAssign) and stmt.value is None:

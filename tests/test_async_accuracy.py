@@ -159,3 +159,8 @@ def test_handler_walrus_replaces_exception() -> None:
 
 def test_handler_assignment_expression_as_value() -> None:
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        saved = (alias := exc)\n        raise alias')
+
+
+def test_handler_raises_assignment_value() -> None:
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (saved := exc)')
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        raise (exc := replacement)')
