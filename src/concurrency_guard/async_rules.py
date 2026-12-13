@@ -621,6 +621,10 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                         names.difference_update(n.id for n in ast.walk(target)
                                                 if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
                 paths.add("next")
+            elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for alias in stmt.names:
+                    names.discard(alias.asname or alias.name.partition(".")[0])
+                paths.add("next")
             elif isinstance(stmt, ast.Expr):
                 _exception_expression(stmt.value, names)
                 paths.add("next")
