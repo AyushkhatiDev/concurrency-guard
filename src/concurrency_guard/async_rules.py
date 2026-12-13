@@ -119,8 +119,9 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     return set()
 
 
-def shared_sessions(
+def _shared_sessions(
     function: ast.AsyncFunctionDef, aliases: dict[str, str], symbols: dict[str, str],
+    decisions: dict[ast.AST, bool],
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     # Each binding carries its allocation site, including through local aliases.
@@ -356,6 +357,8 @@ def shared_sessions(
             walk(node.test)
             if isinstance(node.test, ast.Constant):
                 return walk_block(node.body if node.test.value else node.orelse)
+            if node in decisions:
+                return walk_block(node.body if decisions[node] else node.orelse)
             before = bindings.copy()
             before_groups = groups.copy()
             before_handles = handles.copy()
@@ -403,6 +406,8 @@ def shared_sessions(
                     del groups[name]
             return True
         if isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and not node.test.value:
+            return walk_block(node.orelse)
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) and decisions.get(node) is False:
             return walk_block(node.orelse)
         if isinstance(node, ast.AsyncWith):
             previous_scopes = scope_items.copy()
@@ -485,6 +490,43 @@ def shared_sessions(
 
     walk_block(function.body)
     yield from results
+
+
+MAX_SESSION_PATHS = 16
+
+
+def shared_sessions(
+    function: ast.AsyncFunctionDef, aliases: dict[str, str], symbols: dict[str, str],
+    on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
+) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
+    nodes = list(local_nodes(function))
+    if not any(isinstance(n, ast.Call) and qualified(n.func, aliases).rsplit(".", 1)[-1]
+               in {"create_task", "gather"} for n in nodes):
+        return
+    decisions: list[ast.AST] = []
+    for node in nodes:
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            decisions.append(node)
+        elif isinstance(node, (ast.If, ast.While)) and not isinstance(node.test, ast.Constant):
+            if any(isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(node)):
+                decisions.append(node)
+        if 2 ** (len(decisions) + 1) > MAX_SESSION_PATHS:
+            break
+    seen: set[tuple[ast.AST, ast.AST]] = set()
+    escapes: set[tuple[ast.Call, ast.AST]] = set()
+
+    def emit(site: ast.Call, name: str, origin: ast.AST, scope: ast.AsyncWith) -> None:
+        if on_escape and (site, origin) not in escapes:
+            escapes.add((site, origin))
+            on_escape(site, name, origin, scope)
+
+    for mask in range(2 ** len(decisions)):
+        path = {n: bool(mask & (1 << index)) for index, n in enumerate(decisions)}
+        for site, name, evidence in _shared_sessions(function, aliases, symbols, path, emit if on_escape else None):
+            key = (site, evidence[0])
+            if key not in seen:
+                seen.add(key)
+                yield site, name, evidence
 
 
 def async_lock_contexts(root: ast.AST) -> Iterator[tuple[ast.AsyncWith, list[str]]]:

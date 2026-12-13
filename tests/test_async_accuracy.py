@@ -113,3 +113,7 @@ def test_task_annotation_preserves_join() -> None:
 def test_inline_gather_waits_for_all_results() -> None:
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        await asyncio.gather(asyncio.create_task(f(db)), other(), return_exceptions=True)')
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        await asyncio.gather(asyncio.create_task(f(db)), other())')
+
+
+def test_zero_trip_loop_retains_session() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    for db in rows: pass\n    await asyncio.gather(f(db), g(db))')
