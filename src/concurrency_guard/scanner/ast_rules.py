@@ -712,7 +712,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
         self.blocking_imports = _io_bindings(tree.body) if isinstance(tree, ast.Module) else {}
-        self.asyncio_aliases = stable_names(tree, asyncio_names(tree)) if isinstance(tree, ast.Module) else {}
+        self.asyncio_aliases = asyncio_names(tree) if isinstance(tree, ast.Module) else {}
         self.filename = filename
         self.config = config
         self.project_graph = project_graph

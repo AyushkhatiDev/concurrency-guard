@@ -340,3 +340,7 @@ def test_discard_after_two_exiting_branches() -> None:
 def test_break_in_cleanup_reaches_reraise() -> None:
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in items:\n            if item: break\n        raise')
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in items:\n            if item: return\n        raise')
+
+
+def test_stdlib_exception_alias_is_resolved() -> None:
+    assert reports('CG-033', 'from builtins import BaseException as Root\nasync def job(db: AsyncSession):\n    try: await work()\n    except Root:\n        pass')

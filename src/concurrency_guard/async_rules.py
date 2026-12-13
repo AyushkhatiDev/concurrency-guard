@@ -4,6 +4,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator
 
+from concurrency_guard.async_scope import stable_names
+
 
 def local_nodes(root: ast.AST) -> Iterator[ast.AST]:
     for child in ast.iter_child_nodes(root):
@@ -13,21 +15,9 @@ def local_nodes(root: ast.AST) -> Iterator[ast.AST]:
 
 
 def asyncio_names(module: ast.AST) -> dict[str, str]:
-    names = {"asyncio": "asyncio"}
     if isinstance(module, ast.Module):
-        for stmt in module.body:
-            if isinstance(stmt, ast.Import):
-                for alias in stmt.names:
-                    if alias.name == "asyncio":
-                        names[alias.asname or alias.name] = "asyncio"
-            elif isinstance(stmt, ast.ImportFrom):
-                for alias in stmt.names:
-                    local = alias.asname or alias.name
-                    if stmt.module in {"asyncio", "asyncio.exceptions"} and stmt.level == 0:
-                        names[local] = f"asyncio.{alias.name}"
-                    elif local in names or local in {"CancelledError", "BaseException"}:
-                        names[local] = f"{'.' * stmt.level}{stmt.module or ''}.{alias.name}"
-    return names
+        return stable_names(module, {"asyncio": "asyncio"})
+    return {"asyncio": "asyncio"}
 
 
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
