@@ -554,12 +554,32 @@ def shared_sessions(
 
     parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
     parents.update((child, function) for child in ast.iter_child_nodes(function))
-    explicit = decisions[:MAX_SESSION_PATHS.bit_length() - 1]
+    parameters = {arg.arg for arg in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+                  if isinstance(arg.annotation, ast.Name) and arg.annotation.id == "bool"}
+    parameters.difference_update(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Del, ast.Store)))
+    predicates: dict[str, ast.AST] = {}
+    equivalent: dict[ast.AST, tuple[ast.AST, bool]] = {}
+    independent = []
+    for decision in decisions:
+        if isinstance(decision, ast.If):
+            test = decision.test
+            inverted = isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not)
+            operand = test.operand if isinstance(test, ast.UnaryOp) and inverted else test
+            if isinstance(operand, ast.Name) and operand.id in parameters:
+                first = predicates.setdefault(operand.id, decision)
+                if isinstance(first, ast.If) and first is not decision:
+                    equivalent[decision] = (first, inverted != isinstance(first.test, ast.UnaryOp))
+                    continue
+        independent.append(decision)
+    explicit = independent[:MAX_SESSION_PATHS.bit_length() - 1]
     for mask in range(1 << len(explicit)):
         path = {n: bool(mask & (1 << index)) for index, n in enumerate(explicit)}
         if not mask:
             # Preserve the incoming identities even beyond the enumeration budget.
-            path.update(dict.fromkeys(decisions[len(explicit):], False))
+            path.update(dict.fromkeys(independent[len(explicit):], False))
+        for decision, (first, inverted) in equivalent.items():
+            if first in path:
+                path[decision] = path[first] != inverted
         for site, name, evidence in _shared_sessions(function, aliases, symbols, path, parents, emit if on_escape else None):
             key = (site, evidence[0])
             if key not in seen:

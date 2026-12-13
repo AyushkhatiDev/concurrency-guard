@@ -356,3 +356,7 @@ def test_join_under_try_finally() -> None:
 
 def test_zero_assignment_path_survives_budget() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    alias = db\n    if flag0: alias = other0\n    if flag1: alias = other1\n    if flag2: alias = other2\n    if flag3: alias = other3\n    if flag4: alias = other4\n    if flag5: alias = other5\n    if flag6: alias = other6\n    if flag7: alias = other7\n    if flag8: alias = other8\n    if flag9: alias = other9\n    if flag10: alias = other10\n    if flag11: alias = other11\n    if flag12: alias = other12\n    if flag13: alias = other13\n    if flag14: alias = other14\n    if flag15: alias = other15\n    if flag16: alias = other16\n    if flag17: alias = other17\n    if flag18: alias = other18\n    if flag19: alias = other19\n    await asyncio.gather(f(alias),g(db))')
+
+
+def test_correlated_boolean_branches() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession, flag: bool):\n    a = other\n    b = other\n    if flag: a = db\n    if not flag: b = db\n    await asyncio.gather(f(a), g(b))')
