@@ -300,3 +300,8 @@ def test_explicit_call_consumption() -> None:
 
 def test_unreachable_discard_after_return() -> None:
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    return\n    work()')
+
+
+def test_nested_worker_inherits_scheduler_alias() -> None:
+    assert reports('CG-031', 'def outer():\n    from asyncio import gather as pair\n    async def job(db: AsyncSession):\n        await pair(f(db),g(db))')
+    assert not reports('CG-031', 'def outer(asyncio):\n    async def job(db: AsyncSession):\n        await asyncio.gather(f(db),g(db))')

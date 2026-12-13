@@ -2883,7 +2883,16 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         self.aliases, self.context_stack = {}, []
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
-            async_names = stable_names(node, self.asyncio_aliases)
+            async_names = self.asyncio_aliases
+            outer_functions = []
+            parent = self.parents.get(node)
+            while parent is not None:
+                if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    outer_functions.append(parent)
+                parent = self.parents.get(parent)
+            for enclosing in reversed(outer_functions):
+                async_names = stable_names(enclosing, async_names)
+            async_names = stable_names(node, async_names)
             for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,
