@@ -326,3 +326,8 @@ def test_keyword_taskgroup_coroutines() -> None:
 
 def test_keyword_detached_coroutine() -> None:
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as client:\n        asyncio.create_task(coro=f(client))')
+
+
+def test_unbounded_wait_for_join() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        await asyncio.wait_for(task, timeout=None)')
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        await asyncio.shield(task)')
