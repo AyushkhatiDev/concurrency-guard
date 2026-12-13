@@ -23,3 +23,8 @@ def test_nested_definition_shadows_import() -> None:
 
 def test_handler_name_shadows_module() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    try: await f()\n    except Exception as asyncio:\n        await asyncio.gather(f(db), g(db))')
+
+
+def test_function_local_gather_import() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    from asyncio import gather as together\n    await together(f(db), g(db))')
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    from foreign import gather as together\n    await together(f(db), g(db))')

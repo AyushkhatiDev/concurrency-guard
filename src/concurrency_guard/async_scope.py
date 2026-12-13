@@ -22,11 +22,25 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
         for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg]:
             if arg is not None:
                 names[arg.arg] = ""
+    direct = set(scope.body)
+    imports: dict[str, set[str]] = {}
+    shadowed = {name for name, target in names.items() if not target}
     for node in scope_nodes(scope):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                local = alias.asname or alias.name.partition(".")[0]
+                if isinstance(node, ast.Import):
+                    target = alias.name if alias.asname else local
+                else:
+                    target = "." * node.level + (node.module or "") + "." + alias.name
+                imports.setdefault(local, set()).add(target if node in direct else "")
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            names[node.id] = ""
+            shadowed.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names[node.name] = ""
+            shadowed.add(node.name)
         elif isinstance(node, ast.ExceptHandler) and node.name:
-            names[node.name] = ""
+            shadowed.add(node.name)
+    for name, targets in imports.items():
+        names[name] = next(iter(targets)) if len(targets) == 1 else ""
+    names.update(dict.fromkeys(shadowed, ""))
     return names
