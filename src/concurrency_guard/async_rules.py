@@ -119,6 +119,12 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
     return set()
 
 
+def task_coroutine(call: ast.Call) -> ast.expr | None:
+    if call.args:
+        return call.args[0]
+    return next((kw.value for kw in call.keywords if kw.arg == "coro"), None)
+
+
 def _shared_sessions(
     function: ast.AsyncFunctionDef, aliases: dict[str, str], symbols: dict[str, str],
     decisions: dict[ast.AST, bool],
@@ -286,9 +292,9 @@ def _shared_sessions(
             bindings[name.id] = ("unknown", name)
 
     def check_escape(site: ast.Call, group: ast.AsyncWith | None, group_name: str = "") -> None:
-        if on_escape is None or not site.args:
+        coroutine = task_coroutine(site)
+        if on_escape is None or coroutine is None:
             return
-        coroutine = site.args[0]
         if isinstance(coroutine, ast.Call):
             arguments = session_arguments(coroutine)
         elif isinstance(coroutine, ast.Name) and coroutine.id in bindings:
@@ -454,9 +460,11 @@ def _shared_sessions(
                     else:
                         record(node, coroutine, coroutine)
             elif (isinstance(node.func, ast.Attribute) and node.func.attr == "create_task"
-                  and isinstance(node.func.value, ast.Name) and node.func.value.id in groups and node.args):
+                  and isinstance(node.func.value, ast.Name) and node.func.value.id in groups):
                 group_name = node.func.value.id
-                record(groups[group_name], node, node.args[0])
+                scheduled = task_coroutine(node)
+                if scheduled is not None:
+                    record(groups[group_name], node, scheduled)
                 check_escape(node, groups[group_name], group_name)
         loop_history = history.copy() if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else None
         for field, value in ast.iter_fields(node):

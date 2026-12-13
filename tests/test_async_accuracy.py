@@ -318,3 +318,7 @@ def test_unrelated_branches_do_not_exhaust_session_budget() -> None:
 
 def test_session_instance_is_not_a_constructor() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    value = db()\n    await asyncio.gather(f(value),g(value))')
+
+
+def test_keyword_taskgroup_coroutines() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    async with asyncio.TaskGroup() as tg:\n        tg.create_task(coro=f(db))\n        tg.create_task(coro=g(db))')
