@@ -11,3 +11,7 @@ def reports(rule: str, source: str) -> bool:
 def test_parameter_shadows_asyncio() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession, asyncio):\n    await asyncio.gather(f(db), g(db))')
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_local_rebinding_masks_gather() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    asyncio = backend\n    await asyncio.gather(f(db), g(db))')
