@@ -505,6 +505,22 @@ def shared_sessions(
     if not any(isinstance(n, ast.Call) and qualified(n.func, aliases).rsplit(".", 1)[-1]
                in {"create_task", "gather"} for n in nodes):
         return
+    used_names = {n.id for item in nodes if isinstance(item, ast.Call)
+                  for n in ast.walk(item) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    sources: dict[str, set[str]] = {}
+    for item in nodes:
+        if isinstance(item, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and item.value is not None:
+            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+            reads = {n.id for n in ast.walk(item.value) if isinstance(n, ast.Name)}
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name):
+                        sources.setdefault(name.id, set()).update(reads)
+    pending = list(used_names)
+    while pending:
+        additional = sources.get(pending.pop(), set()) - used_names
+        used_names.update(additional)
+        pending.extend(additional)
     decisions: list[ast.AST] = []
     for node in nodes:
         if isinstance(node, (ast.For, ast.AsyncFor)):
@@ -513,7 +529,8 @@ def shared_sessions(
                     continue
             decisions.append(node)
         elif (isinstance(node, (ast.If, ast.While)) and not isinstance(node.test, ast.Constant)
-              and any(isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(node))):
+              and any(isinstance(n, ast.Name) and n.id in used_names and isinstance(n.ctx, (ast.Store, ast.Del))
+                      for n in local_nodes(node))):
             decisions.append(node)
         if 2 ** (len(decisions) + 1) > MAX_SESSION_PATHS:
             break
