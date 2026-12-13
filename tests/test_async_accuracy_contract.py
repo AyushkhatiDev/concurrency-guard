@@ -128,3 +128,13 @@ def test_manual_editor_action(tmp_path: Path) -> None:
 
     actions = generate_code_actions(source.as_uri(), SOURCE, [{"code": "CG-035", "range": {"start": {"line": 2}}}], {"start": {"line": 2}})
     assert actions == []
+
+
+def test_fixer_explains_manual_discarded_call() -> None:
+    from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+
+    result = apply_all_fixes_with_report(SOURCE, rules={"CG-035"})
+    skip, = result.skipped
+    assert (skip.rule_id, skip.lineno) == ("CG-035", 3)
+    assert not result.modified
+    assert result.code == SOURCE
