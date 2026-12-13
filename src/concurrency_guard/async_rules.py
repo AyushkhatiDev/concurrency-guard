@@ -132,7 +132,7 @@ def task_coroutine(call: ast.Call) -> ast.expr | None:
 
 def _shared_sessions(
     function: ast.AsyncFunctionDef, aliases: dict[str, str], symbols: dict[str, str],
-    decisions: dict[ast.AST, bool],
+    decisions: dict[ast.AST, bool], parents: dict[ast.AST, ast.AST],
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     # Each binding carries its allocation site, including through local aliases.
@@ -152,7 +152,6 @@ def _shared_sessions(
     groups: dict[str, ast.AsyncWith] = {}
     scope_items: dict[ast.AST, tuple[ast.AsyncWith, int]] = {}
     group_items: dict[ast.AsyncWith, dict[str, int]] = {}
-    parents = {child: node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
     escapes: set[tuple[ast.Call, ast.AST]] = set()
 
     def joined(statements: list[ast.stmt], live: set[str]) -> bool | None:
@@ -528,9 +527,9 @@ def shared_sessions(
             targets = item.targets if isinstance(item, ast.Assign) else [item.target]
             reads = {n.id for n in ast.walk(item.value) if isinstance(n, ast.Name)}
             for target in targets:
-                for name in ast.walk(target):
-                    if isinstance(name, ast.Name):
-                        sources.setdefault(name.id, set()).update(reads)
+                for bound in ast.walk(target):
+                    if isinstance(bound, ast.Name):
+                        sources.setdefault(bound.id, set()).update(reads)
     pending = list(used_names)
     while pending:
         additional = sources.get(pending.pop(), set()) - used_names
@@ -539,9 +538,9 @@ def shared_sessions(
     decisions: list[ast.AST] = []
     for node in nodes:
         if isinstance(node, (ast.For, ast.AsyncFor)):
-            if isinstance(node, ast.For) and isinstance(node.iter, (ast.List, ast.Tuple, ast.Set)):
-                if not any(isinstance(elt, ast.Starred) for elt in node.iter.elts):
-                    continue
+            if (isinstance(node, ast.For) and isinstance(node.iter, (ast.List, ast.Tuple, ast.Set))
+                    and not any(isinstance(elt, ast.Starred) for elt in node.iter.elts)):
+                continue
             decisions.append(node)
         elif (isinstance(node, (ast.If, ast.While)) and not isinstance(node.test, ast.Constant)
               and any(isinstance(n, ast.Name) and n.id in used_names and isinstance(n.ctx, (ast.Store, ast.Del))
@@ -557,9 +556,11 @@ def shared_sessions(
             escapes.add((site, origin))
             on_escape(site, name, origin, scope)
 
+    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    parents.update((child, function) for child in ast.iter_child_nodes(function))
     for mask in range(2 ** len(decisions)):
         path = {n: bool(mask & (1 << index)) for index, n in enumerate(decisions)}
-        for site, name, evidence in _shared_sessions(function, aliases, symbols, path, emit if on_escape else None):
+        for site, name, evidence in _shared_sessions(function, aliases, symbols, path, parents, emit if on_escape else None):
             key = (site, evidence[0])
             if key not in seen:
                 seen.add(key)
