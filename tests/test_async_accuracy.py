@@ -138,3 +138,7 @@ def test_stored_coroutine_in_taskgroup() -> None:
 def test_wait_timeout_alias() -> None:
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias}, timeout=1)')
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias}, timeout=None)')
+
+
+def test_partial_wait_alias() -> None:
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        alias = task\n        await asyncio.wait({alias, other}, return_when=asyncio.FIRST_COMPLETED)')
