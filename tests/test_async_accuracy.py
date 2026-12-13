@@ -178,3 +178,8 @@ def test_short_circuit_assignment_is_optional() -> None:
 def test_handler_call_argument_rebinding() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        log(value=(exc := other))\n        raise exc')
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        log(value=(alias := exc))\n        raise alias')
+
+
+def test_lambda_defaults_execute_in_handler() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        callback = lambda x=(exc := other): x\n        raise exc')
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        callback = lambda: (exc := other)\n        raise exc')

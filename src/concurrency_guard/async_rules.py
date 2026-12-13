@@ -576,6 +576,9 @@ def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
         names.update(left & right)
         return original_left and original_right
     if isinstance(expr, ast.Lambda):
+        for default in [*expr.args.defaults, *expr.args.kw_defaults]:
+            if default is not None:
+                _exception_expression(default, names)
         return False
     for child in ast.iter_child_nodes(expr):
         if isinstance(child, ast.expr):
