@@ -314,3 +314,7 @@ def test_literal_loop_trip_count() -> None:
 
 def test_unrelated_branches_do_not_exhaust_session_budget() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    if flag0: noise0 = 1\n    if flag1: noise1 = 1\n    if flag2: noise2 = 1\n    if flag3: noise3 = 1\n    if flag4: noise4 = 1\n    if flag5: noise5 = 1\n    if flag6: noise6 = 1\n    if flag7: noise7 = 1\n    if risky: source = db\n    else: source = other\n    a = source\n    await asyncio.gather(f(a),g(db))')
+
+
+def test_session_instance_is_not_a_constructor() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    value = db()\n    await asyncio.gather(f(value),g(value))')

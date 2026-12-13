@@ -268,6 +268,8 @@ def _shared_sessions(
             callee = qualified(value.func, {})
             root = callee.split(".")[0]
             kind = bindings[root][0] if root in bindings else session_kind(value.func, symbols)
+            if root in bindings and kind == "session":
+                kind = "unknown"
             if kind in {"session", "factory", "maker"} and (root not in bindings or "." not in callee):
                 binding = ("factory" if kind == "maker" else "session", name)
             if binding is None:
