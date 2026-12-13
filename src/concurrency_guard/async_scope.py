@@ -11,6 +11,10 @@ def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> I
     while pending:
         node = pending.pop()
         yield node
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            # Iteration variables belong to the implicit comprehension scope.
+            yield from (child for child in ast.walk(node) if isinstance(child, ast.NamedExpr))
+            continue
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             pending.extend(reversed(list(ast.iter_child_nodes(node))))
 
@@ -35,6 +39,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             shadowed.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             shadowed.add(node.name)
+        elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
+            shadowed.add(node.target.id)
         elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
             capture = getattr(node, "name", None) or getattr(node, "rest", None)
             if capture:

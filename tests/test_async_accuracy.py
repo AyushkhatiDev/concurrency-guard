@@ -48,3 +48,7 @@ def test_dotted_asyncio_import() -> None:
 
 def test_local_import_restores_module() -> None:
     assert reports('CG-031', 'asyncio = foreign\nasync def job(db: AsyncSession):\n    import asyncio\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_comprehension_does_not_leak() -> None:
+    assert reports('CG-031', 'values = [asyncio for asyncio in providers]\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
