@@ -878,7 +878,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         """Collect module shared state and thread entry points before functions."""
         for call, target, caller in discarded_calls(node):
             self._add("CG-035", call, caller, f"Coroutine '{target.name}' is called and discarded.",
-                      "Await the call or explicitly schedule and manage the task.")
+                      "Await the call or explicitly schedule and manage the task.",
+                      evidence=[EvidenceStep(self.filename, target.lineno, target.col_offset, "Coroutine definition"),
+                                EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:

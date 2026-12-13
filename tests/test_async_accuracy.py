@@ -257,3 +257,9 @@ def test_dynamic_decorator_replaces_coroutine() -> None:
 
 def test_wildcard_import_can_replace_coroutine() -> None:
     assert not reports('CG-035', 'async def work(): pass\nfrom adapter import *\nasync def job(db: AsyncSession):\n    work()')
+
+
+def test_discarded_evidence_points_to_definition_and_call() -> None:
+    source = "async def cleanup(): pass\nasync def job():\n    cleanup()"
+    finding, = [f for f in scan_source_code(source, filename="job.py") if f.rule_id == "CG-035"]
+    assert [(s.file, s.line, s.column) for s in finding.evidence] == [("job.py", 1, 0), ("job.py", 3, 4)]
