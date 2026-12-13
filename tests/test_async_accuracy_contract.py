@@ -119,3 +119,12 @@ def test_editor_related_information(tmp_path: Path) -> None:
     diag = diagnostic_to_dict(finding_to_diagnostic(finding, text.splitlines(), source.as_uri()))
     assert diag["range"]["start"] == {"line": 2, "character": 10}
     assert [step["location"]["range"]["start"]["line"] for step in diag["relatedInformation"]] == [0, 2]
+
+
+def test_manual_editor_action(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    from concurrency_guard.lsp import generate_code_actions
+
+    actions = generate_code_actions(source.as_uri(), SOURCE, [{"code": "CG-035", "range": {"start": {"line": 2}}}], {"start": {"line": 2}})
+    assert actions == []
