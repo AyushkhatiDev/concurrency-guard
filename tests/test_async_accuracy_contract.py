@@ -147,3 +147,11 @@ def test_fix_write_is_manual(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert source.read_text() == SOURCE
     assert not json.loads(result.stdout)["files"][0]["fixed_rules"]
+
+
+def test_simulation_default_scope(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["simulate", str(source), "--format", "json"])
+    assert result.exit_code == 0, result.output
+    assert "No race conditions found to simulate" in result.output or json.loads(result.stdout)["simulated_findings"] == 0
