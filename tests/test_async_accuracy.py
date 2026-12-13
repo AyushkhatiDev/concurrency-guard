@@ -125,3 +125,7 @@ def test_exclusive_session_aliases() -> None:
 
 def test_branch_dependent_session_alias() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    if flag: alias = db\n    else: alias = AsyncSession()\n    await asyncio.gather(f(alias),g(db))')
+
+
+def test_zero_trip_async_iteration() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    async for db in stream: pass\n    await asyncio.gather(f(db), g(db))')
