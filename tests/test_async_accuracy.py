@@ -348,3 +348,7 @@ def test_stdlib_exception_alias_is_resolved() -> None:
 
 def test_annotation_preserves_import() -> None:
     assert reports('CG-031', 'asyncio: object\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_join_under_try_finally() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        try: await other()\n        finally: await task')

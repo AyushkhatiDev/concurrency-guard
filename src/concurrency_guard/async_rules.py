@@ -152,6 +152,13 @@ def _shared_sessions(
                 return True
             if isinstance(stmt, ast.AnnAssign) and stmt.value is None and isinstance(stmt.target, ast.Name):
                 continue
+            if isinstance(stmt, ast.Try) and stmt.finalbody:
+                writes = {n.id for block in [stmt.body, stmt.orelse, *(h.body for h in stmt.handlers)]
+                          for inner in block for n in ast.walk(inner)
+                          if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
+                writes.update(h.name for h in stmt.handlers if h.name)
+                if joined(stmt.finalbody, live - writes) is True:
+                    return True
             if isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 return False
             if isinstance(stmt, ast.If):
