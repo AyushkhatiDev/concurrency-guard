@@ -580,6 +580,8 @@ def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
     for child in ast.iter_child_nodes(expr):
         if isinstance(child, ast.expr):
             _exception_expression(child, names)
+        elif isinstance(child, ast.keyword):
+            _exception_expression(child.value, names)
     return False
 
 
@@ -608,6 +610,9 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                     elif isinstance(target, (ast.List, ast.Tuple)):
                         names.difference_update(n.id for n in ast.walk(target)
                                                 if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
+                paths.add("next")
+            elif isinstance(stmt, ast.Expr):
+                _exception_expression(stmt.value, names)
                 paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
                 paths.add("stop")
