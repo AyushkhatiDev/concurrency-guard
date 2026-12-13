@@ -88,3 +88,13 @@ def test_baseline_line_drift(tmp_path: Path) -> None:
     payload = scan(tmp_path, "--baseline", str(baseline), "--no-cache", expected=0)
     assert payload["baseline"]["baselined_count"] == 1
     assert not payload["findings"]
+
+
+def test_strict_outputs_recover(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    source.write_text("async def unfinished(")
+    result = CliRunner().invoke(app, ["scan", str(source), "--strict-inputs", "--no-cache"])
+    assert result.exit_code == 2
+    source.write_text(SOURCE)
+    assert scan(source, "--strict-inputs", "--no-cache")["findings_count"] == 1
