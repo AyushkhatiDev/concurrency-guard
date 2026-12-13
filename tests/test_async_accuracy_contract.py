@@ -76,3 +76,15 @@ def test_inline_discard_suppression(tmp_path: Path) -> None:
     assert scan(source, "--no-cache", expected=0)["findings"] == []
     source.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-033]\n")
     assert scan(source, "--no-cache")["findings_count"] == 1
+
+
+def test_baseline_line_drift(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    baseline = tmp_path / "baseline.json"
+    result = CliRunner().invoke(app, ["baseline", "create", str(tmp_path), "-o", str(baseline)])
+    assert result.exit_code == 0, result.output
+    source.write_text("# shifted\n" + SOURCE)
+    payload = scan(tmp_path, "--baseline", str(baseline), "--no-cache", expected=0)
+    assert payload["baseline"]["baselined_count"] == 1
+    assert not payload["findings"]
