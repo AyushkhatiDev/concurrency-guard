@@ -64,3 +64,7 @@ def test_nested_import_is_isolated() -> None:
 
 def test_keyword_only_exception_class() -> None:
     assert not reports('CG-033', 'async def job(*, CancelledError):\n    try: await work()\n    except CancelledError:\n        pass')
+
+
+def test_function_local_exception_import() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    from asyncio.exceptions import CancelledError as Stop\n    try: await work()\n    except Stop: pass')
