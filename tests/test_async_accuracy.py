@@ -104,3 +104,7 @@ def test_branch_local_task_alias() -> None:
 
 def test_chained_task_launch_assignment() -> None:
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        first = task = asyncio.create_task(f(db))\n        await first')
+
+
+def test_task_annotation_preserves_join() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        task: object\n        await task')
