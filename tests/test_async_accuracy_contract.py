@@ -98,3 +98,11 @@ def test_strict_outputs_recover(tmp_path: Path) -> None:
     assert result.exit_code == 2
     source.write_text(SOURCE)
     assert scan(source, "--strict-inputs", "--no-cache")["findings_count"] == 1
+
+
+def test_explain_cli(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["explain", "cg-035"])
+    assert result.exit_code == 0
+    assert all(s in result.stdout for s in ("CWE-252", "Unsafe example", "Safe example", "Autofix: manual"))
