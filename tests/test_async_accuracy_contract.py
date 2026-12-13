@@ -67,3 +67,12 @@ def test_parallel_scan_parity(tmp_path: Path) -> None:
     parallel = scan(tmp_path, "--no-cache", "--jobs", "2")
     assert single["findings"] == parallel["findings"]
     assert len(single["findings"]) == 2
+
+
+def test_inline_discard_suppression(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    source.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-035]\n")
+    assert scan(source, "--no-cache", expected=0)["findings"] == []
+    source.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-033]\n")
+    assert scan(source, "--no-cache")["findings_count"] == 1
