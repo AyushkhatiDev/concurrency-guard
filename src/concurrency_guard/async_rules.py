@@ -204,6 +204,15 @@ def shared_sessions(
     handles: dict[str, ast.Call] = {}
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
+    captured: dict[ast.Call, list[tuple[str, ast.AST]]] = {}
+
+    def session_arguments(call: ast.Call) -> list[tuple[str, ast.AST]]:
+        args = [*call.args, *(kw.value for kw in call.keywords)]
+        if isinstance(call.func, ast.Attribute):
+            args.append(call.func.value)
+        return [(arg.id, bindings[arg.id][1]) for arg in args if isinstance(arg, ast.Name)
+                and arg.id in bindings and bindings[arg.id][0] == "session"]
+
     def bind(name: ast.expr, value: ast.expr | None) -> None:
         if isinstance(name, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
             if len(name.elts) == len(value.elts) and all(isinstance(x, ast.Name) for x in name.elts):
@@ -238,6 +247,11 @@ def shared_sessions(
             kind = bindings[root][0] if root in bindings else session_kind(value.func, symbols)
             if kind in {"session", "factory", "maker"} and (root not in bindings or "." not in callee):
                 binding = ("factory" if kind == "maker" else "session", name)
+            if binding is None:
+                arguments = session_arguments(value)
+                if arguments:
+                    captured[value] = arguments
+                    binding = ("awaitable", value)
             if (isinstance(value.func, ast.Attribute) and isinstance(value.func.value, ast.Name)
                     and value.func.attr == "create_task" and value.func.value.id in groups):
                 handles[name.id] = value
@@ -271,22 +285,25 @@ def shared_sessions(
             on_escape(site, arg.id, origin, scope)
 
     def record(owner: ast.AST, site: ast.AST, coroutine: ast.expr) -> None:
-        if not isinstance(coroutine, ast.Call):
+        if isinstance(coroutine, ast.Name) and coroutine.id in bindings:
+            kind, origin = bindings[coroutine.id]
+            if kind != "awaitable" or not isinstance(origin, ast.Call):
+                return
+            arguments = captured[origin]
+            if site is coroutine:
+                site = origin
+        elif isinstance(coroutine, ast.Call):
+            arguments = session_arguments(coroutine)
+        else:
             return
-        args = [*coroutine.args, *(kw.value for kw in coroutine.keywords)]
-        if isinstance(coroutine.func, ast.Attribute):
-            args.append(coroutine.func.value)
-        for arg in args:
-            if not isinstance(arg, ast.Name) or arg.id not in bindings:
-                continue
-            kind, origin = bindings[arg.id]
+        for name, origin in arguments:
             key = (owner, origin)
-            if kind != "session" or key in reported:
+            if key in reported:
                 continue
             prior = history.setdefault(key, [])
             for other, conditions in prior:
                 if other is not site and all(guards.get(k, v) == v for k, v in conditions.items()):
-                    results.append((owner, arg.id, (origin, other, site)))
+                    results.append((owner, name, (origin, other, site)))
                     reported.add(key)
                     break
             if not prior or prior[-1][0] is not site:

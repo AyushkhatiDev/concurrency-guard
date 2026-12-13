@@ -68,3 +68,8 @@ def test_keyword_only_exception_class() -> None:
 
 def test_function_local_exception_import() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    from asyncio.exceptions import CancelledError as Stop\n    try: await work()\n    except Stop: pass')
+
+
+def test_stored_coroutines_share_session() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = g(db)\n    await asyncio.gather(a,b)')
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = g(AsyncSession())\n    await asyncio.gather(a,b)')
