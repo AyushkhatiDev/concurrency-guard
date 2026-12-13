@@ -117,3 +117,7 @@ def test_inline_gather_waits_for_all_results() -> None:
 
 def test_zero_trip_loop_retains_session() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    for db in rows: pass\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_exclusive_session_aliases() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    other = AsyncSession()\n    if flag:\n        a, b = db, other\n    else:\n        a, b = other, db\n    await asyncio.gather(f(a),g(b))')
