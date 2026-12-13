@@ -270,3 +270,7 @@ def test_discarded_rule_guidance() -> None:
 
     text = explain_rule("CG-035")
     assert all(term in text for term in ("CWE-252", "await flush()", "Autofix: manual"))
+
+
+def test_returning_coroutine_transfers_ownership() -> None:
+    assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    return work()')
