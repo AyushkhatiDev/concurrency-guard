@@ -657,6 +657,15 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if continuing:
                     names.clear()
                     names.update(set.intersection(*continuing))
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                _exception_expression(stmt.iter, names)
+                loop_names = names.copy()
+                loop_names.difference_update(n.id for n in ast.walk(stmt.target)
+                                             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+                loop_paths = outcomes(stmt.body, loop_names, original_active)
+                paths.update(loop_paths - {"next"})
+                names.intersection_update(loop_names)
+                paths.update(outcomes(stmt.orelse, names, original_active))
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 paths.update(outcomes(stmt.orelse, names, original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):

@@ -205,3 +205,8 @@ def test_context_expression_rebinds_exception() -> None:
 def test_assertion_interrupts_cancellation() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        assert False\n        raise')
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        assert True\n        raise')
+
+
+def test_loop_target_overwrites_exception() -> None:
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for exc in errors: pass\n        raise exc')
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in errors: pass\n        raise exc')
