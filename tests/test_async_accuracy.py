@@ -249,3 +249,7 @@ def test_global_coroutine_can_be_replaced() -> None:
 def test_method_resolves_module_coroutine() -> None:
     assert reports('CG-035', 'async def work(): pass\nclass Handler:\n    async def run(self): work()')
     assert not reports('CG-035', 'class Handler:\n    async def work(self): pass\n    async def run(self): self.work()')
+
+
+def test_dynamic_decorator_replaces_coroutine() -> None:
+    assert not reports('CG-035', '@wrap\nasync def work(): pass\nasync def job(db: AsyncSession):\n    work()')

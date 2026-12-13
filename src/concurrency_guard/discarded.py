@@ -12,6 +12,8 @@ Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
 
 def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
+        return
     externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
                         for name in node.names}
 
