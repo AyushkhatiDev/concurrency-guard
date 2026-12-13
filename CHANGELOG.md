@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- Detect discarded calls to local async functions (CG-035), with definition and call-site evidence and manual guidance.
-- Improve session sharing and lifetime checks across saved coroutines, task aliases, branch-dependent identities and guaranteed joins.
-- Follow exception identity through walrus expressions, cleanup and nested scopes. Distinguish shadowed names from standard asyncio APIs.
+## 4.4.0
+
+- CG-035 detects discarded calls to local coroutine functions. Reports point to the definition and call site, with manual guidance on awaiting the call or scheduling and joining a task.
+- Resolve asyncio names across lexical scopes and follow sessions captured by saved coroutines. Recognize task aliases and guaranteed joins when checking session lifetimes.
+- Explore up to 16 paths per function when checking session sharing, including paths where loops run zero times or a conditional assignment never executes.
+- Track cancellation exception identity through assignment expressions, branches, and cleanup to distinguish re-raises from replacements.
+- Verified with 765 passing engine tests.
 
 ## 4.3.9
 

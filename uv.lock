@@ -233,7 +233,7 @@ wheels = [
 
 [[package]]
 name = "concurrency-guard"
-version = "4.3.9"
+version = "4.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
