@@ -22,6 +22,7 @@ from concurrency_guard.async_rules import (
 )
 from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
+from concurrency_guard.discarded import discarded_calls
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -875,6 +876,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
+        for call, target, caller in discarded_calls(node):
+            self._add("CG-035", call, caller, f"Coroutine '{target.name}' is called and discarded.",
+                      "Await the call or explicitly schedule and manage the task.")
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:

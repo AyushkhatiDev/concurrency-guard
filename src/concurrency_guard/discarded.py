@@ -1,0 +1,43 @@
+"""High-confidence detection of discarded, statically known coroutine objects."""
+from __future__ import annotations
+
+import ast
+from collections import Counter
+from collections.abc import Iterator
+from typing import Union
+
+from concurrency_guard.async_scope import scope_nodes
+
+Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
+
+
+def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+        local = list(scope_nodes(scope))
+        writes: Counter[str] = Counter()
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = scope.args
+            writes.update(arg.arg for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs,
+                                              args.vararg, args.kwarg] if arg is not None)
+        for node in local:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                writes[node.name] += 1
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                writes[node.id] += 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                writes.update(alias.asname or alias.name.partition(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                writes[node.name] += 1
+        visible = {name: target for name, target in inherited.items() if not writes[name]}
+        definitions = {n.name: n for n in scope.body if isinstance(n, ast.AsyncFunctionDef)
+                       and writes[n.name] == 1 and not n.decorator_list}
+        visible.update(definitions)
+        for node in local:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield from inspect(node, visible)
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
+                target = visible.get(node.value.func.id)
+                if target and (target.name not in definitions or target.lineno < node.lineno):
+                    yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+
+    yield from inspect(module, {})
