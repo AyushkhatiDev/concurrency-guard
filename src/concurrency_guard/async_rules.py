@@ -675,7 +675,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 _exception_expression(stmt.value, names)
                 paths.add("next")
             elif isinstance(stmt, (ast.Return, ast.Break, ast.Continue)):
-                paths.add("stop")
+                paths.add("break" if isinstance(stmt, ast.Break) else "continue" if isinstance(stmt, ast.Continue) else "stop")
             elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
                 _exception_expression(stmt.subject, names)
                 continuing = []
@@ -704,9 +704,17 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 loop_names.difference_update(n.id for n in ast.walk(stmt.target)
                                              if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
                 loop_paths = outcomes(stmt.body, loop_names, original_active)
-                paths.update(loop_paths - {"next"})
+                paths.update(loop_paths - {"next", "break", "continue"})
+                if "break" in loop_paths:
+                    paths.add("next")
                 names.intersection_update(loop_names)
-                paths.update(outcomes(stmt.orelse, names, original_active))
+                other_names = names.copy()
+                paths.update(outcomes(stmt.orelse, other_names, original_active))
+                if "break" in loop_paths:
+                    names.intersection_update(other_names)
+                else:
+                    names.clear()
+                    names.update(other_names)
             elif isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 paths.update(outcomes(stmt.orelse, names, original_active))
             elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):

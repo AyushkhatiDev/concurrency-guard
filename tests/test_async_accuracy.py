@@ -335,3 +335,8 @@ def test_unbounded_wait_for_join() -> None:
 
 def test_discard_after_two_exiting_branches() -> None:
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    if flag: return\n    else: raise RuntimeError()\n    work()')
+
+
+def test_break_in_cleanup_reaches_reraise() -> None:
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in items:\n            if item: break\n        raise')
+    assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        for item in items:\n            if item: return\n        raise')
