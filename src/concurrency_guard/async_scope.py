@@ -17,14 +17,11 @@ def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> I
 
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
     names = inherited.copy()
-    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        args = scope.args
-        for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg]:
-            if arg is not None:
-                names[arg.arg] = ""
     direct = set(scope.body)
     imports: dict[str, set[str]] = {}
-    shadowed = {name for name, target in names.items() if not target}
+    shadowed = ({arg.arg for arg in [*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs,
+                                      scope.args.vararg, scope.args.kwarg] if arg is not None}
+                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else set())
     for node in scope_nodes(scope):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:

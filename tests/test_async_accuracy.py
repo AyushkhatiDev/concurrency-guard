@@ -44,3 +44,7 @@ def test_module_definition_masks_cancelled_error() -> None:
 def test_dotted_asyncio_import() -> None:
     assert reports('CG-031', 'import asyncio.tasks\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
     assert not reports('CG-031', 'import foreign as asyncio\nasync def job(db: AsyncSession):\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_local_import_restores_module() -> None:
+    assert reports('CG-031', 'asyncio = foreign\nasync def job(db: AsyncSession):\n    import asyncio\n    await asyncio.gather(f(db), g(db))')
