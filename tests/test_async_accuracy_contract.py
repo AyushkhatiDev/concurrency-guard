@@ -138,3 +138,12 @@ def test_fixer_explains_manual_discarded_call() -> None:
     assert (skip.rule_id, skip.lineno) == ("CG-035", 3)
     assert not result.modified
     assert result.code == SOURCE
+
+
+def test_fix_write_is_manual(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["fix", str(source), "-r", "CG-035", "--write", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    assert source.read_text() == SOURCE
+    assert not json.loads(result.stdout)["files"][0]["fixed_rules"]
