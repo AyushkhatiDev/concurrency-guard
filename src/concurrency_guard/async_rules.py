@@ -407,6 +407,8 @@ def _shared_sessions(
             return True
         if isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and not node.test.value:
             return walk_block(node.orelse)
+        if isinstance(node, ast.For) and isinstance(node.iter, (ast.List, ast.Tuple, ast.Set)) and not node.iter.elts:
+            return walk_block(node.orelse)
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) and decisions.get(node) is False:
             return walk_block(node.orelse)
         if isinstance(node, ast.AsyncWith):
@@ -506,10 +508,13 @@ def shared_sessions(
     decisions: list[ast.AST] = []
     for node in nodes:
         if isinstance(node, (ast.For, ast.AsyncFor)):
+            if isinstance(node, ast.For) and isinstance(node.iter, (ast.List, ast.Tuple, ast.Set)):
+                if not any(isinstance(elt, ast.Starred) for elt in node.iter.elts):
+                    continue
             decisions.append(node)
-        elif isinstance(node, (ast.If, ast.While)) and not isinstance(node.test, ast.Constant):
-            if any(isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(node)):
-                decisions.append(node)
+        elif (isinstance(node, (ast.If, ast.While)) and not isinstance(node.test, ast.Constant)
+              and any(isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in local_nodes(node))):
+            decisions.append(node)
         if 2 ** (len(decisions) + 1) > MAX_SESSION_PATHS:
             break
     seen: set[tuple[ast.AST, ast.AST]] = set()

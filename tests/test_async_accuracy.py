@@ -305,3 +305,8 @@ def test_unreachable_discard_after_return() -> None:
 def test_nested_worker_inherits_scheduler_alias() -> None:
     assert reports('CG-031', 'def outer():\n    from asyncio import gather as pair\n    async def job(db: AsyncSession):\n        await pair(f(db),g(db))')
     assert not reports('CG-031', 'def outer(asyncio):\n    async def job(db: AsyncSession):\n        await asyncio.gather(f(db),g(db))')
+
+
+def test_literal_loop_trip_count() -> None:
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    for db in [other]: pass\n    await asyncio.gather(f(db), g(db))')
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    for db in []: pass\n    await asyncio.gather(f(db), g(db))')
