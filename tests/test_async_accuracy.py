@@ -56,3 +56,7 @@ def test_comprehension_does_not_leak() -> None:
 
 def test_conditional_import_is_ambiguous() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    if flag:\n        from alternate import gather as launch\n    else:\n        from asyncio import gather as launch\n    await launch(a(db), b(db))')
+
+
+def test_nested_import_is_isolated() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    def helper():\n        import other as asyncio\n    await asyncio.gather(f(db), g(db))')
