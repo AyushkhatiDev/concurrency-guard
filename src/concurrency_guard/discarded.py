@@ -12,6 +12,9 @@ Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
 
 def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
+                        for name in node.names}
+
     def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
         local = list(scope_nodes(scope))
         writes: Counter[str] = Counter()
@@ -36,7 +39,7 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                 writes[node.name] += 1
         visible = {name: target for name, target in inherited.items() if not writes[name]}
         definitions = {n.name: n for n in scope.body if isinstance(n, ast.AsyncFunctionDef)
-                       and writes[n.name] == 1 and not n.decorator_list
+                       and n.name not in externally_bound and writes[n.name] == 1 and not n.decorator_list
                        and not any(isinstance(child, (ast.Yield, ast.YieldFrom)) for child in scope_nodes(n))}
         visible.update(definitions)
         for node in local:

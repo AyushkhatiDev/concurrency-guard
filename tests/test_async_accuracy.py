@@ -240,3 +240,7 @@ def test_async_generator_is_not_coroutine() -> None:
 
 def test_comprehension_walrus_masks_coroutine() -> None:
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    items = [(work := fn) for fn in items]\n    work()')
+
+
+def test_global_coroutine_can_be_replaced() -> None:
+    assert not reports('CG-035', 'async def work(): pass\ndef install():\n    global work\n    work = callback\nasync def job(db: AsyncSession):\n    work()')
