@@ -26,6 +26,12 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                 writes[node.id] += 1
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 writes.update(alias.asname or alias.name.partition(".")[0] for alias in node.names)
+            elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
+                writes[node.target.id] += 1
+            elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
+                capture = getattr(node, "name", None) or getattr(node, "rest", None)
+                if capture:
+                    writes[capture] += 1
             elif isinstance(node, ast.ExceptHandler) and node.name:
                 writes[node.name] += 1
         visible = {name: target for name, target in inherited.items() if not writes[name]}
