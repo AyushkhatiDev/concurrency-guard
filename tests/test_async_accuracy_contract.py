@@ -37,3 +37,14 @@ def test_sarif_discarded_flow(tmp_path: Path) -> None:
     locations = finding["codeFlows"][0]["threadFlows"][0]["locations"]
     assert [loc["location"]["physicalLocation"]["region"]["startLine"] for loc in locations] == [1, 3]
     assert any(rule["id"] == "CG-035" for rule in run["tool"]["driver"]["rules"])
+
+
+def test_file_cache_parity(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    options = ("--cache-dir", str(tmp_path / "cache"))
+    uncached = scan(source, "--no-cache")
+    cold = scan(source, *options)
+    warm = scan(source, *options)
+    assert cold["findings"] == warm["findings"] == uncached["findings"]
+    assert cold["cache_misses"] == warm["cache_hits"] == 1
