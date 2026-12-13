@@ -580,7 +580,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                     continue
                 targets = (stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target])
                 value = stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign)) else None
-                original = isinstance(value, ast.Name) and value.id in names
+                original = value is not None and _exception_expression(value, names)
                 for target in targets:
                     if isinstance(target, ast.Name):
                         names.discard(target.id)

@@ -155,3 +155,7 @@ def test_stored_keyword_session() -> None:
 def test_handler_walrus_replaces_exception() -> None:
     assert reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        if (exc := ValueError()): pass\n        raise exc')
     assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        if (saved := exc): pass\n        raise saved')
+
+
+def test_handler_assignment_expression_as_value() -> None:
+    assert not reports('CG-033', 'async def job(db: AsyncSession):\n    try: await work()\n    except asyncio.CancelledError as exc:\n        saved = (alias := exc)\n        raise alias')
