@@ -1068,6 +1068,7 @@ def apply_all_fixes_with_report(
             "CG-022",
             "CG-025",
             "CG-033",
+            "CG-035",
         }
     current_code = source_code
     applied: list[tuple[str, str]] = []
@@ -1360,6 +1361,13 @@ def apply_all_fixes_with_report(
                 candidate, current_code, "CG-033", {finding.function_name for finding in cancellation},
                 {finding.lineno for finding in cancellation},
             )
+
+    if "CG-035" in effective_rules:
+        skipped.extend(
+            PatchSkip("CG-035", f.function_name, original_line(f),
+                      "Choose whether to await the coroutine here or manage its task lifetime.")
+            for f in analyze(current_code) if f.rule_id == "CG-035"
+        )
 
     modified = (current_code != source_code)
     diff = ""

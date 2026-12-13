@@ -20,7 +20,9 @@ from concurrency_guard.async_rules import (
     shared_sessions,
     swallowed_cancellation,
 )
+from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
+from concurrency_guard.discarded import discarded_calls
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -710,7 +712,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         } if tree is not None else {}
         self.session_symbols = session_symbols(tree)
         self.blocking_imports = _io_bindings(tree.body) if isinstance(tree, ast.Module) else {}
-        self.asyncio_aliases = asyncio_names(tree) if tree is not None else {}
+        self.asyncio_aliases = asyncio_names(tree) if isinstance(tree, ast.Module) else {}
         self.filename = filename
         self.config = config
         self.project_graph = project_graph
@@ -874,6 +876,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
+        for call, definition, caller in discarded_calls(node):
+            self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
+                      "Await the call or explicitly schedule and manage the task.",
+                      evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
+                                EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:
@@ -2876,7 +2883,17 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         self.aliases, self.context_stack = {}, []
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
-            for handler in swallowed_cancellation(node, self.asyncio_aliases):
+            async_names = self.asyncio_aliases
+            outer_functions = []
+            parent = self.parents.get(node)
+            while parent is not None:
+                if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    outer_functions.append(parent)
+                parent = self.parents.get(parent)
+            for enclosing in reversed(outer_functions):
+                async_names = stable_names(enclosing, async_names)
+            async_names = stable_names(node, async_names)
+            for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,
                     "Exception handler can swallow asyncio cancellation.",
@@ -2897,7 +2914,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 )
 
             for site, session, sites in shared_sessions(
-                node, self.asyncio_aliases, self.session_symbols, on_escape=add_escape,
+                node, async_names, self.session_symbols, on_escape=add_escape,
             ):
                 self._add(
                     "CG-031", site, node.name,

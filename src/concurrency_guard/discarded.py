@@ -1,0 +1,100 @@
+"""High-confidence detection of discarded, statically known coroutine objects."""
+from __future__ import annotations
+
+import ast
+from collections import Counter
+from collections.abc import Iterator
+from typing import Union
+
+from concurrency_guard.async_scope import scope_nodes
+
+Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
+
+
+def _exits(body: list[ast.stmt]) -> bool:
+    for stmt in body:
+        if isinstance(stmt, (ast.Return, ast.Raise, ast.Continue, ast.Break)):
+            return True
+        if isinstance(stmt, ast.If):
+            if isinstance(stmt.test, ast.Constant):
+                if _exits(stmt.body if stmt.test.value else stmt.orelse):
+                    return True
+            elif _exits(stmt.body) and _exits(stmt.orelse):
+                return True
+    return False
+
+
+def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    for stmt in body:
+        yield stmt
+        if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+            return
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if (isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant)
+                and (isinstance(stmt, ast.If) or not stmt.test.value)):
+            selected = stmt.body if stmt.test.value else stmt.orelse
+            yield from reachable_statements(selected)
+            if _exits(selected):
+                return
+            continue
+        for _, field in ast.iter_fields(stmt):
+            if isinstance(field, list) and field:
+                if isinstance(field[0], ast.stmt):
+                    yield from reachable_statements(field)
+                elif isinstance(field[0], (ast.ExceptHandler, getattr(ast, "match_case", ast.ExceptHandler))):
+                    for clause in field:
+                        yield from reachable_statements(clause.body)
+        if isinstance(stmt, ast.If) and _exits(stmt.body) and _exits(stmt.orelse):
+            return
+
+
+def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
+        return
+    externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
+                        for name in node.names}
+
+    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+        local = list(scope_nodes(scope))
+        writes: Counter[str] = Counter()
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = scope.args
+            writes.update(arg.arg for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs,
+                                              args.vararg, args.kwarg] if arg is not None)
+        for node in local:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                writes[node.name] += 1
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+                writes[node.id] += 1
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                writes.update(alias.asname or alias.name.partition(".")[0] for alias in node.names)
+            elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
+                writes[node.target.id] += 1
+            elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
+                capture = getattr(node, "name", None) or getattr(node, "rest", None)
+                if capture:
+                    writes[capture] += 1
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                writes[node.name] += 1
+        visible = {name: target for name, target in inherited.items() if not writes[name]}
+        definitions = {n.name: n for n in scope.body if isinstance(n, ast.AsyncFunctionDef)
+                       and n.name not in externally_bound and writes[n.name] == 1 and not n.decorator_list
+                       and not any(isinstance(child, (ast.Yield, ast.YieldFrom)) for child in scope_nodes(n))}
+        if writes["*"]:
+            visible.clear()
+            definitions.clear()
+        visible.update(definitions)
+        for node in reachable_statements(scope.body):
+            if isinstance(node, ast.ClassDef):
+                for member in node.body:
+                    if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        yield from inspect(member, visible)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield from inspect(node, visible)
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
+                target = visible.get(node.value.func.id)
+                if target and (target.name not in definitions or target.lineno < node.lineno):
+                    yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+
+    yield from inspect(module, {})
