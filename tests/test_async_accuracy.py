@@ -146,3 +146,7 @@ def test_partial_wait_alias() -> None:
 
 def test_stored_bound_session_method() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = db.execute(stmt)\n    b = db.flush()\n    await asyncio.gather(a,b)')
+
+
+def test_stored_keyword_session() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(client=db)\n    b = g(client=db)\n    await asyncio.gather(a,b)')
