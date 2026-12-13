@@ -331,3 +331,7 @@ def test_keyword_detached_coroutine() -> None:
 def test_unbounded_wait_for_join() -> None:
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        await asyncio.wait_for(task, timeout=None)')
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        await asyncio.shield(task)')
+
+
+def test_discard_after_two_exiting_branches() -> None:
+    assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    if flag: return\n    else: raise RuntimeError()\n    work()')

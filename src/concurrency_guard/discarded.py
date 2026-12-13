@@ -11,6 +11,19 @@ from concurrency_guard.async_scope import scope_nodes
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
 
+def _exits(body: list[ast.stmt]) -> bool:
+    for stmt in body:
+        if isinstance(stmt, (ast.Return, ast.Raise, ast.Continue, ast.Break)):
+            return True
+        if isinstance(stmt, ast.If):
+            if isinstance(stmt.test, ast.Constant):
+                if _exits(stmt.body if stmt.test.value else stmt.orelse):
+                    return True
+            elif _exits(stmt.body) and _exits(stmt.orelse):
+                return True
+    return False
+
+
 def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
     for stmt in body:
         yield stmt
@@ -18,10 +31,13 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             return
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
-        if isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant):
-            if isinstance(stmt, ast.If) or not stmt.test.value:
-                yield from reachable_statements(stmt.body if stmt.test.value else stmt.orelse)
-                continue
+        if (isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant)
+                and (isinstance(stmt, ast.If) or not stmt.test.value)):
+            selected = stmt.body if stmt.test.value else stmt.orelse
+            yield from reachable_statements(selected)
+            if _exits(selected):
+                return
+            continue
         for _, field in ast.iter_fields(stmt):
             if isinstance(field, list) and field:
                 if isinstance(field[0], ast.stmt):
@@ -29,6 +45,8 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
                 elif isinstance(field[0], (ast.ExceptHandler, getattr(ast, "match_case", ast.ExceptHandler))):
                     for clause in field:
                         yield from reachable_statements(clause.body)
+        if isinstance(stmt, ast.If) and _exits(stmt.body) and _exits(stmt.orelse):
+            return
 
 
 def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
