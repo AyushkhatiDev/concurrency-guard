@@ -686,6 +686,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                     paths.update(attempted)
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 for item in stmt.items:
+                    _exception_expression(item.context_expr, names)
                     if item.optional_vars:
                         names.difference_update(n.id for n in ast.walk(item.optional_vars)
                                                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
