@@ -82,3 +82,7 @@ def test_stored_call_snapshots_arguments() -> None:
 
 def test_gather_deduplicates_coroutine() -> None:
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = a\n    await asyncio.gather(a, b)')
+
+
+def test_detached_stored_coroutine() -> None:
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        work = f(db)\n        asyncio.create_task(work)')

@@ -261,17 +261,20 @@ def shared_sessions(
             bindings[name.id] = ("unknown", name)
 
     def check_escape(site: ast.Call, group: ast.AsyncWith | None, group_name: str = "") -> None:
-        if on_escape is None or not site.args or not isinstance(site.args[0], ast.Call):
+        if on_escape is None or not site.args:
             return
         coroutine = site.args[0]
-        arguments = [*coroutine.args, *(kw.value for kw in coroutine.keywords)]
-        if isinstance(coroutine.func, ast.Attribute):
-            arguments.append(coroutine.func.value)
-        for arg in arguments:
-            if not isinstance(arg, ast.Name) or arg.id not in bindings:
-                continue
-            kind, origin = bindings[arg.id]
-            if kind != "session" or origin not in scope_items or (site, origin) in escapes:
+        if isinstance(coroutine, ast.Call):
+            arguments = session_arguments(coroutine)
+        elif isinstance(coroutine, ast.Name) and coroutine.id in bindings:
+            kind, saved = bindings[coroutine.id]
+            if kind != "awaitable" or not isinstance(saved, ast.Call):
+                return
+            arguments = captured[saved]
+        else:
+            return
+        for name, origin in arguments:
+            if origin not in scope_items or (site, origin) in escapes:
                 continue
             scope, index = scope_items[origin]
             if group is scope and group_items[group][group_name] > index:
@@ -282,7 +285,7 @@ def shared_sessions(
             if ancestor is scope or joined_before_exit(site, scope):
                 continue
             escapes.add((site, origin))
-            on_escape(site, arg.id, origin, scope)
+            on_escape(site, name, origin, scope)
 
     def record(owner: ast.AST, site: ast.AST, coroutine: ast.expr) -> None:
         if isinstance(coroutine, ast.Name) and coroutine.id in bindings:
