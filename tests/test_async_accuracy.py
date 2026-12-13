@@ -28,3 +28,10 @@ def test_handler_name_shadows_module() -> None:
 def test_function_local_gather_import() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    from asyncio import gather as together\n    await together(f(db), g(db))')
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    from foreign import gather as together\n    await together(f(db), g(db))')
+
+
+def test_match_capture_shadows_module() -> None:
+    import sys
+
+    if sys.version_info >= (3, 10):
+        assert not reports("CG-031", "async def job(db: AsyncSession):\n    match obj:\n        case asyncio: await asyncio.gather(a(db), b(db))")

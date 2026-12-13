@@ -38,6 +38,10 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             shadowed.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             shadowed.add(node.name)
+        elif type(node).__name__ in {"MatchAs", "MatchStar", "MatchMapping"}:
+            capture = getattr(node, "name", None) or getattr(node, "rest", None)
+            if capture:
+                shadowed.add(capture)
         elif isinstance(node, ast.ExceptHandler) and node.name:
             shadowed.add(node.name)
     for name, targets in imports.items():
