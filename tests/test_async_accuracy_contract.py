@@ -1,0 +1,27 @@
+"""Consumer contracts for async precision findings."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from typer.testing import CliRunner
+
+from concurrency_guard.cli import app
+
+SOURCE = "async def flush(): pass\nasync def finish():\n    flush()\n"
+
+
+def scan(path: Path, *options: str, expected: int = 1) -> dict[str, Any]:
+    result = CliRunner().invoke(app, ["scan", str(path), "--select-rule", "CG-035", "--format", "json", *options])
+    assert result.exit_code == expected, result.output
+    payload: dict[str, Any] = json.loads(result.stdout)
+    return payload
+
+
+def test_discarded_json_coordinates(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    finding, = scan(source, "--no-cache")["findings"]
+    assert (finding["rule_id"], finding["lineno"], finding["col_offset"], finding["function_name"]) == ("CG-035", 3, 4, "finish")
+    assert [step["line"] for step in finding["evidence"]] == [1, 3]
