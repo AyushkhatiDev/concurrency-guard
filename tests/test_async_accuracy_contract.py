@@ -57,3 +57,13 @@ def test_sqlite_invalidation(tmp_path: Path) -> None:
     assert scan(source, *options)["findings"] == scan(source, *options)["findings"]
     source.write_text(SOURCE.replace("    flush()", "    await flush()"))
     assert scan(source, *options, expected=0)["findings"] == []
+
+
+def test_parallel_scan_parity(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    (tmp_path / "other.py").write_text(SOURCE)
+    single = scan(tmp_path, "--no-cache", "--jobs", "1")
+    parallel = scan(tmp_path, "--no-cache", "--jobs", "2")
+    assert single["findings"] == parallel["findings"]
+    assert len(single["findings"]) == 2
