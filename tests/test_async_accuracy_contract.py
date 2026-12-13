@@ -106,3 +106,16 @@ def test_explain_cli(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["explain", "cg-035"])
     assert result.exit_code == 0
     assert all(s in result.stdout for s in ("CWE-252", "Unsafe example", "Safe example", "Autofix: manual"))
+
+
+def test_editor_related_information(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE)
+    from concurrency_guard.lsp import diagnostic_to_dict, finding_to_diagnostic
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    text = SOURCE.replace("    flush()", '    "🌿"; flush()')
+    finding, = [f for f in scan_source_code(text, filename=str(source)) if f.rule_id == "CG-035"]
+    diag = diagnostic_to_dict(finding_to_diagnostic(finding, text.splitlines(), source.as_uri()))
+    assert diag["range"]["start"] == {"line": 2, "character": 10}
+    assert [step["location"]["range"]["start"]["line"] for step in diag["relatedInformation"]] == [0, 2]
