@@ -287,3 +287,8 @@ def test_yielding_coroutine_transfers_ownership() -> None:
 def test_module_call_after_definition() -> None:
     assert reports('CG-035', 'async def work(): pass\nwork()')
     assert not reports('CG-035', 'work()\nasync def work(): pass\n')
+
+
+def test_nested_coroutine_shadows_outer_sync() -> None:
+    assert reports('CG-035', 'def work(): pass\nasync def job(db: AsyncSession):\n    async def work(): pass\n    work()')
+    assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    def work(): pass\n    work()')
