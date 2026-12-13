@@ -179,3 +179,12 @@ def test_diff_and_full_parity(tmp_path: Path) -> None:
     diff = scan(tmp_path, "--no-cache", "--diff-base", "HEAD~1")
     assert diff["scanned_files"] == 1
     assert diff["findings"] == [f for f in full["findings"] if Path(f["filename"]).name == "job.py"]
+
+
+def test_default_fix_explains_discarded_calls(tmp_path: Path) -> None:
+    path = tmp_path / "job.py"
+    path.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["fix", str(path), "--dry-run", "--format", "json"])
+    assert result.exit_code == 0
+    assert "Choose whether to await" in result.stdout
+    assert path.read_text() == SOURCE
