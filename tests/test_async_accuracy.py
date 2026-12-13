@@ -278,3 +278,7 @@ def test_returning_coroutine_transfers_ownership() -> None:
 
 def test_scheduler_consumes_coroutine() -> None:
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    asyncio.create_task(work())')
+
+
+def test_yielding_coroutine_transfers_ownership() -> None:
+    assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    yield work()')
