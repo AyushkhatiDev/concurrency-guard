@@ -73,3 +73,8 @@ def test_function_local_exception_import() -> None:
 def test_stored_coroutines_share_session() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = g(db)\n    await asyncio.gather(a,b)')
     assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    b = g(AsyncSession())\n    await asyncio.gather(a,b)')
+
+
+def test_stored_call_snapshots_arguments() -> None:
+    assert reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    old = db\n    db = AsyncSession()\n    await asyncio.gather(a, g(old))')
+    assert not reports('CG-031', 'async def job(db: AsyncSession):\n    a = f(db)\n    db = AsyncSession()\n    await asyncio.gather(a, g(db))')
