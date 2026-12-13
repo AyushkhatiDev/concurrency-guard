@@ -60,3 +60,7 @@ def test_conditional_import_is_ambiguous() -> None:
 
 def test_nested_import_is_isolated() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    def helper():\n        import other as asyncio\n    await asyncio.gather(f(db), g(db))')
+
+
+def test_keyword_only_exception_class() -> None:
+    assert not reports('CG-033', 'async def job(*, CancelledError):\n    try: await work()\n    except CancelledError:\n        pass')
