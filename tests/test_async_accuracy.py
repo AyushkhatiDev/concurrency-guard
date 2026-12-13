@@ -244,3 +244,8 @@ def test_comprehension_walrus_masks_coroutine() -> None:
 
 def test_global_coroutine_can_be_replaced() -> None:
     assert not reports('CG-035', 'async def work(): pass\ndef install():\n    global work\n    work = callback\nasync def job(db: AsyncSession):\n    work()')
+
+
+def test_method_resolves_module_coroutine() -> None:
+    assert reports('CG-035', 'async def work(): pass\nclass Handler:\n    async def run(self): work()')
+    assert not reports('CG-035', 'class Handler:\n    async def work(self): pass\n    async def run(self): self.work()')

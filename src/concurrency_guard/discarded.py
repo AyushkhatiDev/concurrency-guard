@@ -43,7 +43,11 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                        and not any(isinstance(child, (ast.Yield, ast.YieldFrom)) for child in scope_nodes(n))}
         visible.update(definitions)
         for node in local:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(node, ast.ClassDef):
+                for member in node.body:
+                    if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        yield from inspect(member, visible)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 yield from inspect(node, visible)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
                 target = visible.get(node.value.func.id)
