@@ -231,3 +231,8 @@ def test_exception_chaining_does_not_propagate_original() -> None:
 def test_discarded_local_coroutine() -> None:
     assert reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    work()')
     assert not reports('CG-035', 'async def work(): pass\nasync def job(db: AsyncSession):\n    await work()')
+
+
+def test_async_generator_is_not_coroutine() -> None:
+    assert not reports('CG-035', 'async def work(): yield 1\nasync def job(db: AsyncSession):\n    work()')
+    assert reports('CG-035', 'async def work():\n    def child(): yield 1\nasync def job(db: AsyncSession):\n    work()')
