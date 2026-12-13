@@ -545,6 +545,25 @@ def is_async_lock_name(name: str) -> bool:
     )
 
 
+def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
+    """Apply expression bindings and report whether its value is the caught object."""
+    if isinstance(expr, ast.Name):
+        return expr.id in names
+    if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
+        original = _exception_expression(expr.value, names)
+        if original:
+            names.add(expr.target.id)
+        else:
+            names.discard(expr.target.id)
+        return original
+    if isinstance(expr, ast.Lambda):
+        return False
+    for child in ast.iter_child_nodes(expr):
+        if isinstance(child, ast.expr):
+            _exception_expression(child, names)
+    return False
+
+
 def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
     def outcomes(statements: list[ast.stmt], names: set[str], original_active: bool = True) -> set[str]:
         paths = {"next"}
@@ -634,6 +653,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 if nested & {"raise", "stop"}:
                     paths.add("next")
             elif isinstance(stmt, ast.If):
+                _exception_expression(stmt.test, names)
                 branches = ([stmt.body if stmt.test.value else stmt.orelse]
                             if isinstance(stmt.test, ast.Constant) else [stmt.body, stmt.orelse])
                 continuing = []
