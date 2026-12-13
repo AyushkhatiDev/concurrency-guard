@@ -322,3 +322,7 @@ def test_session_instance_is_not_a_constructor() -> None:
 
 def test_keyword_taskgroup_coroutines() -> None:
     assert reports('CG-031', 'async def job(db: AsyncSession):\n    async with asyncio.TaskGroup() as tg:\n        tg.create_task(coro=f(db))\n        tg.create_task(coro=g(db))')
+
+
+def test_keyword_detached_coroutine() -> None:
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as client:\n        asyncio.create_task(coro=f(client))')
