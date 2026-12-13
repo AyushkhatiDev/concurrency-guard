@@ -100,3 +100,7 @@ def test_task_alias_survives_original_overwrite() -> None:
 def test_branch_local_task_alias() -> None:
     assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        if flag:\n            alias = task\n        else:\n            alias = other\n        await alias')
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        if flag:\n            alias = task\n        else:\n            alias = task\n        await alias')
+
+
+def test_chained_task_launch_assignment() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        first = task = asyncio.create_task(f(db))\n        await first')

@@ -193,15 +193,15 @@ def shared_sessions(
                 and not parent.keywords and qualified(parent.func, aliases) == "asyncio.gather"
                 and isinstance(parents.get(parent), ast.Await)):
             return True
-        if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
-            target = parent.targets[0]
+        if isinstance(parent, ast.Assign):
+            targets = parent.targets
         elif isinstance(parent, ast.AnnAssign):
-            target = parent.target
+            targets = [parent.target]
         else:
             return False
-        if not isinstance(target, ast.Name):
+        live = {target.id for target in targets if isinstance(target, ast.Name)}
+        if not live:
             return False
-        live = {target.id}
         current: ast.AST = parent
         while current in parents:
             outer = parents[current]
