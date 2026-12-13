@@ -108,3 +108,8 @@ def test_chained_task_launch_assignment() -> None:
 
 def test_task_annotation_preserves_join() -> None:
     assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        task = asyncio.create_task(f(db))\n        task: object\n        await task')
+
+
+def test_inline_gather_waits_for_all_results() -> None:
+    assert not reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        await asyncio.gather(asyncio.create_task(f(db)), other(), return_exceptions=True)')
+    assert reports('CG-034', 'async def job(db: AsyncSession):\n    async with AsyncSession() as db:\n        await asyncio.gather(asyncio.create_task(f(db)), other())')

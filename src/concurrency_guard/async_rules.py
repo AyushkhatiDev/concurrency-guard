@@ -187,6 +187,11 @@ def shared_sessions(
 
     def joined_before_exit(site: ast.Call, scope: ast.AsyncWith) -> bool:
         parent = parents.get(site)
+        if (isinstance(parent, ast.Call) and qualified(parent.func, aliases) == "asyncio.gather"
+                and site in parent.args and isinstance(parents.get(parent), ast.Await)
+                and any(kw.arg == "return_exceptions" and isinstance(kw.value, ast.Constant)
+                        and kw.value.value is True for kw in parent.keywords)):
+            return True
         if isinstance(parent, ast.Await):
             return True
         # A single positional argument to an awaited gather completes before
