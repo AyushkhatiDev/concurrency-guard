@@ -556,6 +556,13 @@ def _exception_expression(expr: ast.expr, names: set[str]) -> bool:
         else:
             names.discard(expr.target.id)
         return original
+    if isinstance(expr, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
+        _exception_expression(expr.generators[0].iter, names)
+        if not isinstance(expr, ast.GeneratorExp):
+            for child in ast.walk(expr):
+                if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
+                    names.discard(child.target.id)
+        return False
     if isinstance(expr, ast.BoolOp):
         original = _exception_expression(expr.values[0], names)
         possible = names.copy()
