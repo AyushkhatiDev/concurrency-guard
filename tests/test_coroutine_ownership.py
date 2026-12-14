@@ -450,3 +450,11 @@ def test_complex_launch_arguments_require_review() -> None:
             await a
             await asyncio.gather(b, (b := work()))
         """)
+
+
+def test_module_gather_alias() -> None:
+    assert reports("CG-031", """
+        launch = asyncio.gather
+        async def job(db: AsyncSession):
+            await launch(read(db), write(db))
+        """)
