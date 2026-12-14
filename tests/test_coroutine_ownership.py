@@ -119,3 +119,13 @@ def test_finally_propagates_active_replacement() -> None:
                 try: raise ValueError()
                 finally: raise exc
         """)
+
+
+def test_finally_return_keeps_original_active() -> None:
+    assert not reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: return
+                finally: raise
+        """)
