@@ -182,3 +182,17 @@ def test_independent_factory_transactions() -> None:
             async with factory.begin() as a, factory.begin() as b:
                 await asyncio.gather(read(a), write(b))
         """)
+
+
+def test_gather_alias_at_call_site() -> None:
+    assert reports("CG-031", """
+        async def job(db: AsyncSession):
+            launch = asyncio.gather
+            await launch(a(db),b(db))
+        """)
+    assert not reports("CG-031", """
+        async def job(db: AsyncSession):
+            launch = asyncio.gather
+            launch = other
+            await launch(a(db),b(db))
+        """)

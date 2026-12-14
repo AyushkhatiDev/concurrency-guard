@@ -261,6 +261,7 @@ def _shared_sessions(
             return
         if not isinstance(name, ast.Name):
             return
+        scheduler = qualified(value, aliases) if isinstance(value, (ast.Name, ast.Attribute)) else ""
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
         alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
@@ -271,6 +272,8 @@ def _shared_sessions(
         if alias_handle is not None:
             handles[name.id] = alias_handle
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
+        if scheduler in {"asyncio.gather", "asyncio.create_task"}:
+            binding = (scheduler, name)
         if isinstance(value, ast.Call):
             callee = qualified(value.func, {})
             root = callee.split(".")[0]
@@ -459,9 +462,12 @@ def _shared_sessions(
             falls_through = walk_block(node.body)
             return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
         if isinstance(node, ast.Call):
-            if qualified(node.func, aliases) == "asyncio.create_task":
+            callee = qualified(node.func, aliases)
+            if isinstance(node.func, ast.Name) and node.func.id in bindings:
+                callee = bindings[node.func.id][0]
+            if callee == "asyncio.create_task":
                 check_escape(node, None)
-            if qualified(node.func, aliases) == "asyncio.gather":
+            if callee == "asyncio.gather":
                 for coroutine in node.args:
                     if isinstance(coroutine, ast.Starred) and isinstance(coroutine.value, (ast.List, ast.Tuple)):
                         for task_expr in coroutine.value.elts:
@@ -521,7 +527,7 @@ def shared_sessions(
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     nodes = list(local_nodes(function))
-    if not any(isinstance(n, ast.Call) and qualified(n.func, aliases).rsplit(".", 1)[-1]
+    if not any(isinstance(n, (ast.Name, ast.Attribute)) and qualified(n, aliases).rsplit(".", 1)[-1]
                in {"create_task", "gather"} for n in nodes):
         return
     used_names = {n.id for item in nodes if isinstance(item, ast.Call)
