@@ -221,3 +221,22 @@ def test_repeated_native_await() -> None:
             await work()
             await work()
         """)
+
+
+def test_aliases_share_consumption() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            pending = work()
+            saved = pending
+            await pending
+            await saved
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            pending = work()
+            saved = work()
+            await pending
+            await saved
+        """)
