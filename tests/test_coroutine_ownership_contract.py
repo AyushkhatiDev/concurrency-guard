@@ -61,3 +61,10 @@ def test_worker_parity(tmp_path: Path) -> None:
     file.write_text(SOURCE)
     (tmp_path / "other.py").write_text(SOURCE)
     assert scan(tmp_path, "--no-cache", "--jobs", "1")["findings"] == scan(tmp_path, "--no-cache", "--jobs", "2")["findings"]
+
+
+def test_pragma(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    file.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-036]\n")
+    assert not scan(file, "--no-cache", expected=0)["findings"]
