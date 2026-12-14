@@ -164,3 +164,12 @@ def test_factory_transaction_escapes() -> None:
             async with factory.begin() as client:
                 asyncio.create_task(read(client))
         """)
+
+
+def test_scoped_factory_is_shadowed() -> None:
+    assert not reports("CG-031", """
+        factory = async_sessionmaker(engine)
+        async def job(factory):
+            async with factory.begin() as client:
+                await asyncio.gather(read(client), write(client))
+        """)
