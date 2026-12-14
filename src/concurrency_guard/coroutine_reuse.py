@@ -50,9 +50,13 @@ def reused_coroutines(
             inspect(expr.value, state)
             consume(expr.value, expr, state)
         elif isinstance(expr, ast.Call):
-            for arg in [*expr.args, *(kw.value for kw in expr.keywords)]:
+            arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
+            overwritten = {child.target.id for arg in arguments for child in ast.walk(arg)
+                           if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name)}
+            for arg in arguments:
                 inspect(arg, state)
-            schedule(expr, state)
+            if not overwritten:
+                schedule(expr, state)
         elif isinstance(expr, (ast.BoolOp, ast.IfExp, ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
             # A conditional write can invalidate identity even when only one arm executes.
             for child in ast.walk(expr):
