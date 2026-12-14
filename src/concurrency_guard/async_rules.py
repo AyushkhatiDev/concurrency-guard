@@ -427,6 +427,14 @@ def _shared_sessions(
                 walk(item.context_expr)
                 if item.optional_vars is not None:
                     bind(item.optional_vars, item.context_expr)
+                    expr = item.context_expr
+                    if (isinstance(item.optional_vars, ast.Name) and isinstance(expr, ast.Call)
+                            and isinstance(expr.func, ast.Attribute) and expr.func.attr == "begin"
+                            and isinstance(expr.func.value, ast.Name)):
+                        factory = expr.func.value.id
+                        kind = bindings[factory][0] if factory in bindings else symbols.get(factory)
+                        if kind == "factory":
+                            bindings[item.optional_vars.id] = ("session", item.optional_vars)
                     if isinstance(item.optional_vars, ast.Name):
                         binding = bindings.get(item.optional_vars.id)
                         if binding is not None and binding[0] == "session":

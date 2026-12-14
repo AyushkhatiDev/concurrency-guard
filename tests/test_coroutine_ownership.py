@@ -141,3 +141,17 @@ def test_mixed_exception_at_finally() -> None:
                     raise ValueError()
                 finally: raise
         """)
+
+
+def test_factory_transaction_produces_session() -> None:
+    assert reports("CG-031", """
+        factory = async_sessionmaker(engine)
+        async def job(db: AsyncSession):
+            async with factory.begin() as client:
+                await asyncio.gather(read(client), write(client))
+        """)
+    assert not reports("CG-031", """
+        async def job(db: AsyncSession):
+            async with db.begin() as tx:
+                await asyncio.gather(read(tx), write(tx))
+        """)
