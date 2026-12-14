@@ -129,3 +129,15 @@ def test_finally_return_keeps_original_active() -> None:
                 try: return
                 finally: raise
         """)
+
+
+def test_mixed_exception_at_finally() -> None:
+    assert reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try:
+                    if flag: raise exc
+                    raise ValueError()
+                finally: raise
+        """)
