@@ -107,6 +107,16 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
             visible.clear()
             definitions.clear()
         visible.update(definitions)
+        available_after = {name: fn.lineno for name, fn in definitions.items()}
+        for stmt in scope.body:
+            if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Name):
+                source = stmt.value.id
+                if source in visible and available_after.get(source, 0) < stmt.lineno:
+                    for target_name in stmt.targets:
+                        if (isinstance(target_name, ast.Name) and writes[target_name.id] == 1
+                                and target_name.id not in externally_bound):
+                            visible[target_name.id] = visible[source]
+                            available_after[target_name.id] = stmt.lineno
         for node in reachable_statements(scope.body):
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
@@ -116,7 +126,7 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                 yield from inspect(node, visible)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
                 target = visible.get(node.value.func.id)
-                if target and accepts_arguments(node.value, target) and (target.name not in definitions or target.lineno < node.lineno):
+                if target and accepts_arguments(node.value, target) and available_after.get(node.value.func.id, 0) < node.lineno:
                     yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
 
     yield from inspect(module, {})

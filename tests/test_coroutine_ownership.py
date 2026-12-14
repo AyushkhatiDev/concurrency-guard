@@ -67,3 +67,19 @@ def test_extra_positional_argument() -> None:
         async def job(db: AsyncSession):
             work(1)
         """)
+
+
+def test_discard_via_local_callable_alias() -> None:
+    assert reports("CG-035", """
+        async def work(): pass
+        async def job():
+            flush = work
+            flush()
+        """)
+    assert not reports("CG-035", """
+        async def work(): pass
+        async def job():
+            flush = work
+            flush = callback
+            flush()
+        """)
