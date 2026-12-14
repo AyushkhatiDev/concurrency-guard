@@ -1,0 +1,27 @@
+"""Release contracts for coroutine reuse diagnostics."""
+import json
+from pathlib import Path
+from typing import Any
+
+from typer.testing import CliRunner
+
+from concurrency_guard.cli import app
+
+SOURCE = "async def work(): pass\nasync def job():\n    c = work()\n    await c\n    await c\n"
+
+
+def scan(path: Path, *options: str, expected: int = 1) -> dict[str, Any]:
+    result = CliRunner().invoke(app, ["scan", str(path), "--format", "json", "--select-rule", "CG-036", *options])
+    assert result.exit_code == expected, result.output
+    payload: dict[str, Any] = json.loads(result.stdout)
+    return payload
+
+
+def test_ordered_json_evidence(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    finding, = scan(file, "--no-cache")["findings"]
+    assert (finding["rule_id"], finding["function_name"], finding["lineno"]) == ("CG-036", "job", 5)
+    assert [(step["message"], step["line"]) for step in finding["evidence"]] == [
+        ("Coroutine creation", 3), ("First consumption", 4), ("Coroutine reuse", 5),
+    ]
