@@ -93,3 +93,12 @@ def test_transitive_callable_alias() -> None:
             finish = flush
             finish()
         """)
+
+
+def test_use_before_alias_definition() -> None:
+    assert not reports("CG-035", """
+        async def work(): pass
+        async def job():
+            flush()
+            flush = work
+        """)
