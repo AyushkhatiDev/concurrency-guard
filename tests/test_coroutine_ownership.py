@@ -83,3 +83,13 @@ def test_discard_via_local_callable_alias() -> None:
             flush = callback
             flush()
         """)
+
+
+def test_transitive_callable_alias() -> None:
+    assert reports("CG-035", """
+        async def work(): pass
+        async def job():
+            flush = work
+            finish = flush
+            finish()
+        """)
