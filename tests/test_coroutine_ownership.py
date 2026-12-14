@@ -54,3 +54,16 @@ def test_duplicate_argument_binding() -> None:
         async def job(db: AsyncSession):
             work(1, x=1)
         """)
+
+
+def test_extra_positional_argument() -> None:
+    assert not reports("CG-035", """
+        async def work(): pass
+        async def job(db: AsyncSession):
+            work(1)
+        """)
+    assert reports("CG-035", """
+        async def work(*items): pass
+        async def job(db: AsyncSession):
+            work(1)
+        """)
