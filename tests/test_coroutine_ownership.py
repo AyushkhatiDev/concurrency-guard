@@ -486,3 +486,21 @@ def test_conditional_first_consumption() -> None:
             if flag: await c
             if not flag: await c
         """)
+
+
+def test_two_consumers_inside_iteration() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            for item in items:
+                c = work()
+                await c
+                await c
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            for item in items:
+                c = work()
+                await c
+        """)
