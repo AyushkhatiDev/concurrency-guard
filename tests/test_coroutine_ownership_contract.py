@@ -68,3 +68,13 @@ def test_pragma(tmp_path: Path) -> None:
     file.write_text(SOURCE)
     file.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-036]\n")
     assert not scan(file, "--no-cache", expected=0)["findings"]
+
+
+def test_baseline(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    baseline = tmp_path / "base.json"
+    result = CliRunner().invoke(app, ["baseline", "create", str(file), "-o", str(baseline)])
+    assert result.exit_code == 0, result.output
+    file.write_text("# header\n" + SOURCE)
+    assert scan(file, "--baseline", str(baseline), "--no-cache", expected=0)["baseline"]["baselined_count"] == 1
