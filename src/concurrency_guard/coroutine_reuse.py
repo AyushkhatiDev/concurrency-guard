@@ -40,7 +40,11 @@ def reused_coroutines(
             consume(expr.value, expr, state)
         elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.gather":
             for arg in expr.args:
-                consume(arg, expr, state)
+                if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.Tuple, ast.List)):
+                    for item in arg.value.elts:
+                        consume(item, expr, state)
+                else:
+                    consume(arg, expr, state)
         elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.create_task":
             coro = task_coroutine(expr)
             if coro is not None:

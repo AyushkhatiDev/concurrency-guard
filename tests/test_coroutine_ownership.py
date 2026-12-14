@@ -295,3 +295,13 @@ def test_gather_consumes_once_per_invocation() -> None:
             c = work()
             await asyncio.gather(c,c)
         """)
+
+
+def test_starred_literal_gather() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            await asyncio.gather(*[c,c])
+            await c
+        """)
