@@ -372,3 +372,11 @@ def test_session_reuse_is_not_two_coroutine_allocations() -> None:
                 tg.create_task(c)
                 tg.create_task(d)
         """)
+
+
+def test_unknown_awaitable_can_be_reused() -> None:
+    assert not reports("CG-036", """
+        async def job(future):
+            await future
+            await future
+        """)
