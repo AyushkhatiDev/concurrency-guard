@@ -50,9 +50,25 @@ def reused_coroutines(
             if coro is not None:
                 consume(coro, expr, state)
 
-    def block(body: list[ast.stmt], state: _State) -> None:
+    def block(body: list[ast.stmt], state: _State) -> bool:
         for stmt in body:
-            if isinstance(stmt, ast.Expr):
+            if isinstance(stmt, ast.If):
+                inspect(stmt.test, state)
+                if isinstance(stmt.test, ast.Constant):
+                    if not block(stmt.body if stmt.test.value else stmt.orelse, state):
+                        return False
+                    continue
+                left = _State(state.bindings.copy(), state.consumed.copy())
+                right = _State(state.bindings.copy(), state.consumed.copy())
+                continuing = [side for side, branch in ((left, stmt.body), (right, stmt.orelse))
+                              if block(branch, side)]
+                if not continuing:
+                    return False
+                state.bindings = {k: v for k, v in continuing[0].bindings.items()
+                                  if all(side.bindings.get(k) is v for side in continuing)}
+                state.consumed = {k: v for k, v in continuing[0].consumed.items()
+                                  if all(k in side.consumed for side in continuing)}
+            elif isinstance(stmt, ast.Expr):
                 inspect(stmt.value, state)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
                 if stmt.value is None:
@@ -68,9 +84,10 @@ def reused_coroutines(
             elif isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                 if isinstance(stmt, ast.Return) and stmt.value:
                     inspect(stmt.value, state)
-                return
+                return False
             elif not isinstance(stmt, ast.Pass):
                 state.bindings.clear()
+        return True
 
     block(function.body, _State())
     yield from results

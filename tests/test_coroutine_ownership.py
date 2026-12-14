@@ -305,3 +305,21 @@ def test_starred_literal_gather() -> None:
             await asyncio.gather(*[c,c])
             await c
         """)
+
+
+def test_exclusive_consumers() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            if flag: await c
+            else: await c
+        """)
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            if flag: await c
+            else: await c
+            await c
+        """)
