@@ -102,3 +102,20 @@ def test_use_before_alias_definition() -> None:
             flush()
             flush = work
         """)
+
+
+def test_finally_propagates_active_replacement() -> None:
+    assert reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: raise ValueError()
+                finally: raise
+        """)
+    assert not reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: raise ValueError()
+                finally: raise exc
+        """)

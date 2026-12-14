@@ -662,7 +662,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
                 same = original_active if stmt.exc is None else _exception_expression(stmt.exc, names)
-                paths.add("raise" if same else "stop")
+                paths.add("raise" if same else "replacement")
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
                 if isinstance(stmt, ast.AnnAssign) and stmt.value is None:
                     paths.add("next")
@@ -763,7 +763,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 else:
                     # A finally suite still runs after a return or an explicit raise.
                     names.intersection_update(success_names)
-                cleanup = outcomes(stmt.finalbody, names, original_active)
+                cleanup = outcomes(stmt.finalbody, names, original_active and "replacement" not in attempted)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
@@ -775,7 +775,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                                                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
                 nested = outcomes(stmt.body, names, original_active)
                 paths.update(nested)
-                if nested & {"raise", "stop"}:
+                if nested & {"raise", "replacement", "stop"}:
                     paths.add("next")
             elif isinstance(stmt, ast.If):
                 _exception_expression(stmt.test, names)
