@@ -163,6 +163,9 @@ def reused_coroutines(
         return True
 
     nodes = list(scope_nodes(function))
+    if not any(isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and isinstance(n.value, ast.Call)
+               and n.value in calls for n in nodes):
+        return
     writes = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
     guards = list(dict.fromkeys(key[0] for n in nodes if isinstance(n, ast.If)
                                 and (key := predicate(n.test)) and key[0] not in writes))
