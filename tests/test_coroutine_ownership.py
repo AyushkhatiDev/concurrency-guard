@@ -251,3 +251,21 @@ def test_fresh_allocation_rebind() -> None:
             pending = work()
             await pending
         """)
+
+
+def test_scheduling_consumes_coroutine() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            t = asyncio.create_task(c)
+            await c
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            t = asyncio.create_task(c)
+            await t
+            await t
+        """)

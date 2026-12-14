@@ -5,6 +5,8 @@ import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from concurrency_guard.async_rules import qualified, task_coroutine
+
 
 @dataclass
 class _State:
@@ -34,7 +36,12 @@ def reused_coroutines(
 
     def inspect(expr: ast.expr, state: _State) -> None:
         if isinstance(expr, ast.Await):
+            inspect(expr.value, state)
             consume(expr.value, expr, state)
+        elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.create_task":
+            coro = task_coroutine(expr)
+            if coro is not None:
+                consume(coro, expr, state)
 
     def block(body: list[ast.stmt], state: _State) -> None:
         for stmt in body:
