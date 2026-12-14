@@ -434,3 +434,8 @@ def test_unpacking_invalidates_old_identity() -> None:
             c, other = values
             await c
         """)
+
+
+def test_one_report_for_aliased_arguments_in_a_later_gather() -> None:
+    code = "async def work(): pass\nasync def job():\n    c = work()\n    await c\n    await asyncio.gather(c, c)"
+    assert sum(f.rule_id == "CG-036" for f in scan_source_code(code)) == 1
