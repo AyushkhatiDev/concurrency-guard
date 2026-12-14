@@ -323,3 +323,15 @@ def test_exclusive_consumers() -> None:
             else: await c
             await c
         """)
+
+
+def test_terminated_branch_cannot_consume_later() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            if flag:
+                await c
+                return
+            await c
+        """)
