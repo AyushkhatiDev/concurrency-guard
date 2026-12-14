@@ -533,3 +533,10 @@ def test_finally_propagates_assertion_failure() -> None:
                 try: assert False
                 finally: raise
         """)
+
+
+def test_one_diagnostic_per_reuse_across_branches() -> None:
+    code = "async def work(): pass\nasync def f(flag):\n    c = work()\n    if flag: await c\n    else: await c\n    await c"
+    findings = [f for f in scan_source_code(code) if f.rule_id == "CG-036"]
+    assert len(findings) == 1
+    assert findings[0].evidence[-1].line == 6

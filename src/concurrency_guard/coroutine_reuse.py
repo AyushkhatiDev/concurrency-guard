@@ -22,7 +22,7 @@ class _State:
 def reused_coroutines(
     function: ast.AsyncFunctionDef, calls: dict[ast.Call, ast.AsyncFunctionDef], aliases: dict[str, str],
 ) -> Iterator[tuple[ast.Call, ast.expr, ast.expr]]:
-    results: dict[tuple[ast.Call, ast.expr, ast.expr], None] = {}
+    results: dict[tuple[ast.Call, ast.expr], ast.expr] = {}
 
     def allocation(expr: ast.expr | None, state: _State) -> ast.Call | None:
         if isinstance(expr, ast.Call) and expr in calls:
@@ -37,7 +37,7 @@ def reused_coroutines(
             return
         first = state.consumed.setdefault(origin, site)
         if first is not site:
-            results[origin, first, site] = None
+            results.setdefault((origin, site), first)
 
     def inspect(expr: ast.expr, state: _State) -> None:
         if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
@@ -186,4 +186,5 @@ def reused_coroutines(
     for mask in range(1 << len(guards)):
         decisions = {name: bool(mask & (1 << index)) for index, name in enumerate(guards)}
         block(function.body, _State())
-    yield from results
+    for (origin, reuse), first in results.items():
+        yield origin, first, reuse
