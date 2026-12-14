@@ -458,3 +458,14 @@ def test_module_gather_alias() -> None:
         async def job(db: AsyncSession):
             await launch(read(db), write(db))
         """)
+
+
+def test_aliased_task_scheduler_reuse() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            spawn = asyncio.create_task
+            c = work()
+            spawn(c)
+            await c
+        """)
