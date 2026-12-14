@@ -22,7 +22,7 @@ from concurrency_guard.async_rules import (
 )
 from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
-from concurrency_guard.discarded import discarded_calls
+from concurrency_guard.discarded import coroutine_scopes, reachable_statements
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -876,11 +876,21 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
-        for call, definition, caller in discarded_calls(node):
-            self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
-                      "Await the call or explicitly schedule and manage the task.",
-                      evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
-                                EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
+        for scope, coroutine_calls in coroutine_scopes(node):
+            if not coroutine_calls:
+                continue
+            caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+            for statement in reachable_statements(scope.body):
+                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                    continue
+                call = statement.value
+                definition = coroutine_calls.get(call)
+                if definition is None:
+                    continue
+                self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
+                          "Await the call or explicitly schedule and manage the task.",
+                          evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
+                                    EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:

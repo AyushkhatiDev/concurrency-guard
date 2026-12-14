@@ -71,13 +71,13 @@ def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
     return required <= supplied
 
 
-def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
     externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
                         for name in node.names}
 
-    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
         local = list(scope_nodes(scope))
         writes: Counter[str] = Counter()
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -117,6 +117,13 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                                 and target_name.id not in externally_bound):
                             visible[target_name.id] = visible[source]
                             available_after[target_name.id] = stmt.lineno
+        calls = {}
+        for expr in local:
+            if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
+                target = visible.get(expr.func.id)
+                if target and available_after.get(expr.func.id, 0) < expr.lineno and accepts_arguments(expr, target):
+                    calls[expr] = target
+        yield scope, calls
         for node in reachable_statements(scope.body):
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
@@ -124,9 +131,5 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                         yield from inspect(member, visible)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 yield from inspect(node, visible)
-            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
-                target = visible.get(node.value.func.id)
-                if target and accepts_arguments(node.value, target) and available_after.get(node.value.func.id, 0) < node.lineno:
-                    yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
 
     yield from inspect(module, {})
