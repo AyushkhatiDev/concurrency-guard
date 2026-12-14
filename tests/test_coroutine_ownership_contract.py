@@ -36,3 +36,12 @@ def test_sarif_flow(tmp_path: Path) -> None:
     finding, = [item for item in run["results"] if item["ruleId"] == "CG-036"]
     locations = finding["codeFlows"][0]["threadFlows"][0]["locations"]
     assert [loc["location"]["physicalLocation"]["region"]["startLine"] for loc in locations] == [3, 4, 5]
+
+
+def test_manual_fix(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["fix", str(file), "--write", "--rule", "CG-036", "--format", "json"])
+    assert result.exit_code == 0
+    assert "sharing one task result" in result.stdout
+    assert file.read_text() == SOURCE
