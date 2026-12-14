@@ -49,13 +49,43 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             return
 
 
-def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
+    params = fn.args
+    positional = [*params.posonlyargs, *params.args]
+    count = 0
+    for arg in call.args:
+        if isinstance(arg, ast.Starred):
+            if not isinstance(arg.value, (ast.Tuple, ast.List)) or any(isinstance(x, ast.Starred) for x in arg.value.elts):
+                return False
+            count += len(arg.value.elts)
+        else:
+            count += 1
+    if any(kw.arg is None for kw in call.keywords):
+        return False
+    supplied = {p.arg for p in positional[:count]}
+    keywords = {p.arg for p in [*params.args, *params.kwonlyargs]}
+    if count > len(positional) and params.vararg is None:
+        return False
+    for kw in call.keywords:
+        if kw.arg not in keywords:
+            if params.kwarg is None:
+                return False
+        elif kw.arg in supplied:
+            return False
+        elif kw.arg:
+            supplied.add(kw.arg)
+    required = {p.arg for p in positional[:len(positional) - len(params.defaults)]}
+    required.update(p.arg for p, default in zip(params.kwonlyargs, params.kw_defaults) if default is None)
+    return required <= supplied
+
+
+def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
     externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
                         for name in node.names}
 
-    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    def inspect(scope: Scope, inherited: dict[str, ast.AsyncFunctionDef]) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
         local = list(scope_nodes(scope))
         writes: Counter[str] = Counter()
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -85,6 +115,23 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
             visible.clear()
             definitions.clear()
         visible.update(definitions)
+        available_after = {name: fn.lineno for name, fn in definitions.items()}
+        for stmt in scope.body:
+            if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Name):
+                source = stmt.value.id
+                if source in visible and available_after.get(source, 0) < stmt.lineno:
+                    for target_name in stmt.targets:
+                        if (isinstance(target_name, ast.Name) and writes[target_name.id] == 1
+                                and target_name.id not in externally_bound):
+                            visible[target_name.id] = visible[source]
+                            available_after[target_name.id] = stmt.lineno
+        calls = {}
+        for expr in local:
+            if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
+                target = visible.get(expr.func.id)
+                if target and available_after.get(expr.func.id, 0) < expr.lineno and accepts_arguments(expr, target):
+                    calls[expr] = target
+        yield scope, calls
         for node in reachable_statements(scope.body):
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
@@ -92,9 +139,19 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                         yield from inspect(member, visible)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 yield from inspect(node, visible)
-            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
-                target = visible.get(node.value.func.id)
-                if target and (target.name not in definitions or target.lineno < node.lineno):
-                    yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
 
     yield from inspect(module, {})
+
+
+def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    """Yield discarded calls with their resolved definition and enclosing scope."""
+    for scope, calls in coroutine_scopes(module):
+        caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+        for call, definition in discarded_in_scope(scope, calls):
+            yield call, definition, caller
+
+
+def discarded_in_scope(scope: Scope, calls: dict[ast.Call, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    for stmt in reachable_statements(scope.body):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and stmt.value in calls:
+            yield stmt.value, calls[stmt.value]

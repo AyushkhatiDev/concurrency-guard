@@ -235,6 +235,7 @@ def _shared_sessions(
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
     captured: dict[ast.Call, list[tuple[str, ast.AST]]] = {}
+    scheduled_origins: dict[ast.AST, ast.Call] = {}
 
     def session_arguments(call: ast.Call) -> list[tuple[str, ast.AST]]:
         args = [*call.args, *(kw.value for kw in call.keywords)]
@@ -261,6 +262,7 @@ def _shared_sessions(
             return
         if not isinstance(name, ast.Name):
             return
+        scheduler = qualified(value, aliases) if isinstance(value, (ast.Name, ast.Attribute)) else ""
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
         alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
@@ -271,6 +273,8 @@ def _shared_sessions(
         if alias_handle is not None:
             handles[name.id] = alias_handle
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
+        if scheduler in {"asyncio.gather", "asyncio.create_task"}:
+            binding = (scheduler, name)
         if isinstance(value, ast.Call):
             callee = qualified(value.func, {})
             root = callee.split(".")[0]
@@ -327,6 +331,7 @@ def _shared_sessions(
             arguments = captured[origin]
             if site is coroutine:
                 site = origin
+            scheduled_origins[site] = origin
         elif isinstance(coroutine, ast.Call):
             arguments = session_arguments(coroutine)
         else:
@@ -337,7 +342,8 @@ def _shared_sessions(
                 continue
             prior = history.setdefault(key, [])
             for other, conditions in prior:
-                if other is not site and all(guards.get(k, v) == v for k, v in conditions.items()):
+                if (scheduled_origins.get(other, other) is not scheduled_origins.get(site, site)
+                        and all(guards.get(k, v) == v for k, v in conditions.items())):
                     results.append((owner, name, (origin, other, site)))
                     reported.add(key)
                     break
@@ -427,6 +433,14 @@ def _shared_sessions(
                 walk(item.context_expr)
                 if item.optional_vars is not None:
                     bind(item.optional_vars, item.context_expr)
+                    expr = item.context_expr
+                    if (isinstance(item.optional_vars, ast.Name) and isinstance(expr, ast.Call)
+                            and isinstance(expr.func, ast.Attribute) and expr.func.attr == "begin"
+                            and isinstance(expr.func.value, ast.Name)):
+                        factory = expr.func.value.id
+                        kind = bindings[factory][0] if factory in bindings else symbols.get(factory)
+                        if kind == "factory":
+                            bindings[item.optional_vars.id] = ("session", item.optional_vars)
                     if isinstance(item.optional_vars, ast.Name):
                         binding = bindings.get(item.optional_vars.id)
                         if binding is not None and binding[0] == "session":
@@ -451,9 +465,12 @@ def _shared_sessions(
             falls_through = walk_block(node.body)
             return falls_through or any(isinstance(stmt, ast.Raise) for stmt in local_nodes(node))
         if isinstance(node, ast.Call):
-            if qualified(node.func, aliases) == "asyncio.create_task":
+            callee = qualified(node.func, aliases)
+            if isinstance(node.func, ast.Name) and node.func.id in bindings:
+                callee = bindings[node.func.id][0]
+            if callee == "asyncio.create_task":
                 check_escape(node, None)
-            if qualified(node.func, aliases) == "asyncio.gather":
+            if callee == "asyncio.gather":
                 for coroutine in node.args:
                     if isinstance(coroutine, ast.Starred) and isinstance(coroutine.value, (ast.List, ast.Tuple)):
                         for task_expr in coroutine.value.elts:
@@ -513,7 +530,7 @@ def shared_sessions(
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     nodes = list(local_nodes(function))
-    if not any(isinstance(n, ast.Call) and qualified(n.func, aliases).rsplit(".", 1)[-1]
+    if not any(isinstance(n, (ast.Name, ast.Attribute)) and qualified(n, aliases).rsplit(".", 1)[-1]
                in {"create_task", "gather"} for n in nodes):
         return
     used_names = {n.id for item in nodes if isinstance(item, ast.Call)
@@ -662,7 +679,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
             paths.remove("next")
             if isinstance(stmt, ast.Raise):
                 same = original_active if stmt.exc is None else _exception_expression(stmt.exc, names)
-                paths.add("raise" if same else "stop")
+                paths.add("raise" if same else "replacement")
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
                 if isinstance(stmt, ast.AnnAssign) and stmt.value is None:
                     paths.add("next")
@@ -683,7 +700,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 _exception_expression(stmt.test, names)
                 paths.add("next")
                 if isinstance(stmt.test, ast.Constant) and not stmt.test.value:
-                    paths.add("stop")
+                    paths.add("replacement")
             elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
                 for alias in stmt.names:
                     names.discard(alias.asname or alias.name.partition(".")[0])
@@ -747,6 +764,14 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                     attempted.update(success)
                     if "next" in success:
                         continuing.append(success_names)
+                if "replacement" in attempted and stmt.handlers and not stmt.orelse:
+                    raised = stmt.body[0] if len(stmt.body) == 1 else None
+                    raised_type = (raised.exc.func if isinstance(raised, ast.Raise)
+                                   and isinstance(raised.exc, ast.Call) else None)
+                    if any(handler.type is None or qualified(handler.type, {}) == "builtins.BaseException"
+                           or isinstance(raised_type, ast.Name) and isinstance(handler.type, ast.Name)
+                           and handler.type.id == raised_type.id for handler in stmt.handlers):
+                        attempted.discard("replacement")
                 for handler in stmt.handlers:
                     handler_names = names & success_names
                     if handler.name:
@@ -763,7 +788,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 else:
                     # A finally suite still runs after a return or an explicit raise.
                     names.intersection_update(success_names)
-                cleanup = outcomes(stmt.finalbody, names, original_active)
+                cleanup = outcomes(stmt.finalbody, names, original_active and "replacement" not in attempted)
                 paths.update(cleanup - {"next"})
                 if "next" in cleanup:
                     paths.update(attempted)
@@ -775,7 +800,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                                                 if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
                 nested = outcomes(stmt.body, names, original_active)
                 paths.update(nested)
-                if nested & {"raise", "stop"}:
+                if nested & {"raise", "replacement", "stop"}:
                     paths.add("next")
             elif isinstance(stmt, ast.If):
                 _exception_expression(stmt.test, names)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from collections.abc import Iterator
 
 
@@ -53,4 +54,22 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     for name, targets in imports.items():
         names[name] = next(iter(targets)) if len(targets) == 1 else ""
     names.update(dict.fromkeys(shadowed, ""))
+    writes = Counter(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
+    excluded = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler))}
+    for stmt in scope.body:
+        if not isinstance(stmt, ast.Assign):
+            continue
+        source = stmt.value
+        if isinstance(source, ast.Name):
+            binding = names.get(source.id)
+        elif isinstance(source, ast.Attribute) and isinstance(source.value, ast.Name):
+            binding = f"{names.get(source.value.id, '')}.{source.attr}"
+        else:
+            continue
+        if binding not in {"asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
+            continue
+        for assigned in stmt.targets:
+            if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1
+                    and assigned.id not in imports and assigned.id not in excluded):
+                names[assigned.id] = binding
     return names

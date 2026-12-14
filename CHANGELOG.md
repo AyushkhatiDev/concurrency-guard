@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.5.0
+
+- Detect repeated consumption of known local native coroutines (CG-036). JSON, editor diagnostics and SARIF identify the allocation and both consumers. Manual guidance distinguishes separate execution from sharing one result.
+- Follow saved scheduler callables and sessions created by async sessionmaker transaction contexts. Distinguish repeated launches of a single coroutine from concurrent use by two distinct coroutines.
+- Check callable aliases and known argument bindings before reporting discarded coroutine objects. Improve cancellation tracking when a finally suite re-raises a replacement exception.
+
 ## 4.4.0
 
 - CG-035 detects discarded calls to local coroutine functions. Reports point to the definition and call site, with manual guidance on awaiting the call or scheduling and joining a task.

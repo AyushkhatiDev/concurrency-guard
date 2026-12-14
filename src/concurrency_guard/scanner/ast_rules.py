@@ -22,7 +22,8 @@ from concurrency_guard.async_rules import (
 )
 from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
-from concurrency_guard.discarded import discarded_calls
+from concurrency_guard.coroutine_reuse import reused_coroutines
+from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -876,11 +877,23 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
-        for call, definition, caller in discarded_calls(node):
-            self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
-                      "Await the call or explicitly schedule and manage the task.",
-                      evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
-                                EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
+        for scope, coroutine_calls in coroutine_scopes(node):
+            if not coroutine_calls:
+                continue
+            caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+            if isinstance(scope, ast.AsyncFunctionDef):
+                names = self._async_names(scope)
+                for origin, first, reuse in reused_coroutines(scope, coroutine_calls, names):
+                    self._add("CG-036", reuse, caller, "Native coroutine object consumed more than once.",
+                              "Create a fresh coroutine for separate work or share the Task for one execution.",
+                              evidence=[EvidenceStep(self.filename, site.lineno, site.col_offset, message)
+                                        for site, message in ((origin, "Coroutine creation"), (first, "First consumption"),
+                                                              (reuse, "Coroutine reuse"))])
+            for call, definition in discarded_in_scope(scope, coroutine_calls):
+                self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
+                          "Await the call or explicitly schedule and manage the task.",
+                          evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
+                                    EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:
@@ -2877,22 +2890,26 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 "Call a helper that assumes the lock is held or move the await outside the lock.",
                             )
 
+    def _async_names(self, node: ast.AsyncFunctionDef) -> dict[str, str]:
+        async_names = self.asyncio_aliases
+        outer_functions = []
+        parent = self.parents.get(node)
+        while parent is not None:
+            if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                outer_functions.append(parent)
+            parent = self.parents.get(parent)
+        for enclosing in reversed(outer_functions):
+            async_names = stable_names(enclosing, async_names)
+        async_names = stable_names(node, async_names)
+        return async_names
+
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         """Inspect async function definitions for rules CG-001, CG-002, CG-003, CG-004, CG-005, and CG-013."""
         saved_aliases, saved_context = self.aliases, self.context_stack
         self.aliases, self.context_stack = {}, []
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
-            async_names = self.asyncio_aliases
-            outer_functions = []
-            parent = self.parents.get(node)
-            while parent is not None:
-                if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    outer_functions.append(parent)
-                parent = self.parents.get(parent)
-            for enclosing in reversed(outer_functions):
-                async_names = stable_names(enclosing, async_names)
-            async_names = stable_names(node, async_names)
+            async_names = self._async_names(node)
             for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,

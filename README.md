@@ -57,6 +57,22 @@ Use `await flush()` when the caller needs the flush to finish. If the work shoul
 
 CG-031 follows sessions captured by coroutine variables passed to `gather`. CG-034 follows local task aliases through a guaranteed join. Branch analysis explores up to 16 alternatives per function, so complex paths can still require review.
 
+### Catch coroutine reuse
+
+CG-036 reports a second consumption of a known local coroutine object. Reports link its creation, first consumption, and reuse.
+
+```python
+async def fetch():
+    return 42
+
+async def example():
+    pending = fetch()
+    first = await pending
+    second = await pending  # CG-036: this raises RuntimeError
+```
+
+Call `fetch()` again if the operation should run twice. To run it once and share the result, keep the result or create a task with `asyncio.create_task(fetch())` and await that task. The fixer leaves this scheduling choice to you. Run `cguard explain CG-036` for examples. Dynamic factories and unknown awaitables may require manual review.
+
 ### Example
 
 Two requests can read the same wallet balance, each subtract an amount, and then overwrite each other’s update:
