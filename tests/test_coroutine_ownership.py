@@ -354,3 +354,21 @@ def test_taskgroup_duplicate_native_coroutine() -> None:
                 tg.create_task(c)
                 tg.create_task(c)
         """)
+
+
+def test_session_reuse_is_not_two_coroutine_allocations() -> None:
+    assert not reports("CG-031", """
+        async def job(db: AsyncSession):
+            c = a(db)
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(c)
+                tg.create_task(c)
+        """)
+    assert reports("CG-031", """
+        async def job(db: AsyncSession):
+            c = a(db)
+            d = a(db)
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(c)
+                tg.create_task(d)
+        """)

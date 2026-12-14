@@ -235,6 +235,7 @@ def _shared_sessions(
     reported: set[tuple[ast.AST, ast.AST]] = set()
 
     captured: dict[ast.Call, list[tuple[str, ast.AST]]] = {}
+    scheduled_origins: dict[ast.AST, ast.Call] = {}
 
     def session_arguments(call: ast.Call) -> list[tuple[str, ast.AST]]:
         args = [*call.args, *(kw.value for kw in call.keywords)]
@@ -330,6 +331,7 @@ def _shared_sessions(
             arguments = captured[origin]
             if site is coroutine:
                 site = origin
+            scheduled_origins[site] = origin
         elif isinstance(coroutine, ast.Call):
             arguments = session_arguments(coroutine)
         else:
@@ -340,7 +342,8 @@ def _shared_sessions(
                 continue
             prior = history.setdefault(key, [])
             for other, conditions in prior:
-                if other is not site and all(guards.get(k, v) == v for k, v in conditions.items()):
+                if (scheduled_origins.get(other, other) is not scheduled_origins.get(site, site)
+                        and all(guards.get(k, v) == v for k, v in conditions.items())):
                     results.append((owner, name, (origin, other, site)))
                     reported.add(key)
                     break
