@@ -390,3 +390,14 @@ def test_async_generator_excluded_from_reuse() -> None:
             await it
             await it
         """)
+
+
+def test_decorated_factory_has_unknown_return() -> None:
+    assert not reports("CG-036", """
+        @adapter
+        async def work(): pass
+        async def job():
+            c = work()
+            await c
+            await c
+        """)
