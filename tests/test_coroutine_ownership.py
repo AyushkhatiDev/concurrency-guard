@@ -504,3 +504,22 @@ def test_two_consumers_inside_iteration() -> None:
                 c = work()
                 await c
         """)
+
+
+def test_handled_replacement_restores_pending_cancellation() -> None:
+    assert not reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: raise ValueError()
+                except ValueError: pass
+                finally: raise
+        """)
+    assert reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: raise ValueError()
+                except KeyError: pass
+                finally: raise
+        """)

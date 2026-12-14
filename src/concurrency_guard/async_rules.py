@@ -764,6 +764,14 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                     attempted.update(success)
                     if "next" in success:
                         continuing.append(success_names)
+                if "replacement" in attempted and stmt.handlers and not stmt.orelse:
+                    raised = stmt.body[0] if len(stmt.body) == 1 else None
+                    raised_type = (raised.exc.func if isinstance(raised, ast.Raise)
+                                   and isinstance(raised.exc, ast.Call) else None)
+                    if any(handler.type is None or qualified(handler.type, {}) == "builtins.BaseException"
+                           or isinstance(raised_type, ast.Name) and isinstance(handler.type, ast.Name)
+                           and handler.type.id == raised_type.id for handler in stmt.handlers):
+                        attempted.discard("replacement")
                 for handler in stmt.handlers:
                     handler_names = names & success_names
                     if handler.name:
