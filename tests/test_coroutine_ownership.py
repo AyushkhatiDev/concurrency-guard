@@ -269,3 +269,13 @@ def test_scheduling_consumes_coroutine() -> None:
             await t
             await t
         """)
+
+
+def test_same_coroutine_scheduled_twice() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            asyncio.create_task(c)
+            asyncio.create_task(coro=c)
+        """)
