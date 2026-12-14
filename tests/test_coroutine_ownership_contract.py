@@ -25,3 +25,14 @@ def test_ordered_json_evidence(tmp_path: Path) -> None:
     assert [(step["message"], step["line"]) for step in finding["evidence"]] == [
         ("Coroutine creation", 3), ("First consumption", 4), ("Coroutine reuse", 5),
     ]
+
+
+def test_sarif_flow(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    result = CliRunner().invoke(app, ["scan", str(file), "--format", "sarif", "--no-cache"])
+    assert result.exit_code == 1
+    run = json.loads(result.stdout)["runs"][0]
+    finding, = [item for item in run["results"] if item["ruleId"] == "CG-036"]
+    locations = finding["codeFlows"][0]["threadFlows"][0]["locations"]
+    assert [loc["location"]["physicalLocation"]["region"]["startLine"] for loc in locations] == [3, 4, 5]
