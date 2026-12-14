@@ -155,3 +155,12 @@ def test_factory_transaction_produces_session() -> None:
             async with db.begin() as tx:
                 await asyncio.gather(read(tx), write(tx))
         """)
+
+
+def test_factory_transaction_escapes() -> None:
+    assert reports("CG-034", """
+        factory = async_sessionmaker(engine)
+        async def job(db: AsyncSession):
+            async with factory.begin() as client:
+                asyncio.create_task(read(client))
+        """)
