@@ -523,3 +523,13 @@ def test_handled_replacement_restores_pending_cancellation() -> None:
                 except KeyError: pass
                 finally: raise
         """)
+
+
+def test_finally_propagates_assertion_failure() -> None:
+    assert reports("CG-033", """
+        async def job(db: AsyncSession):
+            try: await work()
+            except asyncio.CancelledError as exc:
+                try: assert False
+                finally: raise
+        """)

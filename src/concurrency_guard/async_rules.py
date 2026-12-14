@@ -700,7 +700,7 @@ def handler_reraises(body: list[ast.stmt], exception_name: str | None) -> bool:
                 _exception_expression(stmt.test, names)
                 paths.add("next")
                 if isinstance(stmt.test, ast.Constant) and not stmt.test.value:
-                    paths.add("stop")
+                    paths.add("replacement")
             elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
                 for alias in stmt.names:
                     names.discard(alias.asname or alias.name.partition(".")[0])
