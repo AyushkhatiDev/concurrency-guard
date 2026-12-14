@@ -22,6 +22,7 @@ from concurrency_guard.async_rules import (
 )
 from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
+from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, reachable_statements
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
@@ -880,6 +881,14 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not coroutine_calls:
                 continue
             caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+            if isinstance(scope, ast.AsyncFunctionDef):
+                names = stable_names(scope, self.asyncio_aliases)
+                for origin, first, reuse in reused_coroutines(scope, coroutine_calls, names):
+                    self._add("CG-036", reuse, caller, "Native coroutine object consumed more than once.",
+                              "Create a fresh coroutine for separate work or share the Task for one execution.",
+                              evidence=[EvidenceStep(self.filename, site.lineno, site.col_offset, message)
+                                        for site, message in ((origin, "Coroutine creation"), (first, "First consumption"),
+                                                              (reuse, "Coroutine reuse"))])
             for statement in reachable_statements(scope.body):
                 if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
                     continue

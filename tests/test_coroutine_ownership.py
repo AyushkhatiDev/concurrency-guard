@@ -205,3 +205,19 @@ def test_create_task_alias_at_scope_exit() -> None:
             async with AsyncSession() as client:
                 launch(read(client))
         """)
+
+
+def test_repeated_native_await() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            pending = work()
+            await pending
+            await pending
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            await work()
+            await work()
+        """)

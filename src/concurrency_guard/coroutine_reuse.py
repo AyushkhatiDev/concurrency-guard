@@ -1,0 +1,62 @@
+"""Track native coroutine allocations and their first consumption within a function."""
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+
+@dataclass
+class _State:
+    bindings: dict[str, ast.Call] = field(default_factory=dict)
+    consumed: dict[ast.Call, ast.expr] = field(default_factory=dict)
+
+
+def reused_coroutines(
+    function: ast.AsyncFunctionDef, calls: dict[ast.Call, ast.AsyncFunctionDef], aliases: dict[str, str],
+) -> Iterator[tuple[ast.Call, ast.expr, ast.expr]]:
+    results: list[tuple[ast.Call, ast.expr, ast.expr]] = []
+
+    def allocation(expr: ast.expr | None, state: _State) -> ast.Call | None:
+        if isinstance(expr, ast.Call) and expr in calls:
+            return expr
+        if isinstance(expr, ast.Name):
+            return state.bindings.get(expr.id)
+        return None
+
+    def consume(expr: ast.expr, site: ast.expr, state: _State) -> None:
+        origin = allocation(expr, state)
+        if origin is None:
+            return
+        first = state.consumed.setdefault(origin, site)
+        if first is not site:
+            results.append((origin, first, site))
+
+    def inspect(expr: ast.expr, state: _State) -> None:
+        if isinstance(expr, ast.Await):
+            consume(expr.value, expr, state)
+
+    def block(body: list[ast.stmt], state: _State) -> None:
+        for stmt in body:
+            if isinstance(stmt, ast.Expr):
+                inspect(stmt.value, state)
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                if stmt.value is None:
+                    continue
+                inspect(stmt.value, state)
+                origin = allocation(stmt.value, state)
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        state.bindings.pop(target.id, None)
+                        if origin is not None:
+                            state.bindings[target.id] = origin
+            elif isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                if isinstance(stmt, ast.Return) and stmt.value:
+                    inspect(stmt.value, state)
+                return
+            elif not isinstance(stmt, ast.Pass):
+                state.bindings.clear()
+
+    block(function.body, _State())
+    yield from results
