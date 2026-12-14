@@ -882,7 +882,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
             caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
             if isinstance(scope, ast.AsyncFunctionDef):
-                names = stable_names(scope, self.asyncio_aliases)
+                names = self._async_names(scope)
                 for origin, first, reuse in reused_coroutines(scope, coroutine_calls, names):
                     self._add("CG-036", reuse, caller, "Native coroutine object consumed more than once.",
                               "Create a fresh coroutine for separate work or share the Task for one execution.",
@@ -2896,22 +2896,26 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 "Call a helper that assumes the lock is held or move the await outside the lock.",
                             )
 
+    def _async_names(self, node: ast.AsyncFunctionDef) -> dict[str, str]:
+        async_names = self.asyncio_aliases
+        outer_functions = []
+        parent = self.parents.get(node)
+        while parent is not None:
+            if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                outer_functions.append(parent)
+            parent = self.parents.get(parent)
+        for enclosing in reversed(outer_functions):
+            async_names = stable_names(enclosing, async_names)
+        async_names = stable_names(node, async_names)
+        return async_names
+
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         """Inspect async function definitions for rules CG-001, CG-002, CG-003, CG-004, CG-005, and CG-013."""
         saved_aliases, saved_context = self.aliases, self.context_stack
         self.aliases, self.context_stack = {}, []
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
-            async_names = self.asyncio_aliases
-            outer_functions = []
-            parent = self.parents.get(node)
-            while parent is not None:
-                if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    outer_functions.append(parent)
-                parent = self.parents.get(parent)
-            for enclosing in reversed(outer_functions):
-                async_names = stable_names(enclosing, async_names)
-            async_names = stable_names(node, async_names)
+            async_names = self._async_names(node)
             for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,

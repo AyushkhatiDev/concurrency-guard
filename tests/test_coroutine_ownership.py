@@ -401,3 +401,14 @@ def test_decorated_factory_has_unknown_return() -> None:
             await c
             await c
         """)
+
+
+def test_nested_scheduler_parameter() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        def outer(asyncio):
+            async def job():
+                c = work()
+                asyncio.create_task(c)
+                await c
+        """)
