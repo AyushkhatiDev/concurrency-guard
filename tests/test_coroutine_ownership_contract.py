@@ -45,3 +45,12 @@ def test_manual_fix(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "sharing one task result" in result.stdout
     assert file.read_text() == SOURCE
+
+
+def test_incremental_parity(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    cold = scan(file, "--cache-dir", str(tmp_path / "cache"))
+    warm = scan(file, "--cache-dir", str(tmp_path / "cache"))
+    assert warm["cache_hits"] == 1
+    assert cold["findings"] == warm["findings"] == scan(file, "--no-cache")["findings"]
