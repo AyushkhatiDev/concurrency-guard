@@ -52,11 +52,19 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
 def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
     params = fn.args
     positional = [*params.posonlyargs, *params.args]
-    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
+    count = 0
+    for arg in call.args:
+        if isinstance(arg, ast.Starred):
+            if not isinstance(arg.value, (ast.Tuple, ast.List)) or any(isinstance(x, ast.Starred) for x in arg.value.elts):
+                return False
+            count += len(arg.value.elts)
+        else:
+            count += 1
+    if any(kw.arg is None for kw in call.keywords):
         return False
-    supplied = {p.arg for p in positional[:len(call.args)]}
+    supplied = {p.arg for p in positional[:count]}
     keywords = {p.arg for p in [*params.args, *params.kwonlyargs]}
-    if len(call.args) > len(positional) and params.vararg is None:
+    if count > len(positional) and params.vararg is None:
         return False
     for kw in call.keywords:
         if kw.arg not in keywords:

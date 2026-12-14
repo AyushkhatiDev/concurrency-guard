@@ -552,3 +552,16 @@ def test_reuse_inside_try_suite() -> None:
                 await c
             except RuntimeError: pass
         """)
+
+
+def test_literal_positional_unpacking() -> None:
+    assert reports("CG-035", """
+        async def work(x): pass
+        async def job(db: AsyncSession):
+            work(*[1])
+        """)
+    assert not reports("CG-035", """
+        async def work(x): pass
+        async def job(db: AsyncSession):
+            work(*[])
+        """)
