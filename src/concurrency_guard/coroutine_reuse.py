@@ -39,17 +39,40 @@ def reused_coroutines(
             results.append((origin, first, site))
 
     def inspect(expr: ast.expr, state: _State) -> None:
-        if isinstance(expr, ast.Await):
+        if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
+            inspect(expr.value, state)
+            origin = allocation(expr.value, state)
+            state.bindings.pop(expr.target.id, None)
+            state.groups.discard(expr.target.id)
+            if origin is not None:
+                state.bindings[expr.target.id] = origin
+        elif isinstance(expr, ast.Await):
             inspect(expr.value, state)
             consume(expr.value, expr, state)
-        elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.gather":
+        elif isinstance(expr, ast.Call):
+            for arg in [*expr.args, *(kw.value for kw in expr.keywords)]:
+                inspect(arg, state)
+            schedule(expr, state)
+        elif isinstance(expr, (ast.BoolOp, ast.IfExp, ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
+            # A conditional write can invalidate identity even when only one arm executes.
+            for child in ast.walk(expr):
+                if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
+                    state.bindings.pop(child.target.id, None)
+                    state.groups.discard(child.target.id)
+        else:
+            for child in ast.iter_child_nodes(expr):
+                if isinstance(child, ast.expr):
+                    inspect(child, state)
+
+    def schedule(expr: ast.Call, state: _State) -> None:
+        if qualified(expr.func, aliases) == "asyncio.gather":
             for arg in expr.args:
                 if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.Tuple, ast.List)):
                     for item in arg.value.elts:
                         consume(item, expr, state)
                 else:
                     consume(arg, expr, state)
-        elif isinstance(expr, ast.Call) and (
+        elif (
             qualified(expr.func, aliases) == "asyncio.create_task"
             or isinstance(expr.func, ast.Attribute) and expr.func.attr == "create_task"
             and isinstance(expr.func.value, ast.Name) and expr.func.value.id in state.groups

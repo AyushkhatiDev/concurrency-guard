@@ -412,3 +412,14 @@ def test_nested_scheduler_parameter() -> None:
                 asyncio.create_task(c)
                 await c
         """)
+
+
+def test_walrus_replaces_consumed_object() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            await c
+            log(c := work())
+            await c
+        """)
