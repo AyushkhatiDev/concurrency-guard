@@ -133,3 +133,17 @@ def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call,
                 yield from inspect(node, visible)
 
     yield from inspect(module, {})
+
+
+def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
+    """Yield discarded calls with their resolved definition and enclosing scope."""
+    for scope, calls in coroutine_scopes(module):
+        caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
+        for call, definition in discarded_in_scope(scope, calls):
+            yield call, definition, caller
+
+
+def discarded_in_scope(scope: Scope, calls: dict[ast.Call, ast.AsyncFunctionDef]) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    for stmt in reachable_statements(scope.body):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and stmt.value in calls:
+            yield stmt.value, calls[stmt.value]

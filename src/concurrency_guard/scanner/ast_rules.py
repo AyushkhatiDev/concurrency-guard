@@ -23,7 +23,7 @@ from concurrency_guard.async_rules import (
 from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
-from concurrency_guard.discarded import coroutine_scopes, reachable_statements
+from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -889,13 +889,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                               evidence=[EvidenceStep(self.filename, site.lineno, site.col_offset, message)
                                         for site, message in ((origin, "Coroutine creation"), (first, "First consumption"),
                                                               (reuse, "Coroutine reuse"))])
-            for statement in reachable_statements(scope.body):
-                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
-                    continue
-                call = statement.value
-                definition = coroutine_calls.get(call)
-                if definition is None:
-                    continue
+            for call, definition in discarded_in_scope(scope, coroutine_calls):
                 self._add("CG-035", call, caller, f"Coroutine '{definition.name}' is called and discarded.",
                           "Await the call or explicitly schedule and manage the task.",
                           evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
