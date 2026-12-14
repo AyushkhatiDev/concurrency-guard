@@ -124,7 +124,12 @@ def reused_coroutines(
                 origin = allocation(stmt.value, state)
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for target in targets:
-                    if isinstance(target, ast.Name):
+                    if isinstance(target, (ast.Tuple, ast.List)):
+                        for part in ast.walk(target):
+                            if isinstance(part, ast.Name) and isinstance(part.ctx, ast.Store):
+                                state.bindings.pop(part.id, None)
+                                state.groups.discard(part.id)
+                    elif isinstance(target, ast.Name):
                         state.groups.discard(target.id)
                         state.bindings.pop(target.id, None)
                         if origin is not None:

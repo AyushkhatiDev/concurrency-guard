@@ -423,3 +423,14 @@ def test_walrus_replaces_consumed_object() -> None:
             log(c := work())
             await c
         """)
+
+
+def test_unpacking_invalidates_old_identity() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            await c
+            c, other = values
+            await c
+        """)
