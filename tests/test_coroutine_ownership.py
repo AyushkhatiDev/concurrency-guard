@@ -1,0 +1,22 @@
+"""Public scanner contracts for coroutine ownership and async scope."""
+from textwrap import dedent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def reports(rule: str, body: str) -> bool:
+    imports = "import asyncio\nfrom sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker\n"
+    return any(f.rule_id == rule for f in scan_source_code(imports + dedent(body)))
+
+
+def test_missing_required_argument() -> None:
+    assert not reports("CG-035", """
+        async def work(x): pass
+        async def job(db: AsyncSession):
+            work()
+        """)
+    assert reports("CG-035", """
+        async def work(x): pass
+        async def job(db: AsyncSession):
+            work(1)
+        """)

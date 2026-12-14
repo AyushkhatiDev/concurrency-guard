@@ -49,6 +49,28 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
             return
 
 
+def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
+    params = fn.args
+    positional = [*params.posonlyargs, *params.args]
+    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
+        return False
+    supplied = {p.arg for p in positional[:len(call.args)]}
+    keywords = {p.arg for p in [*params.args, *params.kwonlyargs]}
+    if len(call.args) > len(positional) and params.vararg is None:
+        return False
+    for kw in call.keywords:
+        if kw.arg not in keywords:
+            if params.kwarg is None:
+                return False
+        elif kw.arg in supplied:
+            return False
+        elif kw.arg:
+            supplied.add(kw.arg)
+    required = {p.arg for p in positional[:len(positional) - len(params.defaults)]}
+    required.update(p.arg for p, default in zip(params.kwonlyargs, params.kw_defaults) if default is None)
+    return required <= supplied
+
+
 def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, str]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
@@ -94,7 +116,7 @@ def discarded_calls(module: ast.Module) -> Iterator[tuple[ast.Call, ast.AsyncFun
                 yield from inspect(node, visible)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
                 target = visible.get(node.value.func.id)
-                if target and (target.name not in definitions or target.lineno < node.lineno):
+                if target and accepts_arguments(node.value, target) and (target.name not in definitions or target.lineno < node.lineno):
                     yield node.value, target, scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
 
     yield from inspect(module, {})
