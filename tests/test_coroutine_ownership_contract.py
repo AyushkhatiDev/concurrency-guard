@@ -100,3 +100,14 @@ def test_diff_scope(tmp_path: Path) -> None:
     git("commit", "-m", "change")
     full = scan(tmp_path, "--no-cache")["findings"]
     assert scan(tmp_path, "--no-cache", "--diff-base", "HEAD~1")["findings"] == [f for f in full if Path(f["filename"]) == file]
+
+
+def test_editor(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    from concurrency_guard.lsp import diagnostic_to_dict, finding_to_diagnostic
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    finding, = [f for f in scan_source_code(SOURCE, filename=str(file)) if f.rule_id == "CG-036"]
+    diagnostic = diagnostic_to_dict(finding_to_diagnostic(finding, SOURCE.splitlines(), file.as_uri()))
+    assert [r["location"]["range"]["start"]["line"] for r in diagnostic["relatedInformation"]] == [2, 3, 4]
