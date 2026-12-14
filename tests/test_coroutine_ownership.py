@@ -380,3 +380,13 @@ def test_unknown_awaitable_can_be_reused() -> None:
             await future
             await future
         """)
+
+
+def test_async_generator_excluded_from_reuse() -> None:
+    assert not reports("CG-036", """
+        async def stream(): yield 1
+        async def job(db: AsyncSession):
+            it = stream()
+            await it
+            await it
+        """)
