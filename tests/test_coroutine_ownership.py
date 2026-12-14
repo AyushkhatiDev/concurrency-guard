@@ -46,3 +46,11 @@ def test_missing_keyword_only_argument() -> None:
         async def job(db: AsyncSession):
             work()
         """)
+
+
+def test_duplicate_argument_binding() -> None:
+    assert not reports("CG-035", """
+        async def work(x): pass
+        async def job(db: AsyncSession):
+            work(1, x=1)
+        """)
