@@ -78,3 +78,25 @@ def test_baseline(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     file.write_text("# header\n" + SOURCE)
     assert scan(file, "--baseline", str(baseline), "--no-cache", expected=0)["baseline"]["baselined_count"] == 1
+
+
+def test_diff_scope(tmp_path: Path) -> None:
+    file = tmp_path / "job.py"
+    file.write_text(SOURCE)
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    file.write_text("pass")
+    (tmp_path / "untouched.py").write_text(SOURCE)
+    git("add", ".")
+    git("commit", "-m", "base")
+    file.write_text(SOURCE)
+    git("add", "job.py")
+    git("commit", "-m", "change")
+    full = scan(tmp_path, "--no-cache")["findings"]
+    assert scan(tmp_path, "--no-cache", "--diff-base", "HEAD~1")["findings"] == [f for f in full if Path(f["filename"]) == file]
