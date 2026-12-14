@@ -5,7 +5,8 @@ import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from concurrency_guard.async_rules import qualified, task_coroutine
+from concurrency_guard.async_rules import MAX_SESSION_PATHS, qualified, task_coroutine
+from concurrency_guard.async_scope import scope_nodes
 
 
 @dataclass
@@ -85,12 +86,26 @@ def reused_coroutines(
             if coro is not None:
                 consume(coro, expr, state)
 
+    decisions: dict[str, bool] = {}
+
+    def predicate(test: ast.expr) -> tuple[str, bool] | None:
+        if isinstance(test, ast.Name):
+            return test.id, True
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not) and isinstance(test.operand, ast.Name):
+            return test.operand.id, False
+        return None
+
     def block(body: list[ast.stmt], state: _State) -> bool:
         for stmt in body:
             if isinstance(stmt, ast.If):
                 inspect(stmt.test, state)
                 if isinstance(stmt.test, ast.Constant):
                     if not block(stmt.body if stmt.test.value else stmt.orelse, state):
+                        return False
+                    continue
+                key = predicate(stmt.test)
+                if key and key[0] in decisions:
+                    if not block(stmt.body if decisions[key[0]] == key[1] else stmt.orelse, state):
                         return False
                     continue
                 left = state.copy()
@@ -147,5 +162,12 @@ def reused_coroutines(
                 state.groups.clear()
         return True
 
-    block(function.body, _State())
+    nodes = list(scope_nodes(function))
+    writes = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
+    guards = list(dict.fromkeys(key[0] for n in nodes if isinstance(n, ast.If)
+                                and (key := predicate(n.test)) and key[0] not in writes))
+    guards = guards[:MAX_SESSION_PATHS.bit_length() - 1]
+    for mask in range(1 << len(guards)):
+        decisions = {name: bool(mask & (1 << index)) for index, name in enumerate(guards)}
+        block(function.body, _State())
     yield from results

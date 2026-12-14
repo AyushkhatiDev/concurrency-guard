@@ -68,7 +68,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             continue
         if binding not in {"asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
             continue
-        for target in stmt.targets:
-            if isinstance(target, ast.Name) and writes[target.id] == 1 and target.id not in imports and target.id not in excluded:
-                names[target.id] = binding
+        for assigned in stmt.targets:
+            if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1
+                    and assigned.id not in imports and assigned.id not in excluded):
+                names[assigned.id] = binding
     return names

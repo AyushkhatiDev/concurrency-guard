@@ -469,3 +469,20 @@ def test_aliased_task_scheduler_reuse() -> None:
             spawn(c)
             await c
         """)
+
+
+def test_conditional_first_consumption() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            if flag: await c
+            await c
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            if flag: await c
+            if not flag: await c
+        """)
