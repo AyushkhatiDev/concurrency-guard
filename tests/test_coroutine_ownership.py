@@ -279,3 +279,19 @@ def test_same_coroutine_scheduled_twice() -> None:
             asyncio.create_task(c)
             asyncio.create_task(coro=c)
         """)
+
+
+def test_gather_consumes_once_per_invocation() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            await asyncio.gather(c,c)
+            await c
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            await asyncio.gather(c,c)
+        """)

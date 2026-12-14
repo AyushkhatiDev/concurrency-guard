@@ -38,6 +38,9 @@ def reused_coroutines(
         if isinstance(expr, ast.Await):
             inspect(expr.value, state)
             consume(expr.value, expr, state)
+        elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.gather":
+            for arg in expr.args:
+                consume(arg, expr, state)
         elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.create_task":
             coro = task_coroutine(expr)
             if coro is not None:
