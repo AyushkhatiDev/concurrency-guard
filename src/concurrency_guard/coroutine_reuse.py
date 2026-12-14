@@ -12,6 +12,10 @@ from concurrency_guard.async_rules import qualified, task_coroutine
 class _State:
     bindings: dict[str, ast.Call] = field(default_factory=dict)
     consumed: dict[ast.Call, ast.expr] = field(default_factory=dict)
+    groups: set[str] = field(default_factory=set)
+
+    def copy(self) -> _State:
+        return _State(self.bindings.copy(), self.consumed.copy(), self.groups.copy())
 
 
 def reused_coroutines(
@@ -45,7 +49,11 @@ def reused_coroutines(
                         consume(item, expr, state)
                 else:
                     consume(arg, expr, state)
-        elif isinstance(expr, ast.Call) and qualified(expr.func, aliases) == "asyncio.create_task":
+        elif isinstance(expr, ast.Call) and (
+            qualified(expr.func, aliases) == "asyncio.create_task"
+            or isinstance(expr.func, ast.Attribute) and expr.func.attr == "create_task"
+            and isinstance(expr.func.value, ast.Name) and expr.func.value.id in state.groups
+        ):
             coro = task_coroutine(expr)
             if coro is not None:
                 consume(coro, expr, state)
@@ -58,16 +66,32 @@ def reused_coroutines(
                     if not block(stmt.body if stmt.test.value else stmt.orelse, state):
                         return False
                     continue
-                left = _State(state.bindings.copy(), state.consumed.copy())
-                right = _State(state.bindings.copy(), state.consumed.copy())
+                left = state.copy()
+                right = state.copy()
                 continuing = [side for side, branch in ((left, stmt.body), (right, stmt.orelse))
                               if block(branch, side)]
                 if not continuing:
                     return False
+                state.groups = set.intersection(*(side.groups for side in continuing))
                 state.bindings = {k: v for k, v in continuing[0].bindings.items()
                                   if all(side.bindings.get(k) is v for side in continuing)}
                 state.consumed = {k: v for k, v in continuing[0].consumed.items()
                                   if all(k in side.consumed for side in continuing)}
+            elif isinstance(stmt, ast.AsyncWith):
+                local_groups = set()
+                for item in stmt.items:
+                    if isinstance(item.optional_vars, ast.Name):
+                        name = item.optional_vars.id
+                        state.bindings.pop(name, None)
+                        state.groups.discard(name)
+                        if (isinstance(item.context_expr, ast.Call)
+                                and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
+                            state.groups.add(name)
+                            local_groups.add(name)
+                continues = block(stmt.body, state)
+                state.groups.difference_update(local_groups)
+                if not continues:
+                    return False
             elif isinstance(stmt, ast.Expr):
                 inspect(stmt.value, state)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
@@ -78,6 +102,7 @@ def reused_coroutines(
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for target in targets:
                     if isinstance(target, ast.Name):
+                        state.groups.discard(target.id)
                         state.bindings.pop(target.id, None)
                         if origin is not None:
                             state.bindings[target.id] = origin
@@ -87,6 +112,7 @@ def reused_coroutines(
                 return False
             elif not isinstance(stmt, ast.Pass):
                 state.bindings.clear()
+                state.groups.clear()
         return True
 
     block(function.body, _State())

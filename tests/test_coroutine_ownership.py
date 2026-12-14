@@ -335,3 +335,22 @@ def test_terminated_branch_cannot_consume_later() -> None:
                 return
             await c
         """)
+
+
+def test_taskgroup_duplicate_native_coroutine() -> None:
+    assert reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(c)
+                tg.create_task(c)
+        """)
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            c = work()
+            async with manager() as tg:
+                tg.create_task(c)
+                tg.create_task(c)
+        """)
