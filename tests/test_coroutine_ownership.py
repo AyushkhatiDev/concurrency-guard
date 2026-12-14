@@ -173,3 +173,12 @@ def test_scoped_factory_is_shadowed() -> None:
             async with factory.begin() as client:
                 await asyncio.gather(read(client), write(client))
         """)
+
+
+def test_independent_factory_transactions() -> None:
+    assert not reports("CG-031", """
+        factory = async_sessionmaker(engine)
+        async def job(db: AsyncSession):
+            async with factory.begin() as a, factory.begin() as b:
+                await asyncio.gather(read(a), write(b))
+        """)
