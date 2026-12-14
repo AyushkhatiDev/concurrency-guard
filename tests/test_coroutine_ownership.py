@@ -20,3 +20,16 @@ def test_missing_required_argument() -> None:
         async def job(db: AsyncSession):
             work(1)
         """)
+
+
+def test_positional_only_and_extra_keywords() -> None:
+    assert not reports("CG-035", """
+        async def work(x, /, **kw): pass
+        async def job(db: AsyncSession):
+            work(x=2)
+        """)
+    assert reports("CG-035", """
+        async def work(x, /, **kw): pass
+        async def job(db: AsyncSession):
+            work(1, x=2)
+        """)
