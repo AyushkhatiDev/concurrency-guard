@@ -134,6 +134,24 @@ def reused_coroutines(
                 state.groups.difference_update(local_groups)
                 if not continues:
                     return False
+            elif isinstance(stmt, ast.Try):
+                success = state.copy()
+                if block(stmt.body, success):
+                    block(stmt.orelse, success)
+                uncertain = state.copy()
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        uncertain.bindings.pop(child.id, None)
+                        uncertain.groups.discard(child.id)
+                for handler in stmt.handlers:
+                    caught = uncertain.copy()
+                    if handler.name:
+                        caught.bindings.pop(handler.name, None)
+                        caught.groups.discard(handler.name)
+                    block(handler.body, caught)
+                block(stmt.finalbody, uncertain)
+                state.bindings.clear()
+                state.groups.clear()
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 inside = state.copy()
                 if isinstance(stmt, (ast.For, ast.AsyncFor)):
