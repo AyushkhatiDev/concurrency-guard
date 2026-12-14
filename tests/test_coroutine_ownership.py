@@ -240,3 +240,14 @@ def test_aliases_share_consumption() -> None:
             await pending
             await saved
         """)
+
+
+def test_fresh_allocation_rebind() -> None:
+    assert not reports("CG-036", """
+        async def work(): pass
+        async def job():
+            pending = work()
+            await pending
+            pending = work()
+            await pending
+        """)
