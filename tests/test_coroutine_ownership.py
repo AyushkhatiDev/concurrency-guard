@@ -196,3 +196,12 @@ def test_gather_alias_at_call_site() -> None:
             launch = other
             await launch(a(db),b(db))
         """)
+
+
+def test_create_task_alias_at_scope_exit() -> None:
+    assert reports("CG-034", """
+        async def job(db: AsyncSession):
+            launch = asyncio.create_task
+            async with AsyncSession() as client:
+                launch(read(client))
+        """)
