@@ -132,3 +132,11 @@ def test_nested_sync_scope() -> None:
         def main():
             asyncio.run(work())
         """)
+
+
+def test_dead_runner() -> None:
+    assert not reports("CG-037", """
+        if False: asyncio.run(work())
+        return
+        asyncio.run(work())
+        """)
