@@ -105,3 +105,14 @@ def test_saved_runner() -> None:
         start = other
         start(work())
         """)
+
+
+def test_local_run_import() -> None:
+    assert reports("CG-037", """
+        from asyncio import run as start
+        start(work())
+        """)
+    assert not reports("CG-037", """
+        from other import run as start
+        start(work())
+        """)
