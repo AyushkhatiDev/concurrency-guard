@@ -28,3 +28,10 @@ def test_local_task_import() -> None:
         from service import create_task
         create_task(work())
         """)
+
+
+def test_shadowed_module() -> None:
+    assert not reports("CG-026", """
+        asyncio = service
+        asyncio.create_task(work())
+        """)
