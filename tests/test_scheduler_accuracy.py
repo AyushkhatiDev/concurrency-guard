@@ -187,3 +187,16 @@ def test_group_named_loop() -> None:
         async with asyncio.TaskGroup() as loop:
             loop.create_task(work())
         """)
+
+
+def test_shield_consumes_coroutine() -> None:
+    assert reports("CG-036", """
+        c = work()
+        await asyncio.shield(c)
+        await c
+        """)
+    assert not reports("CG-036", """
+        t = asyncio.create_task(work())
+        await asyncio.shield(t)
+        await t
+        """)

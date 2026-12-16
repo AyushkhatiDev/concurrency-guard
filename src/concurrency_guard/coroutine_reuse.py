@@ -70,7 +70,12 @@ def reused_coroutines(
                     inspect(child, state)
 
     def schedule(expr: ast.Call, state: _State) -> None:
-        if qualified(expr.func, aliases) == "asyncio.gather":
+        callee = qualified(expr.func, aliases)
+        if callee == "asyncio.shield":
+            target = expr.args[0] if expr.args else next((kw.value for kw in expr.keywords if kw.arg == "arg"), None)
+            if target is not None:
+                consume(target, expr, state)
+        elif callee == "asyncio.gather":
             for arg in expr.args:
                 if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.Tuple, ast.List)):
                     for item in arg.value.elts:
