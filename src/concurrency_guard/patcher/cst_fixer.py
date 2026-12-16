@@ -1070,6 +1070,7 @@ def apply_all_fixes_with_report(
             "CG-033",
             "CG-035",
             "CG-036",
+            "CG-037",
         }
     current_code = source_code
     applied: list[tuple[str, str]] = []
@@ -1375,6 +1376,13 @@ def apply_all_fixes_with_report(
             PatchSkip("CG-036", f.function_name, original_line(f),
                       "Choose between repeating the work and sharing one task result.")
             for f in analyze(current_code) if f.rule_id == "CG-036"
+        )
+
+    if "CG-037" in effective_rules:
+        skipped.extend(
+            PatchSkip("CG-037", f.function_name, original_line(f),
+                      "Review loop ownership before replacing the nested runner with await.")
+            for f in analyze(current_code) if f.rule_id == "CG-037"
         )
 
     modified = (current_code != source_code)

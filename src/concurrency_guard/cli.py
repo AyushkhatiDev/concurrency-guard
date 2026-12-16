@@ -1183,7 +1183,7 @@ def fix(
                 if cleaned:
                     rules_filter.add(cleaned)
 
-    requested = rules_filter if rules_filter is not None else AUTO_FIXABLE_RULES | {"CG-002", "CG-035", "CG-036"}
+    requested = rules_filter if rules_filter is not None else AUTO_FIXABLE_RULES | {"CG-002", "CG-035", "CG-036", "CG-037"}
     root = file_path if file_path.is_dir() else file_path.parent
 
     show_diff = diff or dry_run
