@@ -356,3 +356,12 @@ def test_lambda_default_evaluated() -> None:
     assert not reports("CG-037", """
         callback = lambda: asyncio.run(work())
         """)
+
+
+def test_generator_outer_iterable() -> None:
+    assert reports("CG-037", """
+        items = (x for x in asyncio.run(work()))
+        """)
+    assert not reports("CG-037", """
+        items = (asyncio.run(work()) for x in data)
+        """)
