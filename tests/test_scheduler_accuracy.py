@@ -277,3 +277,16 @@ def test_taskgroup_alias_consumes() -> None:
             launch.create_task(c)
             tg.create_task(c)
         """)
+
+
+def test_exception_group_handler_reuse() -> None:
+    import sys
+
+    if sys.version_info >= (3, 11):
+        assert reports("CG-036", """
+            try: await unknown()
+            except* ValueError:
+                c = work()
+                await c
+                await c
+        """)

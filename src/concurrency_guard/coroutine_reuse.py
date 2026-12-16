@@ -145,7 +145,7 @@ def reused_coroutines(
                 state.groups.intersection_update(outer_groups)
                 if not continues:
                     return False
-            elif isinstance(stmt, ast.Try):
+            elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
                 success = state.copy()
                 if block(stmt.body, success):
                     block(stmt.orelse, success)
