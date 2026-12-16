@@ -321,3 +321,10 @@ def test_inline_await_binding() -> None:
         await (c := work())
         await c
         """)
+
+
+def test_scheduler_inline_binding() -> None:
+    assert reports("CG-036", """
+        task = asyncio.create_task(c := work())
+        await c
+        """)
