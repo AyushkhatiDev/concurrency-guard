@@ -17,3 +17,14 @@ def test_group_retains_task() -> None:
     assert reports("CG-026", """
         asyncio.create_task(work())
         """)
+
+
+def test_local_task_import() -> None:
+    assert reports("CG-026", """
+        from asyncio import create_task as launch
+        launch(work())
+        """)
+    assert not reports("CG-026", """
+        from service import create_task
+        create_task(work())
+        """)
