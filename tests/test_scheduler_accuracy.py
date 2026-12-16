@@ -227,3 +227,12 @@ def test_wait_for_consumes_when_awaited() -> None:
         wrapper = asyncio.wait_for(c, 3)
         await c
         """)
+
+
+def test_wait_for_keyword_input() -> None:
+    assert reports("CG-036", """
+        limit = asyncio.wait_for
+        c = work()
+        await limit(fut=c, timeout=None)
+        await c
+        """)
