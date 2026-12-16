@@ -337,3 +337,13 @@ def test_empty_loop_body() -> None:
             await c
             await c
         """)
+
+
+def test_short_circuit_runner() -> None:
+    assert not reports("CG-037", """
+        False and asyncio.run(work())
+        True or asyncio.run(work())
+        """)
+    assert reports("CG-037", """
+        True and asyncio.run(work())
+        """)

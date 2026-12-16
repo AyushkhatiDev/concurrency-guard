@@ -17,6 +17,15 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
             node = pending.pop()
             if isinstance(node, (ast.stmt, ast.ExceptHandler, ast.Lambda, ast.GeneratorExp)):
                 continue
+            if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
+                pending.append(node.body if node.test.value else node.orelse)
+                continue
+            if isinstance(node, ast.BoolOp):
+                for operand in node.values:
+                    pending.append(operand)
+                    if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(node.op, ast.Or):
+                        break
+                continue
             if isinstance(node, ast.Call) and _enters_loop(node, names):
                 yield node
             pending.extend(ast.iter_child_nodes(node))
