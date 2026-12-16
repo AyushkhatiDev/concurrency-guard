@@ -21,6 +21,9 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
                 callee = qualified(node.func, names)
                 if callee in {"asyncio.run", "asyncio.runners.run", "asyncio.loop.run_until_complete", "asyncio.loop.run_forever"}:
                     yield node
+                elif (isinstance(node.func, ast.Attribute) and node.func.attr == "run"
+                      and isinstance(node.func.value, ast.Call) and qualified(node.func.value.func, names) == "asyncio.Runner"):
+                    yield node
                 elif (isinstance(node.func, ast.Attribute) and node.func.attr in {"run_until_complete", "run_forever"}
                       and isinstance(node.func.value, ast.Call)
                       and qualified(node.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"}):

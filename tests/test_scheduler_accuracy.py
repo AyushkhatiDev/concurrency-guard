@@ -160,3 +160,12 @@ def test_loop_run_forever() -> None:
         current = service.get_loop()
         current.run_forever()
         """)
+
+
+def test_inline_runner() -> None:
+    assert reports("CG-037", """
+        asyncio.Runner().run(work())
+        """)
+    assert not reports("CG-037", """
+        service.Runner().run(work())
+        """)
