@@ -528,6 +528,7 @@ for _id, _name, _title, _cwe in (
     ("CG-030", "AsyncSharedStateAcrossAwait", "Shared-state mutation across await", "cwe-362"),
     ("CG-031", "SharedAsyncSession", "Concurrent AsyncSession sharing", "cwe-362"),
     ("CG-032", "AsyncLockSelfDeadlock", "Non-reentrant async lock self-deadlock", "cwe-833"),
+    ("CG-037", "NestedEventLoop", "Synchronous event loop entry inside async code", "cwe-664"),
     ("CG-036", "ReusedNativeCoroutine", "Native coroutine object consumed more than once", "cwe-672"),
     ("CG-035", "DiscardedCoroutine", "Coroutine object discarded before execution", "cwe-252"),
     ("CG-034", "AsyncSessionTaskLifetime", "Task may outlive async session scope", "cwe-664"),
