@@ -236,3 +236,12 @@ def test_wait_for_keyword_input() -> None:
         await limit(fut=c, timeout=None)
         await c
         """)
+
+
+def test_shield_alias() -> None:
+    assert reports("CG-036", """
+        protect = asyncio.shield
+        c = work()
+        t = protect(c)
+        await c
+        """)
