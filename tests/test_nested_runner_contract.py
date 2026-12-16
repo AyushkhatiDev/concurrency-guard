@@ -47,3 +47,11 @@ def test_nested_runner_editor() -> None:
     diag = diagnostic_to_dict(finding_to_diagnostic(finding, SOURCE.splitlines(), "file:///job.py"))
     assert diag["code"] == "CG-037"
     assert [item["location"]["range"]["start"]["line"] for item in diag["relatedInformation"]] == [1, 2]
+
+
+def test_nested_runner_suppression(tmp_path: Path) -> None:
+    source = tmp_path / "job.py"
+    source.write_text(SOURCE.rstrip() + "  # cguard: ignore[CG-037]\n")
+    result = CliRunner().invoke(app, ["scan", str(source), "--format", "json", "--no-cache"])
+    assert result.exit_code == 0
+    assert not json.loads(result.stdout)["findings"]
