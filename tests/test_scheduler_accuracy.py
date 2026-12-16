@@ -290,3 +290,18 @@ def test_exception_group_handler_reuse() -> None:
                 await c
                 await c
         """)
+
+
+def test_unrelated_delete() -> None:
+    assert reports("CG-036", """
+        c = work()
+        await c
+        del cache[key]
+        await c
+        """)
+    assert not reports("CG-036", """
+        c = work()
+        await c
+        del c
+        await c
+        """)

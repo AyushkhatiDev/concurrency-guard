@@ -176,6 +176,11 @@ def reused_coroutines(
                         state.bindings.pop(child.id, None)
                         state.groups.discard(child.id)
                 block(stmt.orelse, state.copy())
+            elif isinstance(stmt, ast.Delete):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Del):
+                        state.bindings.pop(child.id, None)
+                        state.groups.discard(child.id)
             elif isinstance(stmt, ast.Expr):
                 inspect(stmt.value, state)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
