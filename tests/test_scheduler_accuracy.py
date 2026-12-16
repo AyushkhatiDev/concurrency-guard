@@ -41,3 +41,12 @@ def test_framework_task_owner() -> None:
     assert not reports("CG-026", """
         manager.create_task(work())
         """)
+
+
+def test_inline_running_loop() -> None:
+    assert reports("CG-026", """
+        asyncio.get_running_loop().create_task(work())
+        """)
+    assert not reports("CG-026", """
+        service.get_running_loop().create_task(work())
+        """)

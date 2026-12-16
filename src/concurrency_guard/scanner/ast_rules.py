@@ -2698,7 +2698,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)
-                if resolved in {"asyncio.create_task", "create_task"} or _expr_name(call.func) == "loop.create_task":
+                running_loop = (isinstance(call.func, ast.Attribute) and call.func.attr == "create_task"
+                                and isinstance(call.func.value, ast.Call)
+                                and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
+                if running_loop or resolved in {"asyncio.create_task", "create_task"} or _expr_name(call.func) == "loop.create_task":
                     self._add(
                         "CG-026",
                         call,
