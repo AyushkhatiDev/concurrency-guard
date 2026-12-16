@@ -84,3 +84,12 @@ def test_saved_ensure_future() -> None:
         submit = asyncio.ensure_future
         submit(work())
         """)
+
+
+def test_nested_run() -> None:
+    assert reports("CG-037", """
+        return asyncio.run(work())
+        """)
+    assert not reports("CG-037", """
+        return await work()
+        """)

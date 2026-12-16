@@ -25,6 +25,7 @@ from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope
+from concurrency_guard.event_loop import nested_runs
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -2915,6 +2916,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
             async_names = self._async_names(node)
+            for call in nested_runs(node, async_names):
+                self._add("CG-037", call, node.name, "Synchronous event loop entry inside async code.",
+                          "Await the operation on the running loop or move the runner to a synchronous entry point.",
+                          evidence=[EvidenceStep(self.filename, node.lineno, node.col_offset, "Async function"),
+                                    EvidenceStep(self.filename, call.lineno, call.col_offset, "Nested loop entry")])
             for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,
