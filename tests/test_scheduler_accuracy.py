@@ -267,3 +267,13 @@ def test_sync_context_preserves_consumption() -> None:
         with manager() as c: await c
         await c
         """)
+
+
+def test_taskgroup_alias_consumes() -> None:
+    assert reports("CG-036", """
+        c = work()
+        async with asyncio.TaskGroup() as tg:
+            launch = tg
+            launch.create_task(c)
+            tg.create_task(c)
+        """)

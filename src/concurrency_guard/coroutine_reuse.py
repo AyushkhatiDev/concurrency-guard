@@ -131,7 +131,7 @@ def reused_coroutines(
                 state.consumed = {k: v for k, v in continuing[0].consumed.items()
                                   if all(k in side.consumed for side in continuing)}
             elif isinstance(stmt, (ast.AsyncWith, ast.With)):
-                local_groups = set()
+                outer_groups = state.groups.copy()
                 for item in stmt.items:
                     inspect(item.context_expr, state)
                     if isinstance(item.optional_vars, ast.Name):
@@ -141,9 +141,8 @@ def reused_coroutines(
                         if (isinstance(stmt, ast.AsyncWith) and isinstance(item.context_expr, ast.Call)
                                 and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                             state.groups.add(name)
-                            local_groups.add(name)
                 continues = block(stmt.body, state)
-                state.groups.difference_update(local_groups)
+                state.groups.intersection_update(outer_groups)
                 if not continues:
                     return False
             elif isinstance(stmt, ast.Try):
@@ -184,6 +183,7 @@ def reused_coroutines(
                     continue
                 inspect(stmt.value, state)
                 origin = allocation(stmt.value, state)
+                group_alias = isinstance(stmt.value, ast.Name) and stmt.value.id in state.groups
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for target in targets:
                     if isinstance(target, (ast.Tuple, ast.List)):
@@ -193,6 +193,8 @@ def reused_coroutines(
                                 state.groups.discard(part.id)
                     elif isinstance(target, ast.Name):
                         state.groups.discard(target.id)
+                        if group_alias:
+                            state.groups.add(target.id)
                         state.bindings.pop(target.id, None)
                         if origin is not None:
                             state.bindings[target.id] = origin
