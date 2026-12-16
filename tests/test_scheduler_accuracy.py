@@ -347,3 +347,12 @@ def test_short_circuit_runner() -> None:
     assert reports("CG-037", """
         True and asyncio.run(work())
         """)
+
+
+def test_lambda_default_evaluated() -> None:
+    assert reports("CG-037", """
+        callback = lambda value=asyncio.run(work()): value
+        """)
+    assert not reports("CG-037", """
+        callback = lambda: asyncio.run(work())
+        """)
