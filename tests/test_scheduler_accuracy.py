@@ -245,3 +245,12 @@ def test_shield_alias() -> None:
         t = protect(c)
         await c
         """)
+
+
+def test_loop_task_consumes() -> None:
+    assert reports("CG-036", """
+        current = asyncio.get_running_loop()
+        c = work()
+        t = current.create_task(c)
+        await c
+        """)

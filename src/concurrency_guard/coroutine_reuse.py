@@ -89,7 +89,7 @@ def reused_coroutines(
                 else:
                     consume(arg, expr, state)
         elif (
-            qualified(expr.func, aliases) == "asyncio.create_task"
+            callee in {"asyncio.create_task", "asyncio.loop.create_task"}
             or isinstance(expr.func, ast.Attribute) and expr.func.attr == "create_task"
             and isinstance(expr.func.value, ast.Name) and expr.func.value.id in state.groups
         ):
