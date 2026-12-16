@@ -37,3 +37,13 @@ def test_nested_runner_sarif(tmp_path: Path) -> None:
     assert item["ruleId"] == "CG-037"
     steps = item["codeFlows"][0]["threadFlows"][0]["locations"]
     assert [s["location"]["physicalLocation"]["region"]["startLine"] for s in steps] == [2, 3]
+
+
+def test_nested_runner_editor() -> None:
+    from concurrency_guard.lsp import diagnostic_to_dict, finding_to_diagnostic
+    from concurrency_guard.scanner.ast_rules import scan_source_code
+
+    finding, = scan_source_code(SOURCE)
+    diag = diagnostic_to_dict(finding_to_diagnostic(finding, SOURCE.splitlines(), "file:///job.py"))
+    assert diag["code"] == "CG-037"
+    assert [item["location"]["range"]["start"]["line"] for item in diag["relatedInformation"]] == [1, 2]
