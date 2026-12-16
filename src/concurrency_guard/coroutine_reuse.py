@@ -25,6 +25,8 @@ def reused_coroutines(
     results: dict[tuple[ast.Call, ast.expr], ast.expr] = {}
 
     def allocation(expr: ast.expr | None, state: _State) -> ast.Call | None:
+        if isinstance(expr, ast.NamedExpr):
+            return allocation(expr.value, state)
         if isinstance(expr, ast.Call) and expr in calls:
             return expr
         if isinstance(expr, ast.Name):
@@ -50,13 +52,18 @@ def reused_coroutines(
         elif isinstance(expr, ast.Await):
             inspect(expr.value, state)
             consume(expr.value, expr, state)
+            value = expr.value
+            if isinstance(value, ast.Call) and qualified(value.func, aliases) == "asyncio.wait_for":
+                target = value.args[0] if value.args else next((kw.value for kw in value.keywords if kw.arg == "fut"), None)
+                if target is not None:
+                    consume(target, expr, state)
         elif isinstance(expr, ast.Call):
             arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
             overwritten = {child.target.id for arg in arguments for child in ast.walk(arg)
                            if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name)}
             for arg in arguments:
                 inspect(arg, state)
-            if not overwritten:
+            if not overwritten or len(arguments) == 1 and isinstance(arguments[0], ast.NamedExpr):
                 schedule(expr, state)
         elif isinstance(expr, (ast.BoolOp, ast.IfExp, ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
             # A conditional write can invalidate identity even when only one arm executes.
@@ -70,7 +77,13 @@ def reused_coroutines(
                     inspect(child, state)
 
     def schedule(expr: ast.Call, state: _State) -> None:
-        if qualified(expr.func, aliases) == "asyncio.gather":
+        callee = qualified(expr.func, aliases)
+        if callee in {"asyncio.shield", "asyncio.ensure_future"}:
+            parameter = "arg" if callee == "asyncio.shield" else "coro_or_future"
+            target = expr.args[0] if expr.args else next((kw.value for kw in expr.keywords if kw.arg == parameter), None)
+            if target is not None:
+                consume(target, expr, state)
+        elif callee == "asyncio.gather":
             for arg in expr.args:
                 if isinstance(arg, ast.Starred) and isinstance(arg.value, (ast.Tuple, ast.List)):
                     for item in arg.value.elts:
@@ -78,7 +91,7 @@ def reused_coroutines(
                 else:
                     consume(arg, expr, state)
         elif (
-            qualified(expr.func, aliases) == "asyncio.create_task"
+            callee in {"asyncio.create_task", "asyncio.loop.create_task"}
             or isinstance(expr.func, ast.Attribute) and expr.func.attr == "create_task"
             and isinstance(expr.func.value, ast.Name) and expr.func.value.id in state.groups
         ):
@@ -119,22 +132,22 @@ def reused_coroutines(
                                   if all(side.bindings.get(k) is v for side in continuing)}
                 state.consumed = {k: v for k, v in continuing[0].consumed.items()
                                   if all(k in side.consumed for side in continuing)}
-            elif isinstance(stmt, ast.AsyncWith):
-                local_groups = set()
+            elif isinstance(stmt, (ast.AsyncWith, ast.With)):
+                outer_groups = state.groups.copy()
                 for item in stmt.items:
+                    inspect(item.context_expr, state)
                     if isinstance(item.optional_vars, ast.Name):
                         name = item.optional_vars.id
                         state.bindings.pop(name, None)
                         state.groups.discard(name)
-                        if (isinstance(item.context_expr, ast.Call)
+                        if (isinstance(stmt, ast.AsyncWith) and isinstance(item.context_expr, ast.Call)
                                 and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                             state.groups.add(name)
-                            local_groups.add(name)
                 continues = block(stmt.body, state)
-                state.groups.difference_update(local_groups)
+                state.groups.intersection_update(outer_groups)
                 if not continues:
                     return False
-            elif isinstance(stmt, ast.Try):
+            elif isinstance(stmt, ast.Try) or hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar):
                 success = state.copy()
                 if block(stmt.body, success):
                     block(stmt.orelse, success)
@@ -158,13 +171,25 @@ def reused_coroutines(
                     for target in ast.walk(stmt.target):
                         if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
                             inside.bindings.pop(target.id, None)
-                if not (isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value):
+                empty = isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List, ast.Set)) and not stmt.iter.elts
+                if not empty and not (isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value):
                     block(stmt.body, inside)
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         state.bindings.pop(child.id, None)
                         state.groups.discard(child.id)
                 block(stmt.orelse, state.copy())
+            elif isinstance(stmt, ast.Assert):
+                if isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                    return False
+                for child in ast.walk(stmt.test):
+                    if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
+                        state.bindings.pop(child.target.id, None)
+            elif isinstance(stmt, ast.Delete):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Del):
+                        state.bindings.pop(child.id, None)
+                        state.groups.discard(child.id)
             elif isinstance(stmt, ast.Expr):
                 inspect(stmt.value, state)
             elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
@@ -172,6 +197,7 @@ def reused_coroutines(
                     continue
                 inspect(stmt.value, state)
                 origin = allocation(stmt.value, state)
+                group_alias = isinstance(stmt.value, ast.Name) and stmt.value.id in state.groups
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for target in targets:
                     if isinstance(target, (ast.Tuple, ast.List)):
@@ -181,6 +207,8 @@ def reused_coroutines(
                                 state.groups.discard(part.id)
                     elif isinstance(target, ast.Name):
                         state.groups.discard(target.id)
+                        if group_alias:
+                            state.groups.add(target.id)
                         state.bindings.pop(target.id, None)
                         if origin is not None:
                             state.bindings[target.id] = origin

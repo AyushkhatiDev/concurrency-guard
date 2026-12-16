@@ -73,6 +73,12 @@ async def example():
 
 Call `fetch()` again if the operation should run twice. To run it once and share the result, keep the result or create a task with `asyncio.create_task(fetch())` and await that task. The fixer leaves this scheduling choice to you. Run `cguard explain CG-036` for examples. Dynamic factories and unknown awaitables may require manual review.
 
+### Avoid starting a second event loop
+
+CG-037 flags synchronous loop entry inside an async function. For example, `return asyncio.run(fetch())` can raise `RuntimeError` when a loop is already running. Use `return await fetch()` to run the operation on the current loop. Run `cguard explain CG-037` for a paired example.
+
+CG-026 recognizes that a TaskGroup retains its tasks. CG-036 also follows coroutine consumption through `asyncio.shield`, `asyncio.ensure_future`, and awaited `asyncio.wait_for` calls. When several callers need the same result, retain a task and await that task.
+
 ### Example
 
 Two requests can read the same wallet balance, each subtract an amount, and then overwrite each other’s update:

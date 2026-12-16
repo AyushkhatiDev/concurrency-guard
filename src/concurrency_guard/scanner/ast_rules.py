@@ -16,6 +16,7 @@ from concurrency_guard.async_rules import (
     async_lock_contexts,
     asyncio_names,
     is_async_lock_name,
+    qualified,
     session_symbols,
     shared_sessions,
     swallowed_cancellation,
@@ -24,6 +25,7 @@ from concurrency_guard.async_scope import stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope
+from concurrency_guard.event_loop import nested_runs
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
     analyze_module_functions,
@@ -704,6 +706,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         custom_lock_names: Optional[Union[list[str], set[str]]] = None,
         project_graph: Optional[Any] = None,
     ) -> None:
+        self.native_calls: set[ast.Call] = set()
         self.parents = {
             child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
         } if tree is not None else {}
@@ -878,6 +881,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
         for scope, coroutine_calls in coroutine_scopes(node):
+            self.native_calls.update(coroutine_calls)
             if not coroutine_calls:
                 continue
             caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
@@ -2692,14 +2696,20 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         Flags bare expression calls to asyncio.create_task() or loop.create_task()
         without assigning, returning, awaiting, or passing the task to a collection.
         """
+        names = self._async_names(node)
         for stmt in local_nodes:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
-                call_name = _expr_name(call.func).lower()
-                if (
-                    call_name == "asyncio.create_task"
-                    or call_name.endswith(".create_task")
-                    or (isinstance(call.func, ast.Name) and call.func.id == "create_task")
+                resolved = qualified(call.func, names)
+                running_loop = (isinstance(call.func, ast.Attribute) and call.func.attr == "create_task"
+                                and isinstance(call.func.value, ast.Call)
+                                and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
+                scheduled_future = (resolved == "asyncio.ensure_future" and bool(call.args)
+                                    and isinstance(call.args[0], ast.Call) and call.args[0] in self.native_calls)
+                if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
+                    _expr_name(call.func) == "loop.create_task" and any(arg.arg == "loop" for arg in (
+                        *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
+                    ))
                 ):
                     self._add(
                         "CG-026",
@@ -2890,7 +2900,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 "Call a helper that assumes the lock is held or move the await outside the lock.",
                             )
 
-    def _async_names(self, node: ast.AsyncFunctionDef) -> dict[str, str]:
+    def _async_names(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> dict[str, str]:
         async_names = self.asyncio_aliases
         outer_functions = []
         parent = self.parents.get(node)
@@ -2910,6 +2920,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
             async_names = self._async_names(node)
+            for call in nested_runs(node, async_names):
+                self._add("CG-037", call, node.name, "Synchronous event loop entry inside async code.",
+                          "Await the operation on the running loop or move the runner to a synchronous entry point.",
+                          evidence=[EvidenceStep(self.filename, node.lineno, node.col_offset, "Async function"),
+                                    EvidenceStep(self.filename, call.lineno, call.col_offset, "Nested loop entry")])
             for handler in swallowed_cancellation(node, async_names):
                 self._add(
                     "CG-033", handler, node.name,

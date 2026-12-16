@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.6.0
+
+- Detect nested synchronous event loop entry inside async functions with CG-037. Reports include the function and call site, with manual guidance for choosing the correct loop.
+- Stop treating TaskGroup-owned tasks as orphaned. Recognize stable scheduler aliases, saved event loops, and discarded ensure_future calls with known local coroutines.
+- Track coroutine reuse through shield, ensure_future, awaited wait_for, TaskGroup aliases, synchronous contexts and exception groups.
+
 ## 4.5.0
 
 - Detect repeated consumption of known local native coroutines (CG-036). JSON, editor diagnostics and SARIF identify the allocation and both consumers. Manual guidance distinguishes separate execution from sharing one result.
