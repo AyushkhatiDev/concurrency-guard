@@ -377,3 +377,12 @@ def test_runner_context() -> None:
             runner = other
             runner.run(work())
         """)
+
+
+def test_runner_context_does_not_leak() -> None:
+    assert not reports("CG-037", """
+        if flag:
+            with asyncio.Runner() as r: pass
+        else:
+            r.run(work())
+        """)
