@@ -35,3 +35,9 @@ def test_shadowed_module() -> None:
         asyncio = service
         asyncio.create_task(work())
         """)
+
+
+def test_framework_task_owner() -> None:
+    assert not reports("CG-026", """
+        manager.create_task(work())
+        """)
