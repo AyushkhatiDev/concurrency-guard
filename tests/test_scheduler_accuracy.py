@@ -214,3 +214,16 @@ def test_ensure_future_transfers_ownership() -> None:
         await t
         await t
         """)
+
+
+def test_wait_for_consumes_when_awaited() -> None:
+    assert reports("CG-036", """
+        c = work()
+        await asyncio.wait_for(c, 3)
+        await c
+        """)
+    assert not reports("CG-036", """
+        c = work()
+        wrapper = asyncio.wait_for(c, 3)
+        await c
+        """)

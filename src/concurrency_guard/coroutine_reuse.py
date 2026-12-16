@@ -50,6 +50,11 @@ def reused_coroutines(
         elif isinstance(expr, ast.Await):
             inspect(expr.value, state)
             consume(expr.value, expr, state)
+            value = expr.value
+            if isinstance(value, ast.Call) and qualified(value.func, aliases) == "asyncio.wait_for":
+                target = value.args[0] if value.args else next((kw.value for kw in value.keywords if kw.arg == "fut"), None)
+                if target is not None:
+                    consume(target, expr, state)
         elif isinstance(expr, ast.Call):
             arguments = [*expr.args, *(kw.value for kw in expr.keywords)]
             overwritten = {child.target.id for arg in arguments for child in ast.walk(arg)
