@@ -62,3 +62,12 @@ def test_saved_running_loop() -> None:
         current = foreign
         current.create_task(work())
         """)
+
+
+def test_orphan_ensure_future() -> None:
+    assert reports("CG-026", """
+        asyncio.ensure_future(work())
+        """)
+    assert not reports("CG-026", """
+        asyncio.ensure_future(existing_task)
+        """)
