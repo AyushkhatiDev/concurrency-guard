@@ -171,7 +171,8 @@ def reused_coroutines(
                     for target in ast.walk(stmt.target):
                         if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
                             inside.bindings.pop(target.id, None)
-                if not (isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value):
+                empty = isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List, ast.Set)) and not stmt.iter.elts
+                if not empty and not (isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value):
                     block(stmt.body, inside)
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):

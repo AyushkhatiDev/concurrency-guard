@@ -328,3 +328,12 @@ def test_scheduler_inline_binding() -> None:
         task = asyncio.create_task(c := work())
         await c
         """)
+
+
+def test_empty_loop_body() -> None:
+    assert not reports("CG-036", """
+        for item in []:
+            c = work()
+            await c
+            await c
+        """)
