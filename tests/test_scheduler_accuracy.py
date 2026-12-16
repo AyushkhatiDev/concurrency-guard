@@ -314,3 +314,10 @@ def test_assertion_preserves_prior_await() -> None:
         assert ready
         await c
         """)
+
+
+def test_inline_await_binding() -> None:
+    assert reports("CG-036", """
+        await (c := work())
+        await c
+        """)

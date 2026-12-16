@@ -25,6 +25,8 @@ def reused_coroutines(
     results: dict[tuple[ast.Call, ast.expr], ast.expr] = {}
 
     def allocation(expr: ast.expr | None, state: _State) -> ast.Call | None:
+        if isinstance(expr, ast.NamedExpr):
+            return allocation(expr.value, state)
         if isinstance(expr, ast.Call) and expr in calls:
             return expr
         if isinstance(expr, ast.Name):
