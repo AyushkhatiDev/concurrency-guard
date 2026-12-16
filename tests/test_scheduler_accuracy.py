@@ -1,0 +1,19 @@
+"""Paired controls for scheduling and coroutine consumption."""
+from textwrap import dedent, indent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def reports(rule: str, body: str) -> bool:
+    source = "import asyncio\nasync def work(): pass\nasync def job():\n" + indent(dedent(body), "    ")
+    return any(f.rule_id == rule for f in scan_source_code(source))
+
+
+def test_group_retains_task() -> None:
+    assert not reports("CG-026", """
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(work())
+        """)
+    assert reports("CG-026", """
+        asyncio.create_task(work())
+        """)

@@ -16,6 +16,7 @@ from concurrency_guard.async_rules import (
     async_lock_contexts,
     asyncio_names,
     is_async_lock_name,
+    qualified,
     session_symbols,
     shared_sessions,
     swallowed_cancellation,
@@ -2692,15 +2693,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         Flags bare expression calls to asyncio.create_task() or loop.create_task()
         without assigning, returning, awaiting, or passing the task to a collection.
         """
+        names = self._async_names(node)
         for stmt in local_nodes:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
-                call_name = _expr_name(call.func).lower()
-                if (
-                    call_name == "asyncio.create_task"
-                    or call_name.endswith(".create_task")
-                    or (isinstance(call.func, ast.Name) and call.func.id == "create_task")
-                ):
+                resolved = qualified(call.func, names)
+                if resolved in {"asyncio.create_task", "create_task"} or _expr_name(call.func) == "loop.create_task":
                     self._add(
                         "CG-026",
                         call,
@@ -2890,7 +2888,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 "Call a helper that assumes the lock is held or move the await outside the lock.",
                             )
 
-    def _async_names(self, node: ast.AsyncFunctionDef) -> dict[str, str]:
+    def _async_names(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> dict[str, str]:
         async_names = self.asyncio_aliases
         outer_functions = []
         parent = self.parents.get(node)
