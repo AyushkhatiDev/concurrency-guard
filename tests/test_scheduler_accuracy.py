@@ -125,3 +125,10 @@ def test_deferred_runner() -> None:
     assert reports("CG-037", """
         await asyncio.to_thread(asyncio.run(work()))
         """)
+
+
+def test_nested_sync_scope() -> None:
+    assert not reports("CG-037", """
+        def main():
+            asyncio.run(work())
+        """)
