@@ -77,3 +77,10 @@ def test_future_factory_result_unknown() -> None:
     assert not reports("CG-026", """
         asyncio.ensure_future(get_future())
         """)
+
+
+def test_saved_ensure_future() -> None:
+    assert reports("CG-026", """
+        submit = asyncio.ensure_future
+        submit(work())
+        """)
