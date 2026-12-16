@@ -140,3 +140,12 @@ def test_dead_runner() -> None:
         return
         asyncio.run(work())
         """)
+
+
+def test_running_loop_reentry() -> None:
+    assert reports("CG-037", """
+        asyncio.get_running_loop().run_until_complete(work())
+        """)
+    assert not reports("CG-037", """
+        custom.run_until_complete(work())
+        """)
