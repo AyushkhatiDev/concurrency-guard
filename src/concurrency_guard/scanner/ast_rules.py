@@ -2706,7 +2706,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
                 scheduled_future = (resolved == "asyncio.ensure_future" and bool(call.args)
                                     and isinstance(call.args[0], ast.Call) and call.args[0] in self.native_calls)
-                if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or _expr_name(call.func) == "loop.create_task":
+                if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
+                    _expr_name(call.func) == "loop.create_task" and any(arg.arg == "loop" for arg in (
+                        *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
+                    ))
+                ):
                     self._add(
                         "CG-026",
                         call,

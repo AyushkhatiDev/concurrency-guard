@@ -180,3 +180,10 @@ def test_saved_runner_instance() -> None:
         runner = custom.Runner()
         runner.run(work())
         """)
+
+
+def test_group_named_loop() -> None:
+    assert not reports("CG-026", """
+        async with asyncio.TaskGroup() as loop:
+            loop.create_task(work())
+        """)
