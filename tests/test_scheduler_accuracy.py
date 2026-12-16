@@ -149,3 +149,14 @@ def test_running_loop_reentry() -> None:
     assert not reports("CG-037", """
         custom.run_until_complete(work())
         """)
+
+
+def test_loop_run_forever() -> None:
+    assert reports("CG-037", """
+        current = asyncio.get_running_loop()
+        current.run_forever()
+        """)
+    assert not reports("CG-037", """
+        current = service.get_loop()
+        current.run_forever()
+        """)
