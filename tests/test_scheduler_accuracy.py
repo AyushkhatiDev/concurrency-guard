@@ -116,3 +116,12 @@ def test_local_run_import() -> None:
         from other import run as start
         start(work())
         """)
+
+
+def test_deferred_runner() -> None:
+    assert not reports("CG-037", """
+        await asyncio.to_thread(asyncio.run, work())
+        """)
+    assert reports("CG-037", """
+        await asyncio.to_thread(asyncio.run(work()))
+        """)
