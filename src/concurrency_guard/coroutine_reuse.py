@@ -130,14 +130,15 @@ def reused_coroutines(
                                   if all(side.bindings.get(k) is v for side in continuing)}
                 state.consumed = {k: v for k, v in continuing[0].consumed.items()
                                   if all(k in side.consumed for side in continuing)}
-            elif isinstance(stmt, ast.AsyncWith):
+            elif isinstance(stmt, (ast.AsyncWith, ast.With)):
                 local_groups = set()
                 for item in stmt.items:
+                    inspect(item.context_expr, state)
                     if isinstance(item.optional_vars, ast.Name):
                         name = item.optional_vars.id
                         state.bindings.pop(name, None)
                         state.groups.discard(name)
-                        if (isinstance(item.context_expr, ast.Call)
+                        if (isinstance(stmt, ast.AsyncWith) and isinstance(item.context_expr, ast.Call)
                                 and qualified(item.context_expr.func, aliases) == "asyncio.TaskGroup"):
                             state.groups.add(name)
                             local_groups.add(name)

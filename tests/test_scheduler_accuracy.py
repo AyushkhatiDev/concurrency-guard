@@ -254,3 +254,16 @@ def test_loop_task_consumes() -> None:
         t = current.create_task(c)
         await c
         """)
+
+
+def test_sync_context_preserves_consumption() -> None:
+    assert reports("CG-036", """
+        c = work()
+        with manager(): await c
+        await c
+        """)
+    assert not reports("CG-036", """
+        c = work()
+        with manager() as c: await c
+        await c
+        """)
