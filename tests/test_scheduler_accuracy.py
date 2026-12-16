@@ -305,3 +305,12 @@ def test_unrelated_delete() -> None:
         del c
         await c
         """)
+
+
+def test_assertion_preserves_prior_await() -> None:
+    assert reports("CG-036", """
+        c = work()
+        await c
+        assert ready
+        await c
+        """)
