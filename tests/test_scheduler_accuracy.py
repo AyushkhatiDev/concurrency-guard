@@ -169,3 +169,14 @@ def test_inline_runner() -> None:
     assert not reports("CG-037", """
         service.Runner().run(work())
         """)
+
+
+def test_saved_runner_instance() -> None:
+    assert reports("CG-037", """
+        runner = asyncio.Runner()
+        runner.run(work())
+        """)
+    assert not reports("CG-037", """
+        runner = custom.Runner()
+        runner.run(work())
+        """)

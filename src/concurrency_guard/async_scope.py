@@ -65,13 +65,17 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
                 and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
                 and source.func.attr in {"get_running_loop", "get_event_loop"}):
             binding = "asyncio.loop"
+        elif (isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
+              and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
+              and source.func.attr == "Runner"):
+            binding = "asyncio.Runner.instance"
         elif isinstance(source, ast.Name):
             binding = names.get(source.id)
         elif isinstance(source, ast.Attribute) and isinstance(source.value, ast.Name):
             binding = f"{names.get(source.value.id, '')}.{source.attr}"
         else:
             continue
-        if binding not in {"asyncio.loop", "asyncio.ensure_future", "asyncio.run", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
+        if binding not in {"asyncio.Runner.instance", "asyncio.loop", "asyncio.ensure_future", "asyncio.run", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
             continue
         for assigned in stmt.targets:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1

@@ -17,15 +17,22 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
             node = pending.pop()
             if isinstance(node, (ast.stmt, ast.ExceptHandler, ast.Lambda, ast.GeneratorExp)):
                 continue
-            if isinstance(node, ast.Call):
-                callee = qualified(node.func, names)
-                if callee in {"asyncio.run", "asyncio.runners.run", "asyncio.loop.run_until_complete", "asyncio.loop.run_forever"}:
-                    yield node
-                elif (isinstance(node.func, ast.Attribute) and node.func.attr == "run"
-                      and isinstance(node.func.value, ast.Call) and qualified(node.func.value.func, names) == "asyncio.Runner"):
-                    yield node
-                elif (isinstance(node.func, ast.Attribute) and node.func.attr in {"run_until_complete", "run_forever"}
-                      and isinstance(node.func.value, ast.Call)
-                      and qualified(node.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"}):
-                    yield node
+            if isinstance(node, ast.Call) and _enters_loop(node, names):
+                yield node
             pending.extend(ast.iter_child_nodes(node))
+
+
+def _enters_loop(call: ast.Call, names: dict[str, str]) -> bool:
+    if qualified(call.func, names) in {
+        "asyncio.run", "asyncio.runners.run", "asyncio.loop.run_until_complete",
+        "asyncio.loop.run_forever", "asyncio.Runner.instance.run",
+    }:
+        return True
+    if not isinstance(call.func, ast.Attribute) or not isinstance(call.func.value, ast.Call):
+        return False
+    factory = qualified(call.func.value.func, names)
+    if factory == "asyncio.Runner":
+        return call.func.attr == "run"
+    return factory in {"asyncio.get_running_loop", "asyncio.get_event_loop"} and call.func.attr in {
+        "run_forever", "run_until_complete",
+    }
