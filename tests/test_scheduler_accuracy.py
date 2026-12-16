@@ -200,3 +200,17 @@ def test_shield_consumes_coroutine() -> None:
         await asyncio.shield(t)
         await t
         """)
+
+
+def test_ensure_future_transfers_ownership() -> None:
+    assert reports("CG-036", """
+        c = work()
+        t = asyncio.ensure_future(c)
+        await c
+        """)
+    assert not reports("CG-036", """
+        c = work()
+        t = asyncio.ensure_future(c)
+        await t
+        await t
+        """)

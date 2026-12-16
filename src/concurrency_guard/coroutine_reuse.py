@@ -71,8 +71,9 @@ def reused_coroutines(
 
     def schedule(expr: ast.Call, state: _State) -> None:
         callee = qualified(expr.func, aliases)
-        if callee == "asyncio.shield":
-            target = expr.args[0] if expr.args else next((kw.value for kw in expr.keywords if kw.arg == "arg"), None)
+        if callee in {"asyncio.shield", "asyncio.ensure_future"}:
+            parameter = "arg" if callee == "asyncio.shield" else "coro_or_future"
+            target = expr.args[0] if expr.args else next((kw.value for kw in expr.keywords if kw.arg == parameter), None)
             if target is not None:
                 consume(target, expr, state)
         elif callee == "asyncio.gather":
