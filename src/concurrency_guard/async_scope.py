@@ -71,7 +71,7 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             binding = f"{names.get(source.value.id, '')}.{source.attr}"
         else:
             continue
-        if binding not in {"asyncio.loop", "asyncio.ensure_future", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
+        if binding not in {"asyncio.loop", "asyncio.ensure_future", "asyncio.run", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
             continue
         for assigned in stmt.targets:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1

@@ -93,3 +93,15 @@ def test_nested_run() -> None:
     assert not reports("CG-037", """
         return await work()
         """)
+
+
+def test_saved_runner() -> None:
+    assert reports("CG-037", """
+        start = asyncio.run
+        start(work())
+        """)
+    assert not reports("CG-037", """
+        start = asyncio.run
+        start = other
+        start(work())
+        """)
