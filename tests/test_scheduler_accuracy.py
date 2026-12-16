@@ -50,3 +50,15 @@ def test_inline_running_loop() -> None:
     assert not reports("CG-026", """
         service.get_running_loop().create_task(work())
         """)
+
+
+def test_saved_running_loop() -> None:
+    assert reports("CG-026", """
+        current = asyncio.get_running_loop()
+        current.create_task(work())
+        """)
+    assert not reports("CG-026", """
+        current = asyncio.get_running_loop()
+        current = foreign
+        current.create_task(work())
+        """)
