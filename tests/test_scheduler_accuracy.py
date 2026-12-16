@@ -365,3 +365,15 @@ def test_generator_outer_iterable() -> None:
     assert not reports("CG-037", """
         items = (asyncio.run(work()) for x in data)
         """)
+
+
+def test_runner_context() -> None:
+    assert reports("CG-037", """
+        with asyncio.Runner() as runner:
+            runner.run(work())
+        """)
+    assert not reports("CG-037", """
+        with asyncio.Runner() as runner:
+            runner = other
+            runner.run(work())
+        """)

@@ -9,7 +9,18 @@ from concurrency_guard.discarded import reachable_statements
 
 
 def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterator[ast.Call]:
+    local_names = names.copy()
     for stmt in reachable_statements(function.body):
+        if isinstance(stmt, ast.With):
+            for item in stmt.items:
+                if (isinstance(item.optional_vars, ast.Name) and isinstance(item.context_expr, ast.Call)
+                        and qualified(item.context_expr.func, names) == "asyncio.Runner"):
+                    local_names[item.optional_vars.id] = "asyncio.Runner.instance"
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
+            for target in ast.walk(stmt):
+                if isinstance(target, ast.Name) and isinstance(target.ctx, (ast.Store, ast.Del)):
+                    if target.id in local_names:
+                        local_names[target.id] = names.get(target.id, "")
         if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         pending = list(ast.iter_child_nodes(stmt))
@@ -32,7 +43,7 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
                     if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(node.op, ast.Or):
                         break
                 continue
-            if isinstance(node, ast.Call) and _enters_loop(node, names):
+            if isinstance(node, ast.Call) and _enters_loop(node, local_names):
                 yield node
             pending.extend(ast.iter_child_nodes(node))
 
