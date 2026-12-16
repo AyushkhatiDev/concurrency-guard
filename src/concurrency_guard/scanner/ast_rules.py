@@ -705,6 +705,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         custom_lock_names: Optional[Union[list[str], set[str]]] = None,
         project_graph: Optional[Any] = None,
     ) -> None:
+        self.native_calls: set[ast.Call] = set()
         self.parents = {
             child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
         } if tree is not None else {}
@@ -879,6 +880,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
         for scope, coroutine_calls in coroutine_scopes(node):
+            self.native_calls.update(coroutine_calls)
             if not coroutine_calls:
                 continue
             caller = scope.name if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) else "<module>"
@@ -2702,8 +2704,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 and isinstance(call.func.value, ast.Call)
                                 and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
                 scheduled_future = (resolved == "asyncio.ensure_future" and bool(call.args)
-                                    and isinstance(call.args[0], ast.Call)
-                                    and qualified(call.args[0].func, names) not in {"asyncio.create_task", "asyncio.gather"})
+                                    and isinstance(call.args[0], ast.Call) and call.args[0] in self.native_calls)
                 if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or _expr_name(call.func) == "loop.create_task":
                     self._add(
                         "CG-026",

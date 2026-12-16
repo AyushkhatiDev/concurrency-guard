@@ -71,3 +71,9 @@ def test_orphan_ensure_future() -> None:
     assert not reports("CG-026", """
         asyncio.ensure_future(existing_task)
         """)
+
+
+def test_future_factory_result_unknown() -> None:
+    assert not reports("CG-026", """
+        asyncio.ensure_future(get_future())
+        """)
