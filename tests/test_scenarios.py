@@ -32,3 +32,14 @@ def test_symlink_boundary(tmp_path: Path) -> None:
     (tmp_path / "outside").symlink_to(tmp_path.parent, target_is_directory=True)
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, file="outside/file.py"), tmp_path)
+
+
+@pytest.mark.parametrize("local", [
+    {"line": 0, "name": "key", "values": ["run"]},
+    {"line": True, "name": "key", "values": ["run"]},
+    {"line": 2, "name": "key()", "values": ["run"]},
+    {"line": 1, "name": "key", "values": []},
+])
+def test_local_validation(tmp_path: Path, local: object) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, locals=[local]), tmp_path)
