@@ -125,3 +125,9 @@ def test_computed_label() -> None:
     assert "CG-037" in findings("""
         {"go": other, "g"+"o": asyncio.run}["go"](work())
         """)
+
+
+def test_negative() -> None:
+    assert "CG-037" in findings("""
+        (other, asyncio.run)[-1](work())
+        """)

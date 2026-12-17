@@ -108,8 +108,11 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                     return ""
                 if field_name == key:
                     return qualified(value, aliases)
+        if (isinstance(expr.slice, ast.UnaryOp) and isinstance(expr.slice.op, ast.USub)
+                and isinstance(expr.slice.operand, ast.Constant) and type(expr.slice.operand.value) is int):
+            key = -expr.slice.operand.value
         if (isinstance(expr.value, (ast.List, ast.Tuple)) and type(key) is int
-                and 0 <= key < len(expr.value.elts)
+                and -len(expr.value.elts) <= key < len(expr.value.elts)
                 and not any(isinstance(v, ast.Starred) for v in expr.value.elts)):
             return qualified(expr.value.elts[key], aliases)
     return ""
