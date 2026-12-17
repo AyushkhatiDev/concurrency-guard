@@ -32,3 +32,14 @@ def rules(body: str, review: bool = False, helpers: str = "") -> set[str]:
 ])
 def test_guard(body: str, expected: str) -> None:
     assert rules(body) == ({expected} if expected else set())
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ('if key != "run": return\ngetattr(asyncio, key)(work())', 'CG-037'),
+    ('if key != "run": raise ValueError\ngetattr(asyncio, key)(work())', 'CG-037'),
+    ('if key != "run": return None\ngetattr(asyncio, key)(work())', 'CG-037'),
+    ('if key == "run": return\ngetattr(asyncio, key)(work())', ''),
+    ('if key == "go": return\n{"go":asyncio.run}[key](work())', ''),
+])
+def test_exit(body: str, expected: str) -> None:
+    assert rules(body) == ({expected} if expected else set())
