@@ -294,3 +294,11 @@ def test_bases() -> None:
     assert "CG-037" in findings("""
         class Local(asyncio.run(work())): pass
         """)
+
+
+def test_earlier_branch() -> None:
+    assert "CG-037" not in findings("""
+        if flag:
+            run(work())
+        run = asyncio.run
+        """)

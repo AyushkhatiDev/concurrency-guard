@@ -59,6 +59,7 @@ def scoped_statements(
     """
     direct = set(function.body)
     current = stable.copy()
+    temporary: set[str] = set()
     for stmt in function.body:
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
@@ -66,7 +67,7 @@ def scoped_statements(
                     current[slot.id] = ""
     for stmt in reachable_statements(function.body):
         if stmt not in direct:
-            yield stmt, stable
+            yield stmt, current
             continue
         yield stmt, current
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
@@ -74,19 +75,22 @@ def scoped_statements(
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
                     current[slot.id] = value if value.startswith("asyncio.") or value == "asyncio" else ""
+                    if current[slot.id] != stable.get(slot.id):
+                        temporary.add(slot.id)
                 else:
                     for child in ast.walk(slot):
                         if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
                             current[child.id] = stable.get(child.id, "")
         elif not isinstance(stmt, (ast.Expr, ast.Pass)):
             # Invalidate possibly reassigned values without importing future bindings.
-            for key, previous in current.items():
-                if previous != stable.get(key):
-                    current[key] = ""
+            for key in temporary:
+                current[key] = ""
+            temporary.clear()
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
             assignment = stmt.value
             if isinstance(assignment.target, ast.Name):
                 current[assignment.target.id] = qualified(assignment.value, current)
+                temporary.add(assignment.target.id)
                 continue
         for child in ast.walk(stmt):
             if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
