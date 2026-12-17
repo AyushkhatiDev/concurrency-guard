@@ -266,3 +266,11 @@ def test_mutated_table() -> None:
         handlers["go"] = service.run
         handlers["go"](work())
         """)
+
+
+def test_table_escape() -> None:
+    assert "CG-037" not in findings("""
+        handlers = {"go": asyncio.run}
+        configure(handlers)
+        handlers["go"](work())
+        """)
