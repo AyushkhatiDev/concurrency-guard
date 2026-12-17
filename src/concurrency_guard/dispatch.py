@@ -101,3 +101,21 @@ class Analysis:
             logging.getLogger(__name__).warning("Partial dispatch analysis at line %d: budget reached",
                                                 self.function.lineno)
             self.limited = True
+
+    def resolve(self, expr: ast.expr, state: State) -> Values:
+        result = self._resolve(expr, state)
+        if len(result) > MAX_VALUES:
+            self.limit()
+            return UNKNOWN
+        return result
+
+    def _resolve(self, expr: ast.expr, state: State) -> Values:
+        if isinstance(expr, ast.Name) and expr.id in state.values:
+            return state.values[expr.id]
+        if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
+            return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
+        literal = literal_key(expr, self.names)
+        if literal is not None:
+            return frozenset({PREFIX + literal})
+        value = qualified(expr, self.names)
+        return frozenset({value}) if value in _TRACKED else UNKNOWN
