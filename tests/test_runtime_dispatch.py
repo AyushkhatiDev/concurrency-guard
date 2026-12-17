@@ -293,3 +293,9 @@ def test_format_conversion() -> None:
         key = "run"
         getattr(asyncio, f"{key!r}")(work())
         """)
+
+
+def test_interpolated_unknown() -> None:
+    assert "CG-026" not in findings("""
+        getattr(asyncio, f"{service}_task")(work())
+        """)
