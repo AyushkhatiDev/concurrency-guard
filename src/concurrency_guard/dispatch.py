@@ -294,8 +294,9 @@ class Analysis:
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)
-                self.block(stmt.body, state.copy())
-                for handler in getattr(stmt, "handlers", []):
+                attempt = cast(ast.Try, stmt)
+                self.block(attempt.body, state.copy())
+                for handler in attempt.handlers:
                     if handler.name:
                         self.forget(state, handler.name)
                     if handler.type is not None:
@@ -304,8 +305,8 @@ class Analysis:
                             if self.resolve(exception, state) == {"asyncio.CancelledError"}:
                                 self.overrides[f"@{id(exception)}"] = "asyncio.CancelledError"
                     self.block(handler.body, state.copy())
-                self.block(stmt.orelse, state.copy())
-                self.block(stmt.finalbody, state.copy())
+                self.block(attempt.orelse, state.copy())
+                self.block(attempt.finalbody, state.copy())
                 continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 for child in ast.walk(stmt):
@@ -317,9 +318,9 @@ class Analysis:
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)
             self.inspect(stmt, state)
-            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
-                if isinstance(stmt.value.target, ast.Name):
-                    state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
+            if (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr)
+                    and isinstance(stmt.value.target, ast.Name)):
+                state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
                 result = self.resolve(stmt.value, state)
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
