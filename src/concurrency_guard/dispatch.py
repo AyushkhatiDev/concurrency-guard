@@ -5,7 +5,7 @@ import ast
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, stable_names
 from concurrency_guard.runtime_keys import PREFIX, literal_key
@@ -95,6 +95,7 @@ class Analysis:
     candidates: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
     limited: bool = False
+    depth: int = 0
 
     def limit(self) -> None:
         if not self.limited:
@@ -133,6 +134,10 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if isinstance(expr.func, (ast.Name, ast.Attribute)):
+                forwarded = self.forward(expr, state)
+                if forwarded is not None:
+                    return forwarded
             if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
                     and not expr.keywords and len(expr.args) in {1, 2}
                     and not any(isinstance(a, ast.Starred) for a in expr.args)):
@@ -189,10 +194,11 @@ class Analysis:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
             if isinstance(stmt, getattr(ast, "Match", ())):
-                subject = getattr(stmt, "subject")
+                match = cast(Any, stmt)
+                subject = match.subject
                 remaining = state.copy()
                 combined = State(reachable=False)
-                for clause in getattr(stmt, "cases"):
+                for clause in match.cases:
                     self.states += 1
                     if self.states > MAX_STATES:
                         self.limit()
@@ -307,3 +313,29 @@ class Analysis:
         state.values[key] = UNKNOWN
         state.excluded.pop(key, None)
         state.tables.pop(key, None)
+
+    def forward(self, call: ast.Call, state: State) -> Values | None:
+        if self.depth >= 3 or not isinstance(call.func, (ast.Name, ast.Attribute)):
+            return None
+        module, filename = self.module, self.filename
+        name = call.func.id if isinstance(call.func, ast.Name) else ""
+        if not name or name not in self.names or self.names[name]:
+            return None
+        if name in state.values:
+            return None
+        matches = [f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == name]
+        if len(matches) != 1:
+            return None
+        helper = matches[0]
+        if (helper.decorator_list or len(helper.body) != 1 or not isinstance(helper.body[0], ast.Return)
+                or helper.body[0].value is None or helper.args.vararg or helper.args.kwarg
+                or helper.args.kwonlyargs or call.keywords or any(isinstance(a, ast.Starred) for a in call.args)):
+            return None
+        args = [*helper.args.posonlyargs, *helper.args.args]
+        if len(call.args) != len(args):
+            return None
+        inner = State(values={param.arg: self.resolve(value, state)
+                              for param, value in zip(args, call.args)})
+        bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
+        child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
+        return child.resolve(helper.body[0].value, inner)
