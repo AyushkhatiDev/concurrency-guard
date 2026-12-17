@@ -132,6 +132,15 @@ class Analysis:
                 if entries is not None:
                     default = expr.args[1] if len(expr.args) == 2 else None
                     return self.lookup(entries, expr.args[0], state, default)
+            if (qualified(expr.func, self.names) in {"getattr", "builtins.getattr"}
+                    and len(expr.args) in {2, 3} and not expr.keywords
+                    and not any(isinstance(a, ast.Starred) for a in expr.args)):
+                owner = qualified(expr.args[0], self.names)
+                if owner == "asyncio" or owner.startswith("asyncio."):
+                    keys = self.resolve(expr.args[1], state)
+                    members = {_member(owner, k[len(PREFIX):]) if k.startswith(PREFIX)
+                               and k[len(PREFIX):].isidentifier() else "" for k in keys}
+                    return frozenset(member if member in _TRACKED else "" for member in members)
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
