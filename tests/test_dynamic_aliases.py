@@ -201,3 +201,11 @@ def test_dynamic_gather() -> None:
         async with AsyncSession() as db:
             await join(read(db), write(db))
         """)
+
+
+def test_loop_escape() -> None:
+    assert "CG-034" in findings("""
+        schedule = asyncio.get_running_loop().create_task
+        async with AsyncSession() as db:
+            schedule(read(db))
+        """)

@@ -265,7 +265,7 @@ def _shared_sessions(
         if alias_handle is not None:
             handles[name.id] = alias_handle
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
-        if scheduler in {"asyncio.gather", "asyncio.create_task"}:
+        if scheduler in {"asyncio.gather", "asyncio.create_task", "asyncio.loop.create_task"}:
             binding = (scheduler, name)
         if isinstance(value, ast.Call):
             callee = qualified(value.func, {})
@@ -460,7 +460,7 @@ def _shared_sessions(
             callee = qualified(node.func, aliases)
             if isinstance(node.func, ast.Name) and node.func.id in bindings:
                 callee = bindings[node.func.id][0]
-            if callee == "asyncio.create_task":
+            if callee in {"asyncio.create_task", "asyncio.loop.create_task"}:
                 check_escape(node, None)
             if callee == "asyncio.gather":
                 for coroutine in node.args:
