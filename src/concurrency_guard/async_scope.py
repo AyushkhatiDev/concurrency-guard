@@ -171,8 +171,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             for slot, item in zip(stmt.targets[0].elts, stmt.value.elts):
                 if (isinstance(slot, ast.Name) and writes[slot.id] == 1
                         and slot.id not in imports and slot.id not in excluded):
-                    resolved = qualified(item, names)
-                    if resolved in _TRACKED:
+                    resolved = assignment_value(item, names)
+                    if resolved in _TRACKED or resolved.startswith(PREFIX):
                         pending[slot.id] = resolved
             names.update(pending)
             continue

@@ -105,3 +105,10 @@ def test_dotted() -> None:
         from operator import attrgetter
         attrgetter("tasks.create_task")(asyncio)(work())
         """)
+
+
+def test_tuple_key() -> None:
+    assert "CG-037" in findings("""
+        mod, key = asyncio, "run"
+        getattr(mod, key)(work())
+        """)
