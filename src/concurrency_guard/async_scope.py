@@ -99,8 +99,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             return qualified(expr.body if expr.test.value else expr.orelse, aliases)
         left = qualified(expr.body, aliases)
         return left if left and left == qualified(expr.orelse, aliases) else ""
-    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Constant):
-        key = expr.slice.value
+    if isinstance(expr, ast.Subscript):
+        key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
                 if not isinstance(k, ast.Constant):

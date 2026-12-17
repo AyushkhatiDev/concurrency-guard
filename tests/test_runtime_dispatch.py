@@ -112,3 +112,10 @@ def test_tuple_key() -> None:
         mod, key = asyncio, "run"
         getattr(mod, key)(work())
         """)
+
+
+def test_computed_index() -> None:
+    assert "CG-037" in findings("""
+        key = "g" + "o"
+        {"go": asyncio.run, "stay": other}[key](work())
+        """)
