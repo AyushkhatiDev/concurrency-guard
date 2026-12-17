@@ -96,6 +96,7 @@ class Analysis:
     states: int = 0
     limited: bool = False
     depth: int = 0
+    steps: int = 0
     review: bool = False
     sources: dict[str, ast.stmt] = field(default_factory=dict)
     evidence: dict[ast.Call, ast.stmt] = field(default_factory=dict)
@@ -127,6 +128,12 @@ class Analysis:
             self.limited = True
 
     def resolve(self, expr: ast.expr, state: State) -> Values:
+        if self.limited:
+            return UNKNOWN
+        self.steps += 1
+        if self.steps > 4096:
+            self.limit()
+            return UNKNOWN
         result = self._resolve(expr, state)
         if len(result) > MAX_VALUES:
             self.limit()
@@ -386,7 +393,7 @@ class Analysis:
         state.tables.pop(key, None)
 
     def forward(self, call: ast.Call, state: State) -> Values | None:
-        if self.depth >= 3 or not isinstance(call.func, (ast.Name, ast.Attribute)):
+        if not isinstance(call.func, (ast.Name, ast.Attribute)):
             return None
         module, filename = self.module, self.filename
         name = call.func.id if isinstance(call.func, ast.Name) else ""
@@ -414,6 +421,9 @@ class Analysis:
         matches = [f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == name]
         if len(matches) != 1:
             return None
+        if self.depth >= 3:
+            self.limit()
+            return UNKNOWN
         helper = matches[0]
         if (helper.decorator_list or len(helper.body) != 1 or not isinstance(helper.body[0], ast.Return)
                 or helper.body[0].value is None or helper.args.vararg or helper.args.kwarg
@@ -430,7 +440,11 @@ class Analysis:
             inner.values[kw.arg] = self.resolve(kw.value, state)
         bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
         child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
-        return child.resolve(helper.body[0].value, inner)
+        child.steps = self.steps
+        result = child.resolve(helper.body[0].value, inner)
+        self.steps = child.steps
+        self.limited |= child.limited
+        return result
 
     def example(self, expr: ast.expr) -> Values | None:
         if isinstance(expr, ast.Name):

@@ -155,3 +155,9 @@ async def job(key):
 def test_saved_helper_result() -> None:
     assert rules('start = choose("run")\nstart(work())',
                  helpers='def choose(k): return getattr(asyncio, k)') == {"CG-037"}
+
+
+def test_branch_budget(caplog: pytest.LogCaptureFixture) -> None:
+    body = 'if flag: pass\n' * 65 + 'getattr(asyncio,key)(work())'
+    assert not rules(body)
+    assert "Partial dispatch analysis" in caplog.text
