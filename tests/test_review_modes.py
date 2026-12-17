@@ -1,0 +1,41 @@
+"""Dispatch mode integration and output compatibility."""
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from concurrency_guard.cli import app
+
+MIXED = 'import asyncio\nasync def run(key):\n    {"go": asyncio.run, "stay": safe}[key](work())\n'
+
+
+@pytest.mark.parametrize(("selector","section","name"), [
+    ("key", "parameters", "key"),
+    ('os.getenv("MODE")', "environment", "MODE"),
+    ('os.environ["MODE"]', "environment", "MODE"),
+    ('os.environ.get("MODE")', "environment", "MODE"),
+    ('request["action"]', "request", "action"),
+    ('request.get("action")', "request", "action"),
+    ('request.query.action', "request", "query.action"),
+    ('config.worker.mode', "config", "worker.mode"),
+    ('settings["mode"]', "config", "mode"),
+    ('args.mode', "cli", "mode"),
+    ('cli.mode', "cli", "mode"),
+    ("key", "locals", "key"),
+])
+def test_inputs(tmp_path: Path, selector: str, section: str, name: str) -> None:
+    source = tmp_path / "app.py"
+    source.write_text(f"import asyncio, os\nasync def run(key):\n    getattr(asyncio, {selector})(work())\n")
+    profile = tmp_path / "examples.json"
+    values = ["run", "private-marker"]
+    entry = {"file": "app.py", "function": "run", section: {name: values} if section != "locals"
+             else [{"line": 3, "name": name, "values": values}]}
+    profile.write_text(json.dumps({"version": 1, "inputs": [entry]}))
+    result = CliRunner().invoke(app, ["scan", str(source), "--format", "json", "--no-cache",
+                                      "--runtime-inputs", str(profile)])
+    assert result.exit_code == 0, result.output
+    assert "private-marker" not in result.output
+    finding, = json.loads(result.stdout)["findings"]
+    assert finding["rule_id"] == "CG-039" and finding["confidence"] == "LOW"
+    assert [e["line"] for e in finding["evidence"]] == [2, 3]
