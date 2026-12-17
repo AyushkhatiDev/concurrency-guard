@@ -338,3 +338,9 @@ def test_runtime_key() -> None:
     assert "CG-037" not in findings("""
         getattr(asyncio, method)(work())
         """)
+
+
+def test_opaque_dispatch() -> None:
+    assert "CG-037" not in findings("""
+        {"go": asyncio.run, **overrides}["go"](work())
+        """)
