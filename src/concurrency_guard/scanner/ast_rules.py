@@ -24,6 +24,7 @@ from concurrency_guard.async_scope import qualified, scope_nodes, stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, scoped_statements
+from concurrency_guard.dispatch import Analysis, State
 from concurrency_guard.event_loop import nested_runs
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
@@ -705,6 +706,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         custom_lock_names: Optional[Union[list[str], set[str]]] = None,
         project_graph: Optional[Any] = None,
     ) -> None:
+        self.module_tree = tree if isinstance(tree, ast.Module) else None
+        self.dispatch_cache: dict[ast.AST, dict[str, str]] = {}
         self.native_calls: set[ast.Call] = set()
         self.parents = {
             child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
@@ -2903,6 +2906,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             )
 
     def _async_names(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> dict[str, str]:
+        if node in self.dispatch_cache:
+            return self.dispatch_cache[node]
         async_names = self.asyncio_aliases
         outer_functions = []
         parent = self.parents.get(node)
@@ -2913,6 +2918,18 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for enclosing in reversed(outer_functions):
             async_names = stable_names(enclosing, async_names)
         async_names = stable_names(node, async_names)
+        if self.module_tree is not None and any(
+                isinstance(n, ast.Call) and isinstance(n.func, (ast.Call, ast.Subscript, ast.IfExp))
+                or isinstance(n, ast.Attribute) and n.attr == "get"
+                or isinstance(n, ast.Name) and n.id == "getattr"
+                or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)
+                for n in scope_nodes(node)):
+            flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph)
+            flow.block(node.body, State())
+            if flow.overrides:
+                async_names.update(flow.overrides)
+                async_names["@dispatch"] = "1"
+        self.dispatch_cache[node] = async_names
         return async_names
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
