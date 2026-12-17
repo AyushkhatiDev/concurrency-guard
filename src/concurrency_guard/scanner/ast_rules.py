@@ -23,7 +23,7 @@ from concurrency_guard.async_rules import (
 from concurrency_guard.async_scope import qualified, stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
-from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, reachable_statements
+from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, scoped_statements
 from concurrency_guard.event_loop import nested_runs
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
@@ -2696,7 +2696,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         without assigning, returning, awaiting, or passing the task to a collection.
         """
         names = self._async_names(node)
-        for stmt in reachable_statements(node.body):
+        for stmt, names in scoped_statements(node, names):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)

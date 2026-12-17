@@ -252,3 +252,11 @@ def test_before_rebind() -> None:
         run(work())
         run = service.run
         """)
+
+
+def test_scheduler_rebound() -> None:
+    assert "CG-026" in findings("""
+        spawn = asyncio.create_task
+        spawn(work())
+        spawn = service.launch
+        """)
