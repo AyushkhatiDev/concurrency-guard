@@ -325,3 +325,10 @@ def test_saved_attrgetter() -> None:
         lookup = attrgetter("create_task")
         lookup(asyncio)(work())
         """)
+
+
+def test_shadowed_getattr() -> None:
+    assert "CG-037" not in findings("""
+        getattr = service.lookup
+        getattr(asyncio, "run")(work())
+        """)
