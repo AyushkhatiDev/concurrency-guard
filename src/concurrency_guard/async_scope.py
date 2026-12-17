@@ -75,7 +75,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         if (factory == "operator.attrgetter" and len(expr.args) == 1
                 and not expr.keywords):
             field = literal_key(expr.args[0], aliases)
-            if isinstance(field, str) and field.isidentifier():
+            if field and all(part.isidentifier() for part in field.split(".")):
                 return "attrgetter:" + field
         if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
             owner = qualified(expr.args[0], aliases)

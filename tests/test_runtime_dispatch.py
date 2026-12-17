@@ -98,3 +98,10 @@ def test_computed_selector() -> None:
         from operator import attrgetter
         attrgetter("r" + "un")(asyncio)(work())
         """)
+
+
+def test_dotted() -> None:
+    assert "CG-026" in findings("""
+        from operator import attrgetter
+        attrgetter("tasks.create_task")(asyncio)(work())
+        """)
