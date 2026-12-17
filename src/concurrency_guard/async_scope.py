@@ -103,9 +103,10 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
-                if not isinstance(k, ast.Constant):
+                field_name = literal_key(k, aliases) if k is not None else None
+                if field_name is None:
                     return ""
-                if k.value == key:
+                if field_name == key:
                     return qualified(value, aliases)
         if (isinstance(expr.value, (ast.List, ast.Tuple)) and type(key) is int
                 and 0 <= key < len(expr.value.elts)

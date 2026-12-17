@@ -119,3 +119,9 @@ def test_computed_index() -> None:
         key = "g" + "o"
         {"go": asyncio.run, "stay": other}[key](work())
         """)
+
+
+def test_computed_label() -> None:
+    assert "CG-037" in findings("""
+        {"go": other, "g"+"o": asyncio.run}["go"](work())
+        """)
