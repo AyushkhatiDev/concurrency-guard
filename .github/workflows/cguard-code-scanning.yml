@@ -29,11 +29,14 @@ jobs:
         run: pip install .
 
       - name: Run ConcurrencyGuard SARIF Scan
-        run: cguard scan . --format sarif --output cguard.sarif || true
+        run: |
+          cguard scan . --format sarif --output cguard.sarif || test "$?" -eq 1
+          # Let upload-sarif calculate its own rolling line hash from the checkout.
+          # Retain the original report for consumers of the CLI fingerprint.
+          jq 'del(.runs[].results[]?.partialFingerprints.primaryLocationLineHash)' cguard.sarif > github.sarif
 
       - name: Upload SARIF to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@v4
-        if: always()
         with:
-          sarif_file: cguard.sarif
+          sarif_file: github.sarif
           category: concurrency-guard
