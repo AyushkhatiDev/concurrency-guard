@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Union
 
-from concurrency_guard.async_scope import scope_nodes
+from concurrency_guard.async_scope import qualified, scope_nodes
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
@@ -47,6 +47,54 @@ def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
                         yield from reachable_statements(clause.body)
         if isinstance(stmt, ast.If) and _exits(stmt.body) and _exits(stmt.orelse):
             return
+
+
+def scoped_statements(
+    function: Union[ast.FunctionDef, ast.AsyncFunctionDef], stable: dict[str, str],
+) -> Iterator[tuple[ast.stmt, dict[str, str]]]:
+    """Overlay straight-line assignments until a control-flow boundary.
+
+    The mapping is valid for the current statement only. Branch bodies
+    fall back to bindings proven stable across the entire function.
+    """
+    direct = set(function.body)
+    current = stable.copy()
+    temporary: set[str] = set()
+    for stmt in function.body:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+            for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+                if isinstance(slot, ast.Name):
+                    current[slot.id] = ""
+    for stmt in reachable_statements(function.body):
+        if stmt not in direct:
+            yield stmt, current
+            continue
+        yield stmt, current
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+            value = qualified(stmt.value, current)
+            for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
+                if isinstance(slot, ast.Name):
+                    current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:")) or value == "asyncio" else ""
+                    if current[slot.id] != stable.get(slot.id):
+                        temporary.add(slot.id)
+                else:
+                    for child in ast.walk(slot):
+                        if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                            current[child.id] = stable.get(child.id, "")
+        elif not isinstance(stmt, (ast.Expr, ast.Pass)):
+            # Invalidate possibly reassigned values without importing future bindings.
+            for key in temporary:
+                current[key] = ""
+            temporary.clear()
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
+            assignment = stmt.value
+            if isinstance(assignment.target, ast.Name):
+                current[assignment.target.id] = qualified(assignment.value, current)
+                temporary.add(assignment.target.id)
+                continue
+        for child in ast.walk(stmt):
+            if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
+                current[child.target.id] = ""
 
 
 def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator
 
-from concurrency_guard.async_scope import stable_names
+from concurrency_guard.async_scope import qualified, stable_names
 
 
 def local_nodes(root: ast.AST) -> Iterator[ast.AST]:
@@ -18,14 +18,6 @@ def asyncio_names(module: ast.AST) -> dict[str, str]:
     if isinstance(module, ast.Module):
         return stable_names(module, {"asyncio": "asyncio"})
     return {"asyncio": "asyncio"}
-
-
-def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
-    if isinstance(expr, ast.Name):
-        return aliases.get(expr.id, expr.id)
-    if isinstance(expr, ast.Attribute):
-        return f"{qualified(expr.value, aliases)}.{expr.attr}"
-    return ""
 
 
 def session_symbols(module: ast.AST | None) -> dict[str, str]:
@@ -262,7 +254,7 @@ def _shared_sessions(
             return
         if not isinstance(name, ast.Name):
             return
-        scheduler = qualified(value, aliases) if isinstance(value, (ast.Name, ast.Attribute)) else ""
+        scheduler = qualified(value, aliases) if value is not None else ""
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
         alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
@@ -273,7 +265,7 @@ def _shared_sessions(
         if alias_handle is not None:
             handles[name.id] = alias_handle
         binding = bindings.get(value.id) if isinstance(value, ast.Name) else None
-        if scheduler in {"asyncio.gather", "asyncio.create_task"}:
+        if scheduler in {"asyncio.gather", "asyncio.create_task", "asyncio.loop.create_task"}:
             binding = (scheduler, name)
         if isinstance(value, ast.Call):
             callee = qualified(value.func, {})
@@ -468,7 +460,7 @@ def _shared_sessions(
             callee = qualified(node.func, aliases)
             if isinstance(node.func, ast.Name) and node.func.id in bindings:
                 callee = bindings[node.func.id][0]
-            if callee == "asyncio.create_task":
+            if callee in {"asyncio.create_task", "asyncio.loop.create_task"}:
                 check_escape(node, None)
             if callee == "asyncio.gather":
                 for coroutine in node.args:
@@ -530,7 +522,7 @@ def shared_sessions(
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     nodes = list(local_nodes(function))
-    if not any(isinstance(n, (ast.Name, ast.Attribute)) and qualified(n, aliases).rsplit(".", 1)[-1]
+    if not any(isinstance(n, (ast.Name, ast.Attribute, ast.Call, ast.Subscript)) and qualified(n, aliases).rsplit(".", 1)[-1]
                in {"create_task", "gather"} for n in nodes):
         return
     used_names = {n.id for item in nodes if isinstance(item, ast.Call)

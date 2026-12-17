@@ -4,13 +4,13 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 
-from concurrency_guard.async_rules import qualified
-from concurrency_guard.discarded import reachable_statements
+from concurrency_guard.async_scope import qualified
+from concurrency_guard.discarded import scoped_statements
 
 
-def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterator[ast.Call]:
+def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Iterator[ast.Call]:
     contexts: dict[str, ast.With] = {}
-    for stmt in reachable_statements(function.body):
+    for stmt, names in scoped_statements(function, stable):
         contexts = {key: owner for key, owner in contexts.items()
                     if stmt.lineno <= (owner.end_lineno or owner.lineno)}
         if isinstance(stmt, ast.With):
@@ -23,44 +23,56 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
                 if isinstance(target, ast.Name) and isinstance(target.ctx, (ast.Store, ast.Del)):
                     contexts.pop(target.id, None)
         local_names = {**names, **dict.fromkeys(contexts, "asyncio.Runner.instance")} if contexts else names
+        pending = [(child, local_names) for child in ast.iter_child_nodes(stmt)]
         if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        pending = list(ast.iter_child_nodes(stmt))
+            pending = [(decorator, local_names) for decorator in stmt.decorator_list]
+            if isinstance(stmt, ast.ClassDef):
+                pending.extend((base, local_names) for base in stmt.bases)
+                pending.extend((kw.value, local_names) for kw in stmt.keywords)
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                pending.extend((item, local_names) for item in [*stmt.args.defaults, *stmt.args.kw_defaults]
+                               if item is not None)
         while pending:
-            node = pending.pop()
+            node, scope = pending.pop()
             if isinstance(node, ast.Lambda):
-                pending.extend(arg for arg in [*node.args.defaults, *node.args.kw_defaults] if arg is not None)
+                # Only defaults execute when a lambda is constructed.
+                pending.extend((arg, scope) for arg in [*node.args.defaults, *node.args.kw_defaults] if arg is not None)
+                continue
+            if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
+                inner = scope
+                for generator in node.generators:
+                    pending.append((generator.iter, inner))
+                    inner = inner.copy()
+                    for target in ast.walk(generator.target):
+                        if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
+                            inner[target.id] = ""
+                    pending.extend((condition, inner) for condition in generator.ifs)
+                if isinstance(node, ast.DictComp):
+                    pending.extend([(node.key, inner), (node.value, inner)])
+                else:
+                    pending.append((node.elt, inner))
                 continue
             if isinstance(node, ast.GeneratorExp):
-                pending.append(node.generators[0].iter)
+                pending.append((node.generators[0].iter, scope))
                 continue
             if isinstance(node, (ast.stmt, ast.ExceptHandler)):
                 continue
             if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
-                pending.append(node.body if node.test.value else node.orelse)
+                pending.append((node.body if node.test.value else node.orelse, scope))
                 continue
             if isinstance(node, ast.BoolOp):
                 for operand in node.values:
-                    pending.append(operand)
+                    pending.append((operand, scope))
                     if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(node.op, ast.Or):
                         break
                 continue
-            if isinstance(node, ast.Call) and _enters_loop(node, local_names):
+            if isinstance(node, ast.Call) and _enters_loop(node, scope):
                 yield node
-            pending.extend(ast.iter_child_nodes(node))
+            pending.extend((child, scope) for child in ast.iter_child_nodes(node))
 
 
 def _enters_loop(call: ast.Call, names: dict[str, str]) -> bool:
-    if qualified(call.func, names) in {
+    return qualified(call.func, names) in {
         "asyncio.run", "asyncio.runners.run", "asyncio.loop.run_until_complete",
         "asyncio.loop.run_forever", "asyncio.Runner.instance.run",
-    }:
-        return True
-    if not isinstance(call.func, ast.Attribute) or not isinstance(call.func.value, ast.Call):
-        return False
-    factory = qualified(call.func.value.func, names)
-    if factory == "asyncio.Runner":
-        return call.func.attr == "run"
-    return factory in {"asyncio.get_running_loop", "asyncio.get_event_loop"} and call.func.attr in {
-        "run_forever", "run_until_complete",
     }

@@ -20,6 +20,98 @@ def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> I
             pending.extend(reversed(list(ast.iter_child_nodes(node))))
 
 
+_TRACKED = {
+    "asyncio.Runner.instance",
+    "asyncio.TaskGroup",
+    "asyncio.create_task",
+    "asyncio.ensure_future",
+    "asyncio.gather",
+    "asyncio.loop",
+    "asyncio.run",
+    "asyncio.new_event_loop",
+    "asyncio.wait",
+    "asyncio.exceptions.CancelledError",
+    "asyncio.CancelledError",
+    "asyncio.loop.create_task",
+    "asyncio.loop.run_forever",
+    "asyncio.loop.run_until_complete",
+    "asyncio.Runner.instance.run",
+    "asyncio.Runner",
+    "asyncio.get_event_loop",
+    "asyncio.get_running_loop",
+    "asyncio",
+    "asyncio.shield",
+    "asyncio.wait_for",
+}
+
+
+def _canonical(path: str) -> str:
+    if path.startswith("asyncio.tasks.") and path[14:] in {
+        "create_task", "ensure_future", "gather", "shield", "wait", "wait_for", "ALL_COMPLETED",
+    }:
+        return "asyncio." + path[14:]
+    if path in {"asyncio.runners.Runner", "asyncio.runners.run"}:
+        return "asyncio." + path.rsplit(".", 1)[1]
+    if path.startswith("asyncio.events.") and path.rsplit(".", 1)[-1] in {
+        "get_running_loop", "get_event_loop", "new_event_loop",
+    } and path.count(".") == 2:
+        return "asyncio." + path.rsplit(".", 1)[1]
+    if path == "asyncio.taskgroups.TaskGroup":
+        return "asyncio.TaskGroup"
+    return path
+
+
+def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
+    if isinstance(expr, ast.Name):
+        return _canonical(aliases.get(expr.id, expr.id))
+    if isinstance(expr, ast.Attribute):
+        return _canonical(f"{qualified(expr.value, aliases)}.{expr.attr}")
+    if isinstance(expr, ast.Call):
+        factory = qualified(expr.func, aliases)
+        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
+            return "asyncio.loop"
+        if (factory == "operator.attrgetter" and len(expr.args) == 1
+                and isinstance(expr.args[0], ast.Constant) and not expr.keywords):
+            field = expr.args[0].value
+            if isinstance(field, str) and field.isidentifier():
+                return "attrgetter:" + field
+        if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
+            owner = qualified(expr.args[0], aliases)
+            if owner == "asyncio" or owner.startswith("asyncio."):
+                return _canonical(owner + "." + factory.partition(":")[2])
+        if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
+                and not expr.keywords and isinstance(expr.args[1], ast.Constant)):
+            attr = expr.args[1].value
+            if isinstance(attr, str) and attr.isidentifier():
+                owner = qualified(expr.args[0], aliases)
+                if owner == "asyncio" or owner.startswith("asyncio."):
+                    return _canonical(f"{owner}.{attr}")
+        if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
+            return qualified(expr.args[0], aliases)
+        if factory == "asyncio.Runner":
+            return "asyncio.Runner.instance"
+    if isinstance(expr, ast.NamedExpr):
+        return qualified(expr.value, aliases)
+    if isinstance(expr, ast.IfExp):
+        if isinstance(expr.test, ast.Constant):
+            return qualified(expr.body if expr.test.value else expr.orelse, aliases)
+        left = qualified(expr.body, aliases)
+        return left if left and left == qualified(expr.orelse, aliases) else ""
+    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Constant):
+        key = expr.slice.value
+        if isinstance(expr.value, ast.Dict) and isinstance(key, str):
+            for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
+                if not isinstance(k, ast.Constant):
+                    return ""
+                if k.value == key:
+                    return qualified(value, aliases)
+        if (isinstance(expr.value, (ast.List, ast.Tuple)) and type(key) is int
+                and 0 <= key < len(expr.value.elts)
+                and not any(isinstance(v, ast.Starred) for v in expr.value.elts)):
+            return qualified(expr.value.elts[key], aliases)
+    return ""
+
+
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
     names = inherited.copy()
     direct = set(scope.body)
@@ -56,28 +148,29 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     names.update(dict.fromkeys(shadowed, ""))
     writes = Counter(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
     excluded = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler))}
+    excluded.update(getattr(n, "name", None) or getattr(n, "rest", None)
+                    for n in nodes if type(n).__name__ in {"MatchAs", "MatchStar", "MatchMapping"})
     for stmt in scope.body:
-        if not isinstance(stmt, ast.Assign):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
             continue
-        source = stmt.value
-        binding: str | None
-        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
-                and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
-                and source.func.attr in {"get_running_loop", "get_event_loop"}):
-            binding = "asyncio.loop"
-        elif (isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
-              and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
-              and source.func.attr == "Runner"):
-            binding = "asyncio.Runner.instance"
-        elif isinstance(source, ast.Name):
-            binding = names.get(source.id)
-        elif isinstance(source, ast.Attribute) and isinstance(source.value, ast.Name):
-            binding = f"{names.get(source.value.id, '')}.{source.attr}"
-        else:
+        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                and isinstance(stmt.targets[0], (ast.List, ast.Tuple))
+                and isinstance(stmt.value, (ast.List, ast.Tuple))
+                and len(stmt.targets[0].elts) == len(stmt.value.elts)
+                and not any(isinstance(v, ast.Starred) for v in [*stmt.value.elts, *stmt.targets[0].elts])):
+            pending = {}
+            for slot, item in zip(stmt.targets[0].elts, stmt.value.elts):
+                if (isinstance(slot, ast.Name) and writes[slot.id] == 1
+                        and slot.id not in imports and slot.id not in excluded):
+                    resolved = qualified(item, names)
+                    if resolved in _TRACKED:
+                        pending[slot.id] = resolved
+            names.update(pending)
             continue
-        if binding not in {"asyncio.Runner.instance", "asyncio.loop", "asyncio.ensure_future", "asyncio.run", "asyncio.wait_for", "asyncio.shield", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
+        binding = qualified(stmt.value, names)
+        if binding not in _TRACKED and not binding.startswith("attrgetter:"):
             continue
-        for assigned in stmt.targets:
+        for assigned in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1
                     and assigned.id not in imports and assigned.id not in excluded):
                 names[assigned.id] = binding

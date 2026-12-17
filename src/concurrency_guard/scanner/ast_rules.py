@@ -16,15 +16,14 @@ from concurrency_guard.async_rules import (
     async_lock_contexts,
     asyncio_names,
     is_async_lock_name,
-    qualified,
     session_symbols,
     shared_sessions,
     swallowed_cancellation,
 )
-from concurrency_guard.async_scope import stable_names
+from concurrency_guard.async_scope import qualified, stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
-from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope
+from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, scoped_statements
 from concurrency_guard.event_loop import nested_runs
 from concurrency_guard.scanner.call_graph import (
     FunctionSummary,
@@ -2690,23 +2689,22 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         hint,
                     )
 
-    def _check_cg_026(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef], local_nodes: list[ast.AST]) -> None:
+    def _check_cg_026(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> None:
         """Rule CG-026: Unreferenced / Orphan Asyncio Background Task (Fire-and-Forget Task Race).
 
         Flags bare expression calls to asyncio.create_task() or loop.create_task()
         without assigning, returning, awaiting, or passing the task to a collection.
         """
-        names = self._async_names(node)
-        for stmt in local_nodes:
+        for stmt, names in scoped_statements(node, self._async_names(node)):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)
-                running_loop = (isinstance(call.func, ast.Attribute) and call.func.attr == "create_task"
-                                and isinstance(call.func.value, ast.Call)
-                                and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
-                scheduled_future = (resolved == "asyncio.ensure_future" and bool(call.args)
-                                    and isinstance(call.args[0], ast.Call) and call.args[0] in self.native_calls)
-                if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
+                future = call.args[0] if call.args else next(
+                    (kw.value for kw in call.keywords if kw.arg == "coro_or_future"), None
+                )
+                scheduled_future = (resolved == "asyncio.ensure_future"
+                                    and isinstance(future, ast.Call) and future in self.native_calls)
+                if scheduled_future or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
                     _expr_name(call.func) == "loop.create_task" and any(arg.arg == "loop" for arg in (
                         *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
                     ))
@@ -2836,7 +2834,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             self._check_cg_022(node, local_nodes)
             self._check_cg_023(node, local_nodes)
             self._check_cg_024(node, local_nodes)
-            self._check_cg_026(node, local_nodes)
+            self._check_cg_026(node)
             self._check_cg_027(node, local_nodes)
             self._check_standard_library_rules(node, local_nodes)
             self.generic_visit(node)
@@ -2970,7 +2968,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             self._check_cg_023(node, local_nodes)
             self._check_cg_024(node, local_nodes)
             self._check_cg_025(node, local_nodes)
-            self._check_cg_026(node, local_nodes)
+            self._check_cg_026(node)
             self._check_cg_027(node, local_nodes)
             self._check_standard_library_rules(node, local_nodes)
 

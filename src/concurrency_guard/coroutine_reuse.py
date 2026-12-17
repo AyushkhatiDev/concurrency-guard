@@ -5,8 +5,8 @@ import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from concurrency_guard.async_rules import MAX_SESSION_PATHS, qualified, task_coroutine
-from concurrency_guard.async_scope import scope_nodes
+from concurrency_guard.async_rules import MAX_SESSION_PATHS, task_coroutine
+from concurrency_guard.async_scope import qualified, scope_nodes
 
 
 @dataclass
