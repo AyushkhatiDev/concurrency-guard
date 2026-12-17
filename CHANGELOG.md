@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.7.0
+
+- Resolve asyncio aliases through literal getattr and attrgetter, saved loop methods, fixed dispatch tables, tuple assignments, and matching conditional branches.
+- Track straight-line reassignments for CG-026 and CG-037. Skip unreachable launches and respect comprehension shadowing.
+- Detect nested loop entry in eager defaults, decorators and class bases. Recognize more shared session launches, cancellation aliases and TaskGroup imports.
+- Refresh the scan cache. Unknown runtime dispatch still requires manual review.
+
 ## 4.6.0
 
 - Detect nested synchronous event loop entry inside async functions with CG-037. Reports include the function and call site, with manual guidance for choosing the correct loop.
