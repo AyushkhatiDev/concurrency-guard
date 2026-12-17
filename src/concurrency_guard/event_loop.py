@@ -5,12 +5,12 @@ import ast
 from collections.abc import Iterator
 
 from concurrency_guard.async_scope import qualified
-from concurrency_guard.discarded import reachable_statements
+from concurrency_guard.discarded import scoped_statements
 
 
 def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterator[ast.Call]:
     contexts: dict[str, ast.With] = {}
-    for stmt in reachable_statements(function.body):
+    for stmt, names in scoped_statements(function, names):
         contexts = {key: owner for key, owner in contexts.items()
                     if stmt.lineno <= (owner.end_lineno or owner.lineno)}
         if isinstance(stmt, ast.With):

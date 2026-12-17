@@ -244,3 +244,11 @@ def test_shadowed_comprehension() -> None:
     assert "CG-037" not in findings("""
         [asyncio.run(work()) for asyncio in services]
         """)
+
+
+def test_before_rebind() -> None:
+    assert "CG-037" in findings("""
+        run = asyncio.run
+        run(work())
+        run = service.run
+        """)
