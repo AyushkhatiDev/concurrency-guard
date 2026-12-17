@@ -71,3 +71,10 @@ def test_saved_forever() -> None:
         start = asyncio.get_event_loop().run_forever
         start()
         """)
+
+
+def test_loop_task() -> None:
+    assert "CG-026" in findings("""
+        launch = asyncio.get_running_loop().create_task
+        launch(work())
+        """)
