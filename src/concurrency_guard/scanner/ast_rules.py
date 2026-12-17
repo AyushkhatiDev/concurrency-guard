@@ -16,12 +16,11 @@ from concurrency_guard.async_rules import (
     async_lock_contexts,
     asyncio_names,
     is_async_lock_name,
-    qualified,
     session_symbols,
     shared_sessions,
     swallowed_cancellation,
 )
-from concurrency_guard.async_scope import stable_names
+from concurrency_guard.async_scope import qualified, stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, reachable_statements

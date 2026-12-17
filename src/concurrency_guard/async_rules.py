@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator
 
-from concurrency_guard.async_scope import qualified as qualified, stable_names
+from concurrency_guard.async_scope import qualified, stable_names
 
 
 def local_nodes(root: ast.AST) -> Iterator[ast.AST]:

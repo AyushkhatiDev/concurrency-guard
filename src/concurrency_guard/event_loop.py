@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 
-from concurrency_guard.async_rules import qualified
+from concurrency_guard.async_scope import qualified
 from concurrency_guard.discarded import reachable_statements
 
 
