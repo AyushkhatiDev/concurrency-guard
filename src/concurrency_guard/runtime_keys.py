@@ -21,6 +21,18 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         right = _fold(node.right, names, depth + 1)
         if left is not None and right is not None and len(left) + len(right) <= MAX_KEY:
             return left + right
+    if isinstance(node, ast.JoinedStr) and len(node.values) <= 32:
+        result = ""
+        for component in node.values:
+            if isinstance(component, ast.FormattedValue):
+                if component.conversion not in {-1, 115} or component.format_spec is not None:
+                    return None
+                component = component.value
+            part = _fold(component, names, depth + 1)
+            if part is None or len(result) + len(part) > MAX_KEY:
+                return None
+            result += part
+        return result
     return None
 
 

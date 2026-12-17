@@ -47,3 +47,10 @@ def test_concatenated() -> None:
         prefix = "create_"
         getattr(asyncio, prefix + "task")(work())
         """)
+
+
+def test_formatted() -> None:
+    assert "CG-026" in findings("""
+        verb = "create"
+        getattr(asyncio, f"{verb}_task")(work())
+        """)
