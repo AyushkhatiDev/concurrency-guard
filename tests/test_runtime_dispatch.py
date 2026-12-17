@@ -339,3 +339,11 @@ def test_reused_coroutine() -> None:
         await getattr(asyncio, key)(c)
         await c
         """)
+
+
+def test_cancellation() -> None:
+    assert "CG-033" in findings("""
+        key = "Cancelled" + "Error"
+        try: await work()
+        except getattr(asyncio, key): pass
+        """)
