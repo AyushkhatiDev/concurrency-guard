@@ -179,3 +179,10 @@ def test_match_capture() -> None:
             case start:
                 start(work())
         """)
+
+
+def test_parallel() -> None:
+    assert "CG-026" in findings("""
+        run, launch = asyncio.run, asyncio.create_task
+        launch(work())
+        """)
