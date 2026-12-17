@@ -62,6 +62,18 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
                     if not key or len(key) > 128:
                         raise ValueError(INVALID)
                     _values(values)
+            locations = entry.get("locals", [])
+            if not isinstance(locations, list):
+                raise ValueError(INVALID)
+            seen = set()
+            for item in locations:
+                if (not isinstance(item, dict) or set(item) != {"name", "line", "values"}
+                        or type(item["line"]) is not int or item["line"] < 1
+                        or not isinstance(item["name"], str) or not item["name"].isidentifier()
+                        or (item["line"], item["name"]) in seen):
+                    raise ValueError(INVALID)
+                _values(item["values"])
+                seen.add((item["line"], item["name"]))
             functions[function] = entry
         return result
     except (KeyError, OSError, ValueError, TypeError, OverflowError, RuntimeError):
