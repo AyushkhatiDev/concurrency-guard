@@ -125,3 +125,21 @@ class Analysis:
             return frozenset({PREFIX + literal})
         value = qualified(expr, self.names)
         return frozenset({value}) if value in _TRACKED else UNKNOWN
+
+    def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
+        if isinstance(node, ast.Name):
+            return state.tables.get(node.id)
+        if not isinstance(node, ast.Dict):
+            return None
+        if len(node.keys) > MAX_VALUES:
+            self.limit()
+            return None
+        entries = {}
+        for key, value in zip(node.keys, node.values):
+            if key is None:
+                return None
+            labels = self.resolve(key, state)
+            if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
+                return None
+            entries[next(iter(labels))] = self.resolve(value, state)
+        return entries
