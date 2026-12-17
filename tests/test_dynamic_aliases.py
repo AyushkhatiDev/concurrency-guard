@@ -50,3 +50,10 @@ def test_runner_class() -> None:
         Factory = asyncio.Runner
         Factory().run(work())
         """)
+
+
+def test_runner_method() -> None:
+    assert "CG-037" in findings("""
+        run = asyncio.Runner().run
+        run(work())
+        """)
