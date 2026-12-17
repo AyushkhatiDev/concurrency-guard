@@ -128,7 +128,7 @@ class Analysis:
             self.limited = True
 
     def resolve(self, expr: ast.expr, state: State) -> Values:
-        if self.limited:
+        if self.limited or not state.reachable:
             return UNKNOWN
         self.steps += 1
         if self.steps > 4096:
@@ -208,11 +208,11 @@ class Analysis:
             referenced = {n.id for n in ast.walk(expr) if isinstance(n, ast.Name) and n.id in state.values}
             if len(referenced) == 1:
                 selector = next(iter(referenced))
-                keys = set()
+                fragments: set[str] = set()
                 for value in state.values[selector]:
                     text = literal_key(expr, {**self.names, selector: value})
-                    keys.add(PREFIX + text if text is not None else "")
-                return frozenset(keys)
+                    fragments.add(PREFIX + text if text is not None else "")
+                return frozenset(fragments)
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
