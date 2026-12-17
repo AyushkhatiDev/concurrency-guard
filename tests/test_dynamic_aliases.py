@@ -282,3 +282,9 @@ def test_decorator() -> None:
         @wrap(asyncio.run(work()))
         def nested(): pass
         """)
+
+
+def test_default() -> None:
+    assert "CG-037" in findings("""
+        def nested(*, arg=asyncio.run(work())): pass
+        """)
