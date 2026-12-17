@@ -283,7 +283,24 @@ class Analysis:
                         self.forget(state, item.optional_vars.id)
                 state = self.block(stmt.body, state)
                 continue
-            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.Try, getattr(ast, "TryStar", ast.Try))):
+            if isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
+                self.block(stmt.body, state.copy())
+                for handler in getattr(stmt, "handlers", []):
+                    if handler.name:
+                        self.forget(state, handler.name)
+                    if handler.type is not None:
+                        types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+                        for exception in types:
+                            if self.resolve(exception, state) == {"asyncio.CancelledError"}:
+                                self.overrides[f"@{id(exception)}"] = "asyncio.CancelledError"
+                    self.block(handler.body, state.copy())
+                self.block(stmt.orelse, state.copy())
+                self.block(stmt.finalbody, state.copy())
+                continue
+            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)

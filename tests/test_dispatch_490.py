@@ -120,3 +120,16 @@ def test_forward(depth: int) -> None:
 def test_walrus_rebind(value: str) -> None:
     code = f'if key == "run":\n    (key := "{value}")\n    getattr(asyncio, key)(work())'
     assert ("CG-037" in rules(code)) == (value == "run")
+
+
+@pytest.mark.parametrize(("key", "action", "expected"), [
+    ("CancelledError", "pass", True), ("CancelledError", "raise", False), ("TimeoutError", "pass", False),
+])
+def test_guarded_cancellation(key: str, action: str, expected: bool) -> None:
+    source = f"""import asyncio
+async def job(key):
+    if key == "{key}":
+        try: await work()
+        except getattr(asyncio,key): {action}
+"""
+    assert any(f.rule_id == "CG-033" for f in scan_source_code(source)) == expected
