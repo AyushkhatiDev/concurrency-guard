@@ -238,3 +238,9 @@ def test_inline_dynamic() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio.get_running_loop(), "run_forever")()
         """)
+
+
+def test_shadowed_comprehension() -> None:
+    assert "CG-037" not in findings("""
+        [asyncio.run(work()) for asyncio in services]
+        """)
