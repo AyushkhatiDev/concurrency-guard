@@ -280,3 +280,9 @@ def test_unknown_fallback() -> None:
     assert "CG-037" not in findings("""
         {"go": asyncio.run}.get(choice, service.run)(work())
         """)
+
+
+def test_mixed_index() -> None:
+    assert "CG-037" not in findings("""
+        [asyncio.run, service.run][choice](work())
+        """)
