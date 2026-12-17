@@ -28,6 +28,7 @@ _TRACKED = {
     "asyncio.gather",
     "asyncio.loop",
     "asyncio.run",
+    "asyncio.new_event_loop",
     "asyncio.wait",
     "asyncio.exceptions.CancelledError",
     "asyncio.CancelledError",
@@ -51,7 +52,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         return f"{qualified(expr.value, aliases)}.{expr.attr}"
     if isinstance(expr, ast.Call):
         factory = qualified(expr.func, aliases)
-        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop"}:
+        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
             return "asyncio.loop"
         if factory == "asyncio.Runner":
             return "asyncio.Runner.instance"

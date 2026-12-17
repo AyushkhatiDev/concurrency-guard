@@ -103,3 +103,9 @@ def test_wait_copy() -> None:
             task = asyncio.create_task(use(db))
             await wait([task])
         """)
+
+
+def test_new_loop() -> None:
+    assert "CG-037" in findings("""
+        asyncio.new_event_loop().run_until_complete(work())
+        """)
