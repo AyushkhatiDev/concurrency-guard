@@ -57,14 +57,14 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             for section in SECTIONS:
                 mapping = entry.get(section, {})
                 if not isinstance(mapping, dict):
-                    raise ValueError(INVALID)
+                    raise TypeError(INVALID)
                 for key, values in mapping.items():
                     if not key or len(key) > 128:
                         raise ValueError(INVALID)
                     _values(values)
             locations = entry.get("locals", [])
             if not isinstance(locations, list):
-                raise ValueError(INVALID)
+                raise TypeError(INVALID)
             seen = set()
             for item in locations:
                 if (not isinstance(item, dict) or set(item) != {"name", "line", "values"}
