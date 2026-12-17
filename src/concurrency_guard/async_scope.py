@@ -174,15 +174,21 @@ def branch_binding(stmt: ast.If, names: dict[str, str]) -> tuple[str, str] | Non
         arms = [stmt.body if stmt.test.value else stmt.orelse]
     result = None
     for arm in arms:
-        if len(arm) != 1 or not isinstance(arm[0], ast.Assign):
+        if len(arm) != 1:
             return None
         assignment = arm[0]
-        if len(assignment.targets) != 1 or not isinstance(assignment.targets[0], ast.Name):
+        if isinstance(assignment, ast.Assign) and len(assignment.targets) == 1:
+            target = assignment.targets[0]
+        elif isinstance(assignment, ast.AnnAssign) and assignment.value is not None:
+            target = assignment.target
+        else:
+            return None
+        if not isinstance(target, ast.Name) or assignment.value is None:
             return None
         value = assignment_value(assignment.value, names)
         if value not in _TRACKED and not value.startswith(PREFIX):
             return None
-        pair = (assignment.targets[0].id, value)
+        pair = (target.id, value)
         if result is not None and pair != result:
             return None
         result = pair

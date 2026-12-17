@@ -183,3 +183,13 @@ def test_joined_arms() -> None:
             start = getattr(asyncio, "run")
         start(work())
         """)
+
+
+def test_annotated_join() -> None:
+    assert "CG-037" in findings("""
+        if flag:
+            key: str = "run"
+        else:
+            key = "r"+"un"
+        getattr(asyncio,key)(work())
+        """)
