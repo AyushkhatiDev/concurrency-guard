@@ -167,3 +167,9 @@ def test_expanded_table() -> None:
     assert "CG-037" not in findings("""
         {**asyncio.run, "go": asyncio.run}[choice](work())
         """)
+
+
+def test_expanded_get() -> None:
+    assert "CG-037" not in findings("""
+        {**asyncio.run}.get(choice, asyncio.run)(work())
+        """)

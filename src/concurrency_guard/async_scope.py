@@ -100,7 +100,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                     if label == lookup:
                         return qualified(value, aliases)
                 return qualified(expr.args[1], aliases) if len(expr.args) == 2 else ""
-            if not isinstance(expr.args[0], ast.Name):
+            if not isinstance(expr.args[0], ast.Name) or any(k is None for k in table.keys):
                 return ""
             return _consensus([*table.values, *expr.args[1:]], aliases)
         factory = qualified(expr.func, aliases)
