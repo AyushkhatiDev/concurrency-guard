@@ -98,6 +98,7 @@ class Analysis:
     depth: int = 0
     review: bool = False
     sources: dict[str, ast.AST] = field(default_factory=dict)
+    evidence: dict[ast.Call, ast.AST] = field(default_factory=dict)
 
     def seed(self) -> State:
         state = State()
@@ -335,8 +336,12 @@ class Analysis:
             self.overrides[f"@{id(target)}"] = next(iter(options))
         elif lookup or isinstance(target, (ast.Subscript, ast.IfExp)) or len(options) > 1:
             self.overrides[f"@{id(target)}"] = ""
-        if options & RUNNERS or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
+        if (options & RUNNERS and isinstance(self.function, ast.AsyncFunctionDef)) or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
             self.candidates[call] = options
+            for part in ast.walk(target):
+                if isinstance(part, ast.Name) and part.id in self.sources:
+                    self.evidence[call] = self.sources[part.id]
+                    break
 
     def read_only(self, name: str) -> bool:
         for n in ast.walk(self.function):
