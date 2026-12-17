@@ -20,3 +20,15 @@ def test_invalid_values(tmp_path: Path, value: object) -> None:
     with pytest.raises(ValueError, match="Invalid runtime") as err:
         load_examples(sample(tmp_path, parameters={"key": value}), tmp_path)
     assert "private" not in str(err.value)
+
+
+@pytest.mark.parametrize("path", ["../other.py", "/other.py", "", 42])
+def test_invalid_path(tmp_path: Path, path: object) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, file=path), tmp_path)
+
+
+def test_symlink_boundary(tmp_path: Path) -> None:
+    (tmp_path / "outside").symlink_to(tmp_path.parent, target_is_directory=True)
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, file="outside/file.py"), tmp_path)
