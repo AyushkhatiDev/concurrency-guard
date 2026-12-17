@@ -158,6 +158,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 selected = literal_key(expr.slice, aliases)
                 if selected is not None:
                     return entries.get(selected, "")
+                if isinstance(expr.slice, ast.Name) and len(set(entries.values())) == 1:
+                    return next(iter(entries.values()))
                 return ""
         key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
         if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, (ast.List, ast.Tuple)):

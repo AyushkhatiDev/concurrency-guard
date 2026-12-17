@@ -207,3 +207,10 @@ def test_local_table() -> None:
         handlers = {"go": asyncio.run, "stay": service.run}
         handlers["go"](work())
         """)
+
+
+def test_uniform_saved() -> None:
+    assert "CG-037" in findings("""
+        handlers = {"go": asyncio.run, "also": asyncio.run}
+        handlers[key](work())
+        """)
