@@ -346,13 +346,17 @@ class Analysis:
         helper = matches[0]
         if (helper.decorator_list or len(helper.body) != 1 or not isinstance(helper.body[0], ast.Return)
                 or helper.body[0].value is None or helper.args.vararg or helper.args.kwarg
-                or helper.args.kwonlyargs or call.keywords or any(isinstance(a, ast.Starred) for a in call.args)):
+                or helper.args.kwonlyargs or any(isinstance(a, ast.Starred) for a in call.args)):
             return None
         args = [*helper.args.posonlyargs, *helper.args.args]
-        if len(call.args) != len(args):
+        if len(call.args) + len(call.keywords) != len(args):
             return None
         inner = State(values={param.arg: self.resolve(value, state)
                               for param, value in zip(args, call.args)})
+        for kw in call.keywords:
+            if not kw.arg or kw.arg in inner.values or kw.arg not in {a.arg for a in helper.args.args}:
+                return None
+            inner.values[kw.arg] = self.resolve(kw.value, state)
         bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
         child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
         return child.resolve(helper.body[0].value, inner)
