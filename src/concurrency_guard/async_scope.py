@@ -80,7 +80,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             if owner == "asyncio" or owner.startswith("asyncio."):
                 return _canonical(owner + "." + factory.partition(":")[2])
         if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
-                and not expr.keywords and isinstance(expr.args[1], ast.Constant)):
+                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)
+                and isinstance(expr.args[1], ast.Constant)):
             attr = expr.args[1].value
             if isinstance(attr, str) and attr.isidentifier():
                 owner = qualified(expr.args[0], aliases)

@@ -1,0 +1,15 @@
+"""Resolution and shadowing controls for asyncio entry points."""
+from textwrap import dedent, indent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def findings(body: str) -> set[str]:
+    source = "import asyncio\nasync def work(): pass\nasync def job():\n"
+    return {f.rule_id for f in scan_source_code(source + indent(dedent(body), "    "))}
+
+
+def test_expanded_getattr() -> None:
+    assert "CG-037" not in findings("""
+        getattr(asyncio, "run", *args)(work())
+        """)
