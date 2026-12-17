@@ -124,6 +124,14 @@ class Analysis:
             entries = self.table(expr.value, state)
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
+        if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
+                    and not expr.keywords and len(expr.args) in {1, 2}
+                    and not any(isinstance(a, ast.Starred) for a in expr.args)):
+                entries = self.table(expr.func.value, state)
+                if entries is not None:
+                    default = expr.args[1] if len(expr.args) == 2 else None
+                    return self.lookup(entries, expr.args[0], state, default)
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
