@@ -143,3 +143,12 @@ class Analysis:
                 return None
             entries[next(iter(labels))] = self.resolve(value, state)
         return entries
+
+    def lookup(self, entries: dict[str, Values], key: ast.expr, state: State,
+               default: ast.expr | None = None) -> Values:
+        keys = self.resolve(key, state)
+        excluded = state.excluded.get(key.id, set()) if isinstance(key, ast.Name) else set()
+        matches = [v for k, v in entries.items() if k not in excluded and (k in keys or "" in keys)]
+        if default is not None and ("" in keys or keys - entries.keys()):
+            matches.append(self.resolve(default, state))
+        return frozenset().union(*matches) if matches else UNKNOWN
