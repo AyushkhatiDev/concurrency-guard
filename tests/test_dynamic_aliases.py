@@ -78,3 +78,11 @@ def test_loop_task() -> None:
         launch = asyncio.get_running_loop().create_task
         launch(work())
         """)
+
+
+def test_cancel_class() -> None:
+    assert "CG-033" in findings("""
+        Stop = asyncio.CancelledError
+        try: await work()
+        except Stop: pass
+        """)
