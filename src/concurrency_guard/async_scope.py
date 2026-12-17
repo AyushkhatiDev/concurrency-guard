@@ -140,6 +140,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, (ast.List, ast.Tuple)):
             return _consensus(expr.value.elts, aliases)
         if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, ast.Dict):
+            if any(key_node is None for key_node in expr.value.keys):
+                return ""
             return _consensus(expr.value.values, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
