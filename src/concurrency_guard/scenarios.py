@@ -27,3 +27,42 @@ def _values(values: Any) -> None:
         if value is None or isinstance(value, (int, float)) and math.isfinite(value):
             continue
         raise ValueError(INVALID)
+
+
+def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(MAX_SIZE + 1)
+        if len(data) > MAX_SIZE:
+            raise ValueError(INVALID)
+        obj = json.loads(data.decode("utf-8"), object_pairs_hook=_object)
+        if (not isinstance(obj, dict) or set(obj) != {"version", "inputs"}
+                or type(obj["version"]) is not int or obj["version"] != 1
+                or not isinstance(obj["inputs"], list) or len(obj["inputs"]) > 1024):
+            raise ValueError(INVALID)
+        result: dict[str, dict[str, Any]] = {}
+        for entry in obj["inputs"]:
+            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals"}:
+                raise ValueError(INVALID)
+            file, function = entry["file"], entry["function"]
+            if (not isinstance(file, str) or not file or Path(file).is_absolute()
+                    or ".." in Path(file).parts or not isinstance(function, str)
+                    or not all(part.isidentifier() for part in function.split("."))):
+                raise ValueError(INVALID)
+            resolved = (root / file).resolve()
+            resolved.relative_to(root.resolve())
+            functions = result.setdefault(str(resolved), {})
+            if function in functions:
+                raise ValueError(INVALID)
+            for section in SECTIONS:
+                mapping = entry.get(section, {})
+                if not isinstance(mapping, dict):
+                    raise ValueError(INVALID)
+                for key, values in mapping.items():
+                    if not key or len(key) > 128:
+                        raise ValueError(INVALID)
+                    _values(values)
+            functions[function] = entry
+        return result
+    except (KeyError, OSError, ValueError, TypeError, OverflowError, RuntimeError):
+        raise ValueError(INVALID) from None
