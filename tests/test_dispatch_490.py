@@ -72,3 +72,14 @@ def test_lookup(body: str, expected: str) -> None:
 ])
 def test_saved(body: str, expected: str) -> None:
     assert rules(body) == ({expected} if expected else set())
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ('[asyncio.run(work()) for item in {}]', ''),
+    ('[asyncio.run(work()) for item in ""]', ''),
+    ('[asyncio.run(work()) for item in b""]', ''),
+    ('[asyncio.run(work()) for item in []]', ''),
+    ('[asyncio.run(work()) for item in ()]', ''),
+])
+def test_empty(body: str, expected: str) -> None:
+    assert rules(body) == ({expected} if expected else set())
