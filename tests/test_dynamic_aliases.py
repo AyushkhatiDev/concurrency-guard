@@ -158,3 +158,9 @@ def test_agreement() -> None:
         start = asyncio.run if debug else getattr(asyncio, "run")
         start(work())
         """)
+
+
+def test_index() -> None:
+    assert "CG-037" in findings("""
+        (service.run, asyncio.run)[1](work())
+        """)
