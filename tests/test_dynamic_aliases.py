@@ -99,7 +99,7 @@ def test_qualified_cancel_class() -> None:
 def test_wait_copy() -> None:
     assert "CG-034" not in findings("""
         wait = asyncio.wait
-        async with make_session() as db:
+        async with AsyncSession() as db:
             task = asyncio.create_task(use(db))
             await wait([task])
         """)
@@ -208,4 +208,13 @@ def test_loop_escape() -> None:
         schedule = asyncio.get_running_loop().create_task
         async with AsyncSession() as db:
             schedule(read(db))
+        """)
+
+
+def test_wait_timeout() -> None:
+    assert "CG-034" in findings("""
+        wait = asyncio.wait
+        async with AsyncSession() as db:
+            task = asyncio.create_task(use(db))
+            await wait([task], timeout=1)
         """)
