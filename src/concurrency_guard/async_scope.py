@@ -63,6 +63,14 @@ def _canonical(path: str) -> str:
     return path
 
 
+def _member(owner: str, field: str) -> str:
+    # Synthetic instance markers are not attributes exported by asyncio.
+    path = f"{owner}.{field}"
+    if path in {"asyncio.loop", "asyncio.Runner.instance"}:
+        return ""
+    return _canonical(path)
+
+
 def _consensus(items: list[ast.expr], names: dict[str, str]) -> str:
     """Only infer a successful lookup if every possible target agrees."""
     if not items or len(items) > 32:
@@ -77,7 +85,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Name):
         return _canonical(aliases.get(expr.id, expr.id))
     if isinstance(expr, ast.Attribute):
-        return _canonical(f"{qualified(expr.value, aliases)}.{expr.attr}")
+        return _member(qualified(expr.value, aliases), expr.attr)
     if isinstance(expr, ast.Call):
         if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
                 and isinstance(expr.func.value, ast.Dict) and len(expr.args) in {1, 2}
@@ -104,14 +112,16 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
             owner = qualified(expr.args[0], aliases)
             if owner == "asyncio" or owner.startswith("asyncio."):
-                return _canonical(owner + "." + factory.partition(":")[2])
+                for field in factory.partition(":")[2].split("."):
+                    owner = _member(owner, field)
+                return owner
         if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
                 and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)):
             attr = literal_key(expr.args[1], aliases)
             if isinstance(attr, str) and attr.isidentifier():
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
-                    return _canonical(f"{owner}.{attr}")
+                    return _member(owner, attr)
         if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
             return qualified(expr.args[0], aliases)
         if factory == "asyncio.Runner":

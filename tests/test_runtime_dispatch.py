@@ -149,3 +149,9 @@ def test_fallback() -> None:
     assert "CG-037" in findings("""
         {"safe": service.run}.get("missing", asyncio.run)(work())
         """)
+
+
+def test_fake_loop() -> None:
+    assert "CG-037" not in findings("""
+        asyncio.loop.run_forever()
+        """)
