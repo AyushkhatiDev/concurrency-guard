@@ -40,3 +40,17 @@ class State:
             remaining = old - choices
         self.values[key] = remaining
         self.reachable &= bool(remaining)
+
+
+def narrow(test: ast.expr, state: State, truth: bool) -> None:
+    if isinstance(test, ast.Constant):
+        state.reachable &= bool(test.value) == truth
+        return
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return
+    left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(op, (ast.Eq, ast.NotEq)):
+        if isinstance(right, ast.Name):
+            left, right = right, left
+        if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
+            state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
