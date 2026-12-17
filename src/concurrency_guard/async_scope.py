@@ -52,6 +52,10 @@ def _canonical(path: str) -> str:
         return "asyncio." + path[14:]
     if path in {"asyncio.runners.Runner", "asyncio.runners.run"}:
         return "asyncio." + path.rsplit(".", 1)[1]
+    if path.startswith("asyncio.events.") and path.rsplit(".", 1)[-1] in {
+        "get_running_loop", "get_event_loop", "new_event_loop",
+    } and path.count(".") == 2:
+        return "asyncio." + path.rsplit(".", 1)[1]
     return path
 
 

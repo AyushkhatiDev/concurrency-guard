@@ -122,3 +122,10 @@ def test_runners() -> None:
         from asyncio.runners import Runner as R
         R().run(work())
         """)
+
+
+def test_events() -> None:
+    assert "CG-037" in findings("""
+        from asyncio.events import get_running_loop as current
+        current().run_forever()
+        """)
