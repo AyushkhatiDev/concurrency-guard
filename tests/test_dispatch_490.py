@@ -43,3 +43,18 @@ def test_guard(body: str, expected: str) -> None:
 ])
 def test_exit(body: str, expected: str) -> None:
     assert rules(body) == ({expected} if expected else set())
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ('if key=="stay": {"go":asyncio.run}[key](work())', ''),
+    ('if key=="stay": {"go":asyncio.run}.get(key)(work())', ''),
+    ('key=1\n{"go":asyncio.run}[key](work())', ''),
+    ('key=None\n{"go":asyncio.run}[key](work())', ''),
+    ('key=True\n{"go":asyncio.run}[key](work())', ''),
+    ('{"go":safe, "go":asyncio.run}[key](work())', 'CG-037'),
+    ('{"go":asyncio.run, "go":safe}[key](work())', ''),
+    ('{"go":asyncio.run, "also":asyncio.run}[input()](work())', 'CG-037'),
+    ('if key=="go":\n    key="stay"\n    {"go":asyncio.run}[key](work())', ''),
+])
+def test_lookup(body: str, expected: str) -> None:
+    assert rules(body) == ({expected} if expected else set())
