@@ -160,6 +160,10 @@ class Analysis:
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
             if isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name):
+                if (self.review and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
+                        and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
+                    return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
+            if isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
                     choices = []
@@ -293,6 +297,7 @@ class Analysis:
                 for slot in targets:
                     if isinstance(slot, ast.Name):
                         state.values[slot.id] = result
+                        self.sources[slot.id] = stmt
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
                         if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.read_only(slot.id):
@@ -317,7 +322,7 @@ class Analysis:
         target = call.func
         if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
             return
-        if isinstance(target, ast.Name) and target.id not in state.values:
+        if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
             return
         options = self.resolve(target, state)
         lookup = (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
