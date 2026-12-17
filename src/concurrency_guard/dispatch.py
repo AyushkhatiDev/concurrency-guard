@@ -193,6 +193,13 @@ class Analysis:
                 if any(len(v) > MAX_VALUES for v in state.values.values()):
                     self.limit()
                 continue
+            if isinstance(stmt, (ast.With, ast.AsyncWith)):
+                self.inspect(stmt, state)
+                for item in stmt.items:
+                    if isinstance(item.optional_vars, ast.Name):
+                        self.forget(state, item.optional_vars.id)
+                state = self.block(stmt.body, state)
+                continue
             self.inspect(stmt, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
                 result = self.resolve(stmt.value, state)
@@ -248,3 +255,9 @@ class Analysis:
                         continue
                 return False
         return True
+
+    @staticmethod
+    def forget(state: State, key: str) -> None:
+        state.values[key] = UNKNOWN
+        state.excluded.pop(key, None)
+        state.tables.pop(key, None)
