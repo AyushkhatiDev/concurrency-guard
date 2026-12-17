@@ -74,6 +74,7 @@ from concurrency_guard.scanner.ast_rules import (
 )
 from concurrency_guard.scanner.git_filter import get_changed_python_files
 from concurrency_guard.scanner.suppression import SuppressionFilter
+from concurrency_guard.scenarios import load_examples
 from concurrency_guard.simulator import InterleavingTrace, simulate_finding
 from concurrency_guard.source_io import read_patch_source
 from concurrency_guard.watch import watch_project
@@ -155,6 +156,8 @@ def scan(
         help="Write scan report directly to an output file (e.g. results.sarif or report.json).",
     ),
     rules: Optional[Path] = typer.Option(None, "--rules", help="YAML file containing custom concurrency rules"),
+    review_dispatch: bool = typer.Option(False, "--review-dispatch", help="Include low-confidence dispatch reviews."),
+    runtime_inputs: Optional[Path] = typer.Option(None, "--runtime-inputs", help="Offline JSON input examples."),
     strict_inputs: bool = typer.Option(
         False, "--strict-inputs", help="Fail if a selected Python file cannot be read or parsed.",
     ),
@@ -262,8 +265,17 @@ def scan(
     except (FileNotFoundError, ValueError) as err:
         raise typer.BadParameter(str(err), param_hint="--config") from err
 
+    if runtime_inputs is not None:
+        if output and runtime_inputs.resolve() == output.resolve():
+            raise typer.BadParameter("Report would replace runtime inputs", param_hint="--output")
+        try:
+            config.runtime_examples = load_examples(runtime_inputs, path if path.is_dir() else path.parent)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--runtime-inputs") from exc
     # CLI flag precedence overrides config file settings
     cli_selected = _parse_cli_rules(select_rules)
+    review_rules = {"CG-038", "CG-039"}
+    config.review_dispatch = review_dispatch or runtime_inputs is not None or bool(review_rules.intersection(cli_selected))
     if cli_selected:
         config.select = cli_selected
         config.ignore = [r for r in config.ignore if r not in cli_selected]
