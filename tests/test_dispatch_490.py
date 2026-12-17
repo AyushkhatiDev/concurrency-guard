@@ -92,3 +92,16 @@ def test_empty(body: str, expected: str) -> None:
 def test_match(pattern: str, expected: bool) -> None:
     body = f"match key:\n    case {pattern}: getattr(asyncio, key)(work())"
     assert ("CG-037" in rules(body)) == expected
+
+
+@pytest.mark.parametrize("body", [
+    '{"go":asyncio.run, "stop":safe}[key](work())',
+    'routes={"go":asyncio.run, "stay":safe}\nroutes.get(key)(work())',
+    'launch = asyncio.create_task if flag else safe\nlaunch(work())',
+    'if flag:\n    start=asyncio.run\nelse:\n    start=safe\nstart(work())',
+    '[safe, asyncio.run][key](work())',
+    'getattr(asyncio, "run" if flag else "sleep")(work())',
+])
+def test_advisory(body: str) -> None:
+    assert rules(body) == set()
+    assert rules(body, True) == {"CG-038"}
