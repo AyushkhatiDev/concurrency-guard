@@ -2701,12 +2701,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)
-                running_loop = (isinstance(call.func, ast.Attribute) and call.func.attr == "create_task"
-                                and isinstance(call.func.value, ast.Call)
-                                and qualified(call.func.value.func, names) in {"asyncio.get_running_loop", "asyncio.get_event_loop"})
-                scheduled_future = (resolved == "asyncio.ensure_future" and bool(call.args)
-                                    and isinstance(call.args[0], ast.Call) and call.args[0] in self.native_calls)
-                if scheduled_future or running_loop or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
+                future = call.args[0] if call.args else next(
+                    (kw.value for kw in call.keywords if kw.arg == "coro_or_future"), None
+                )
+                scheduled_future = (resolved == "asyncio.ensure_future"
+                                    and isinstance(future, ast.Call) and future in self.native_calls)
+                if scheduled_future or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
                     _expr_name(call.func) == "loop.create_task" and any(arg.arg == "loop" for arg in (
                         *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
                     ))

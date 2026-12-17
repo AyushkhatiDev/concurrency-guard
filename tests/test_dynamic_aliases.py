@@ -226,3 +226,9 @@ def test_dead_launch() -> None:
         return
         asyncio.create_task(work())
         """)
+
+
+def test_keyword_future() -> None:
+    assert "CG-026" in findings("""
+        asyncio.ensure_future(coro_or_future=work())
+        """)
