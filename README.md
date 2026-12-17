@@ -75,6 +75,20 @@ Call `fetch()` again if the operation should run twice. To run it once and share
 
 ### Avoid starting a second event loop
 
+### Async aliases and dynamic dispatch
+
+The scanner follows known asyncio operations through module copies, saved methods, annotated assignments, tuple unpacking, and literal attribute lookups. For example, this discarded task is reported by CG-026.
+
+```python
+import asyncio
+
+async def start():
+    launch = getattr(asyncio, "create_task")
+    launch(refresh())
+```
+
+Keep the task and await it, or use a TaskGroup to own its lifetime. For CG-026 and CG-037 the scanner tracks straight-line reassignments. Unknown runtime keys, ambiguous branch targets, and arbitrary wrappers can still hide a call. The scanner does not execute lookup code.
+
 CG-037 flags synchronous loop entry inside an async function. For example, `return asyncio.run(fetch())` can raise `RuntimeError` when a loop is already running. Use `return await fetch()` to run the operation on the current loop. Run `cguard explain CG-037` for a paired example.
 
 CG-026 recognizes that a TaskGroup retains its tasks. CG-036 also follows coroutine consumption through `asyncio.shield`, `asyncio.ensure_future`, and awaited `asyncio.wait_for` calls. When several callers need the same result, retain a task and await that task.
