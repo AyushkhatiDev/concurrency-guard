@@ -351,3 +351,11 @@ def test_inconsistent_branches() -> None:
         launch = asyncio.create_task if debug else manager.create_task
         launch(work())
         """)
+
+
+def test_rebound_scheduler() -> None:
+    assert "CG-026" not in findings("""
+        launch = asyncio.create_task
+        launch = manager.create_task
+        launch(work())
+        """)
