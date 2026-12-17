@@ -79,6 +79,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                     return _canonical(f"{owner}.{attr}")
         if factory == "asyncio.Runner":
             return "asyncio.Runner.instance"
+    if isinstance(expr, ast.NamedExpr):
+        return qualified(expr.value, aliases)
     return ""
 
 

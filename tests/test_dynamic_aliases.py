@@ -145,3 +145,9 @@ def test_literal_getattr() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, "run")(work())
         """)
+
+
+def test_walrus() -> None:
+    assert "CG-037" in findings("""
+        (start := asyncio.run)(work())
+        """)
