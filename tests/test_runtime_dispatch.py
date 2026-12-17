@@ -367,3 +367,12 @@ def test_key_size_limit() -> None:
 def test_resolution_depth_limit() -> None:
     expression = ast.parse("+".join(['"x"'] * 20), mode="eval").body
     assert literal_key(expression, {}) is None
+
+
+def test_readme_example() -> None:
+    assert "CG-026" in findings("""
+        verb = "create"
+        launch = getattr(asyncio, f"{verb}_task")
+        routes = {"fast": launch, "normal": asyncio.create_task}
+        routes[choice](work())
+        """)
