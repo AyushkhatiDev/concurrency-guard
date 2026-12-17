@@ -77,6 +77,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
                     return _canonical(f"{owner}.{attr}")
+        if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
+            return qualified(expr.args[0], aliases)
         if factory == "asyncio.Runner":
             return "asyncio.Runner.instance"
     if isinstance(expr, ast.NamedExpr):

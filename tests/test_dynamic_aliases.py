@@ -302,3 +302,11 @@ def test_earlier_branch() -> None:
             run(work())
         run = asyncio.run
         """)
+
+
+def test_unbound_partial() -> None:
+    assert "CG-026" in findings("""
+        from functools import partial
+        launch = partial(asyncio.create_task)
+        launch(work())
+        """)
