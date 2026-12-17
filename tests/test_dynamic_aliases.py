@@ -186,3 +186,10 @@ def test_parallel() -> None:
         run, launch = asyncio.run, asyncio.create_task
         launch(work())
         """)
+
+
+def test_starred_target() -> None:
+    assert "CG-037" not in findings("""
+        [*start] = [asyncio.run]
+        start(work())
+        """)

@@ -146,14 +146,14 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
                 and isinstance(stmt.targets[0], (ast.List, ast.Tuple))
                 and isinstance(stmt.value, (ast.List, ast.Tuple))
                 and len(stmt.targets[0].elts) == len(stmt.value.elts)
-                and not any(isinstance(v, ast.Starred) for v in stmt.value.elts)):
+                and not any(isinstance(v, ast.Starred) for v in [*stmt.value.elts, *stmt.targets[0].elts])):
             pending = {}
-            for target, item in zip(stmt.targets[0].elts, stmt.value.elts):
-                if (isinstance(target, ast.Name) and writes[target.id] == 1
-                        and target.id not in imports and target.id not in excluded):
+            for slot, item in zip(stmt.targets[0].elts, stmt.value.elts):
+                if (isinstance(slot, ast.Name) and writes[slot.id] == 1
+                        and slot.id not in imports and slot.id not in excluded):
                     resolved = qualified(item, names)
                     if resolved in _TRACKED:
-                        pending[target.id] = resolved
+                        pending[slot.id] = resolved
             names.update(pending)
             continue
         binding = qualified(stmt.value, names)
