@@ -26,6 +26,9 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
         pending = [(child, local_names) for child in ast.iter_child_nodes(stmt)]
         if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             pending = [(decorator, local_names) for decorator in stmt.decorator_list]
+            if isinstance(stmt, ast.ClassDef):
+                pending.extend((base, local_names) for base in stmt.bases)
+                pending.extend((kw.value, local_names) for kw in stmt.keywords)
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 pending.extend((item, local_names) for item in [*stmt.args.defaults, *stmt.args.kw_defaults]
                                if item is not None)

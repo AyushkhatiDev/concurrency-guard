@@ -288,3 +288,9 @@ def test_default() -> None:
     assert "CG-037" in findings("""
         def nested(*, arg=asyncio.run(work())): pass
         """)
+
+
+def test_bases() -> None:
+    assert "CG-037" in findings("""
+        class Local(asyncio.run(work())): pass
+        """)
