@@ -54,3 +54,10 @@ def test_formatted() -> None:
         verb = "create"
         getattr(asyncio, f"{verb}_task")(work())
         """)
+
+
+def test_conditional_key() -> None:
+    assert "CG-037" in findings("""
+        key = "run" if debug else "r" + "un"
+        getattr(asyncio, key)(work())
+        """)

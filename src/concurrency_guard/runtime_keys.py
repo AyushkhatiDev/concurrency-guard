@@ -33,6 +33,12 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
                 return None
             result += part
         return result
+    if isinstance(node, ast.IfExp):
+        if isinstance(node.test, ast.Constant):
+            return _fold(node.body if node.test.value else node.orelse, names, depth + 1)
+        left = _fold(node.body, names, depth + 1)
+        if left is not None and left == _fold(node.orelse, names, depth + 1):
+            return left
     return None
 
 
