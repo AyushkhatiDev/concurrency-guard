@@ -57,3 +57,10 @@ def test_runner_method() -> None:
         run = asyncio.Runner().run
         run(work())
         """)
+
+
+def test_saved_until() -> None:
+    assert "CG-037" in findings("""
+        start = asyncio.get_running_loop().run_until_complete
+        start(work())
+        """)
