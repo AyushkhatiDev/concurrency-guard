@@ -39,6 +39,21 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         left = _fold(node.body, names, depth + 1)
         if left is not None and left == _fold(node.orelse, names, depth + 1):
             return left
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
+        text = _fold(node.func.value, names, depth + 1)
+        if text is None:
+            return None
+        if node.func.attr == "join" and len(node.args) == 1 and isinstance(node.args[0], (ast.Tuple, ast.List)):
+            if len(node.args[0].elts) > 32:
+                return None
+            parts = []
+            for chunk in node.args[0].elts:
+                piece = _fold(chunk, names, depth + 1)
+                if piece is None:
+                    return None
+                parts.append(piece)
+            joined = text.join(parts)
+            return joined if len(joined) <= MAX_KEY else None
     return None
 
 

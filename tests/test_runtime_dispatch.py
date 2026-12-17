@@ -61,3 +61,9 @@ def test_conditional_key() -> None:
         key = "run" if debug else "r" + "un"
         getattr(asyncio, key)(work())
         """)
+
+
+def test_joined() -> None:
+    assert "CG-026" in findings("""
+        getattr(asyncio, "_".join(("create", "task")))(work())
+        """)
