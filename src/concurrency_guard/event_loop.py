@@ -48,7 +48,13 @@ def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Itera
                     for target in ast.walk(generator.target):
                         if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
                             inner[target.id] = ""
-                    pending.extend((condition, inner) for condition in generator.ifs)
+                    for condition in generator.ifs:
+                        pending.append((condition, inner))
+                        if isinstance(condition, ast.Constant) and not condition.value:
+                            break
+                    else:
+                        continue
+                    break
                 else:
                     if isinstance(node, ast.DictComp):
                         pending.extend([(node.key, inner), (node.value, inner)])

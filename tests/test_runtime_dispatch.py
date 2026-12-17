@@ -19,3 +19,9 @@ def test_empty_sequence() -> None:
     assert "CG-037" not in findings("""
         [asyncio.run(work()) for item in []]
         """)
+
+
+def test_dead_filter() -> None:
+    assert "CG-037" not in findings("""
+        [asyncio.run(work()) for item in data if False]
+        """)
