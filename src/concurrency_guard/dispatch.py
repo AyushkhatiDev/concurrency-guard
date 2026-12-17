@@ -133,6 +133,10 @@ class Analysis:
         return result
 
     def _resolve(self, expr: ast.expr, state: State) -> Values:
+        if self.examples:
+            sample = self.example(expr)
+            if sample is not None:
+                return sample
         if isinstance(expr, ast.Name) and expr.id in state.values:
             return state.values[expr.id]
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
@@ -382,3 +386,23 @@ class Analysis:
         bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
         child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
         return child.resolve(helper.body[0].value, inner)
+
+    def example(self, expr: ast.expr) -> Values | None:
+        if isinstance(expr, ast.Name):
+            for item in self.examples.get("locals", []):
+                if item["line"] == expr.lineno and item["name"] == expr.id:
+                    return self.samples(item["values"])
+        section, key = "", None
+        if isinstance(expr, ast.Call) and expr.args:
+            callee = qualified(expr.func, self.names)
+            if callee in {"os.getenv", "os.environ.get"}:
+                section = "environment"
+                key = literal_key(expr.args[0], self.names)
+        if isinstance(expr, ast.Subscript) and qualified(expr.value, self.names) == "os.environ":
+            section = "environment"
+            key = literal_key(expr.slice, self.names)
+        if key is not None:
+            raw = self.examples.get(section, {}).get(key)
+            if raw:
+                return self.samples(raw)
+        return None
