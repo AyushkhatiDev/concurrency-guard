@@ -81,6 +81,11 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             return "asyncio.Runner.instance"
     if isinstance(expr, ast.NamedExpr):
         return qualified(expr.value, aliases)
+    if isinstance(expr, ast.IfExp):
+        if isinstance(expr.test, ast.Constant):
+            return qualified(expr.body if expr.test.value else expr.orelse, aliases)
+        left = qualified(expr.body, aliases)
+        return left if left and left == qualified(expr.orelse, aliases) else ""
     return ""
 
 

@@ -151,3 +151,10 @@ def test_walrus() -> None:
     assert "CG-037" in findings("""
         (start := asyncio.run)(work())
         """)
+
+
+def test_agreement() -> None:
+    assert "CG-037" in findings("""
+        start = asyncio.run if debug else getattr(asyncio, "run")
+        start(work())
+        """)
