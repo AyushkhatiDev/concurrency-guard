@@ -155,3 +155,9 @@ def test_fake_loop() -> None:
     assert "CG-037" not in findings("""
         asyncio.loop.run_forever()
         """)
+
+
+def test_absent_number() -> None:
+    assert "CG-037" not in findings("""
+        {"key": asyncio.run}.get(42)(work())
+        """)
