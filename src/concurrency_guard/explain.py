@@ -6,6 +6,10 @@ from concurrency_guard.sarif import RULE_REGISTRY
 
 # Snippets assume the enclosing application supplies the named clients and helpers.
 EXAMPLES = {
+    "CG-038": ("async def job(key):\\n    return {'a': asyncio.run, 'b': safe}[key](work())",
+               "async def job(key):\\n    return await work()"),
+    "CG-039": ("async def job(key):\\n    getattr(asyncio, key)(work())",
+               "async def job(key):\\n    await work()"),
     "CG-001": ("row = await db.get(Account, key)", "row = await db.get(Account, key, with_for_update=True)"),
     "CG-002": ("await charge(order)", "await charge(order, idempotency_key=order.id)"),
     "CG-003": ("rows = [await db.get(Item, key) for key in keys]", "rows = await db.scalars(select(Item).where(Item.id.in_(keys)))"),
@@ -46,6 +50,8 @@ EXAMPLES = {
 }
 
 IMPACT = {
+    "CG-038": "A selector can start a nested loop or discard a task. Use --review-dispatch to inspect alternatives.",
+    "CG-039": "An offline example suggests a scheduling hazard. Review --runtime-inputs examples before changing code.",
     "CG-028": "A branch can reach a write without locking the row, losing another transaction's update.",
     "CG-029": "Workers acquiring the same pair in opposite orders can wait forever.",
     "CG-030": "Another coroutine can change the value while this task is suspended.",
