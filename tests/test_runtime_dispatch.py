@@ -143,3 +143,9 @@ def test_sequence_choice() -> None:
     assert "CG-026" in findings("""
         [asyncio.create_task, asyncio.tasks.create_task][choice](work())
         """)
+
+
+def test_fallback() -> None:
+    assert "CG-037" in findings("""
+        {"safe": service.run}.get("missing", asyncio.run)(work())
+        """)

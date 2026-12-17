@@ -79,6 +79,20 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Attribute):
         return _canonical(f"{qualified(expr.value, aliases)}.{expr.attr}")
     if isinstance(expr, ast.Call):
+        if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
+                and isinstance(expr.func.value, ast.Dict) and len(expr.args) in {1, 2}
+                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)):
+            table = expr.func.value
+            lookup = literal_key(expr.args[0], aliases)
+            if lookup is not None:
+                for k, value in reversed(list(zip(table.keys, table.values))):
+                    label = literal_key(k, aliases) if k is not None else None
+                    if label is None:
+                        return ""
+                    if label == lookup:
+                        return qualified(value, aliases)
+                return qualified(expr.args[1], aliases) if len(expr.args) == 2 else ""
+            return _consensus([*table.values, *expr.args[1:]], aliases)
         factory = qualified(expr.func, aliases)
         if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
             return "asyncio.loop"
