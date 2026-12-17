@@ -2905,6 +2905,36 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                 "Call a helper that assumes the lock is held or move the await outside the lock.",
                             )
 
+    def _review_dispatch(self, proven: Analysis) -> None:
+        node = proven.function
+        entry = getattr(self.config, "runtime_examples", {}).get(
+            str(Path(self.filename).resolve()), {}
+        ).get(self._qualified_function(node), {})
+        reviews: dict[ast.Call, tuple[str, Analysis]] = {}
+        for samples in ([{}, entry] if entry else [{}]):
+            flow = Analysis(node, proven.names, self.parents, self.filename, proven.module,
+                            self.project_graph, examples=samples, review=True)
+            flow.block(node.body, flow.seed())
+            for call, options in flow.candidates.items():
+                known = proven.candidates.get(call)
+                if known and len(known) == 1:
+                    continue
+                if samples and options != known:
+                    reviews[call] = ("CG-039", flow)
+                elif not samples and len(options) > 1:
+                    reviews[call] = ("CG-038", flow)
+        for call, (rule, analysis) in reviews.items():
+            evidence = [EvidenceStep(self.filename, node.lineno, node.col_offset,
+                                     "Offline input example" if rule == "CG-039" else "Dispatch scope")]
+            origin = analysis.evidence.get(call)
+            if origin is not None:
+                evidence.append(EvidenceStep(self.filename, origin.lineno, origin.col_offset, "Dispatch binding"))
+            evidence.append(EvidenceStep(self.filename, call.lineno, call.col_offset, "Possible unsafe call"))
+            self._add(rule, call, node.name,
+                      "An input example may select an unsafe asyncio operation." if rule == "CG-039"
+                      else "Possible dispatch targets include an unsafe asyncio operation.",
+                      "Review the selector and await work or retain scheduled tasks.", "LOW", evidence)
+
     def _async_names(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> dict[str, str]:
         if node in self.dispatch_cache:
             return self.dispatch_cache[node]
@@ -2918,14 +2948,17 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for enclosing in reversed(outer_functions):
             async_names = stable_names(enclosing, async_names)
         async_names = stable_names(node, async_names)
-        if self.module_tree is not None and any(
+        review = getattr(self.config, "review_dispatch", False)
+        if self.module_tree is not None and (review or any(
                 isinstance(n, ast.Call) and isinstance(n.func, (ast.Call, ast.Subscript, ast.IfExp))
                 or isinstance(n, ast.Attribute) and n.attr == "get"
                 or isinstance(n, ast.Name) and n.id == "getattr"
                 or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)
-                for n in scope_nodes(node)):
+                for n in scope_nodes(node))):
             flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph)
             flow.block(node.body, State())
+            if review:
+                self._review_dispatch(flow)
             if flow.overrides:
                 async_names.update(flow.overrides)
                 async_names["@dispatch"] = "1"
