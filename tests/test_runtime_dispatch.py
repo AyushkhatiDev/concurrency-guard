@@ -91,3 +91,10 @@ def test_inline_key() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, (key := "run"))(work())
         """)
+
+
+def test_computed_selector() -> None:
+    assert "CG-037" in findings("""
+        from operator import attrgetter
+        attrgetter("r" + "un")(asyncio)(work())
+        """)

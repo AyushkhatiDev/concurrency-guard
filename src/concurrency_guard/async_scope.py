@@ -73,8 +73,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
             return "asyncio.loop"
         if (factory == "operator.attrgetter" and len(expr.args) == 1
-                and isinstance(expr.args[0], ast.Constant) and not expr.keywords):
-            field = expr.args[0].value
+                and not expr.keywords):
+            field = literal_key(expr.args[0], aliases)
             if isinstance(field, str) and field.isidentifier():
                 return "attrgetter:" + field
         if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
