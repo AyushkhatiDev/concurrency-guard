@@ -173,3 +173,53 @@ class Analysis:
         if default is not None and ("" in keys or keys - entries.keys()):
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
+
+    def block(self, body: list[ast.stmt], state: State) -> State:
+        for stmt in body:
+            if not state.reachable or self.limited:
+                break
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(stmt, ast.If):
+                self.states += 2
+                if self.states > MAX_STATES:
+                    self.limit()
+                    break
+                self.inspect(stmt.test, state)
+                yes, no = state.copy(), state.copy()
+                narrow(stmt.test, yes, True)
+                narrow(stmt.test, no, False)
+                state = merge(self.block(stmt.body, yes), self.block(stmt.orelse, no))
+                if any(len(v) > MAX_VALUES for v in state.values.values()):
+                    self.limit()
+                continue
+            self.inspect(stmt, state)
+            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                state.reachable = False
+        return state
+
+    def inspect(self, root: ast.AST, state: State) -> None:
+        pending = [root]
+        while pending:
+            expr = pending.pop()
+            if isinstance(expr, (ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
+                continue
+            if isinstance(expr, ast.Call):
+                self.record(expr, state)
+            pending.extend(child for child in ast.iter_child_nodes(expr) if not isinstance(child, ast.stmt))
+
+    def record(self, call: ast.Call, state: State) -> None:
+        target = call.func
+        if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
+            return
+        if isinstance(target, ast.Name) and target.id not in state.values:
+            return
+        options = self.resolve(target, state)
+        if options == UNKNOWN and not isinstance(target, ast.Subscript):
+            return
+        if len(options) == 1 and next(iter(options)) in _TRACKED:
+            self.overrides[f"@{id(target)}"] = next(iter(options))
+        elif isinstance(target, (ast.Subscript, ast.IfExp)) or len(options) > 1:
+            self.overrides[f"@{id(target)}"] = ""
+        if options & RUNNERS or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
+            self.candidates[call] = options
