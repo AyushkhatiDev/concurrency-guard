@@ -522,7 +522,7 @@ def shared_sessions(
     on_escape: Callable[[ast.Call, str, ast.AST, ast.AsyncWith], None] | None = None,
 ) -> Iterator[tuple[ast.AST, str, tuple[ast.AST, ast.AST, ast.AST]]]:
     nodes = list(local_nodes(function))
-    if not any(isinstance(n, (ast.Name, ast.Attribute)) and qualified(n, aliases).rsplit(".", 1)[-1]
+    if not any(isinstance(n, (ast.Name, ast.Attribute, ast.Call, ast.Subscript)) and qualified(n, aliases).rsplit(".", 1)[-1]
                in {"create_task", "gather"} for n in nodes):
         return
     used_names = {n.id for item in nodes if isinstance(item, ast.Call)

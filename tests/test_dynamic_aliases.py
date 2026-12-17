@@ -386,3 +386,10 @@ def test_rethrow() -> None:
         try: await work()
         except Cancel: raise
         """)
+
+
+def test_inline_gather() -> None:
+    assert "CG-031" in findings("""
+        async with AsyncSession() as db:
+            await getattr(asyncio, "gather")(read(db), write(db))
+        """)
