@@ -58,3 +58,17 @@ def test_exit(body: str, expected: str) -> None:
 ])
 def test_lookup(body: str, expected: str) -> None:
     assert rules(body) == ({expected} if expected else set())
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    ('routes={"go":asyncio.run,"stay":safe}\nif key=="go": routes[key](work())', 'CG-037'),
+    ('routes={"go":asyncio.run,"stay":safe}\nif key=="stay": routes[key](work())', ''),
+    ('routes={"go":asyncio.run,"stay":safe}\nroutes.get("go")(work())', 'CG-037'),
+    ('routes={"go":asyncio.run,"stay":safe}\nroutes.get("stay")(work())', ''),
+    ('routes={"go":asyncio.run,"stay":safe}\nroutes.get("other",asyncio.run)(work())', 'CG-037'),
+    ('routes={"go":asyncio.run,"stay":safe}\nroutes.get(key, safe)(work())', ''),
+    ('routes={"go":asyncio.run,"stay":safe}\nroutes["go"]=safe\nroutes["go"](work())', ''),
+    ('routes={"go":asyncio.run,"stay":safe}\nmodify(routes)\nroutes["go"](work())', ''),
+])
+def test_saved(body: str, expected: str) -> None:
+    assert rules(body) == ({expected} if expected else set())
