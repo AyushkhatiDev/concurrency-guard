@@ -271,9 +271,9 @@ class Analysis:
                         arm.restrict(subject.id, frozenset(labels), True)
                         if clause.guard is None:
                             remaining.restrict(subject.id, frozenset(labels), False)
-                    elif type(clause.pattern).__name__ == "MatchAs" and clause.pattern.pattern is None:
-                        if clause.guard is None:
-                            remaining.reachable = False
+                    elif (type(clause.pattern).__name__ == "MatchAs" and clause.pattern.pattern is None
+                          and clause.guard is None):
+                        remaining.reachable = False
                     if clause.guard:
                         narrow(clause.guard, arm, True)
                     combined = merge(combined, self.block(clause.body, arm))
