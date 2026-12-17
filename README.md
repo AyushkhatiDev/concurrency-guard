@@ -95,7 +95,50 @@ async def schedule(refresh, choice):
     routes[choice](refresh())  # CG-026 for either successful lookup
 ```
 
-For an unknown key, the scanner checks whether all possible targets agree. It skips conflicting targets and saved tables that may be mutated or passed elsewhere. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
+For an unknown key, the scanner checks whether all possible targets agree. Default scans skip conflicting targets and saved tables that may be mutated or passed elsewhere. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
+
+### Review dispatch choices with v4.9.0
+
+A guard such as *if key == "run"* lets the scanner resolve a dynamic lookup on that path. It also follows simple return helpers up to three calls deep. Mixed targets stay quiet during ordinary scans.
+
+~~~python
+import asyncio
+
+async def handle(key, safe, work):
+    routes = {"go": asyncio.run, "stay": safe}
+    routes[key](work())
+~~~
+
+~~~sh
+cguard scan . --review-dispatch
+cguard explain CG-038
+cguard scan . --runtime-inputs runtime-inputs.json --format json
+cguard explain CG-039
+~~~
+
+CG-038 identifies a possible nested event loop or discarded task among competing targets. CG-039 identifies a possible hazard from offline examples. Both are manual review findings with low confidence. They do not fail a scan unless explicitly selected with --select-rule. Proven findings still count normally.
+
+Save the following as *runtime-inputs.json* for a function called *handle* in *app.py*.
+
+~~~json
+{
+  "version": 1,
+  "inputs": [{
+    "file": "app.py",
+    "function": "handle",
+    "parameters": {"key": ["go"]},
+    "environment": {"ASYNC_MODE": ["run"]},
+    "config": {"worker.mode": ["run"]},
+    "request": {"action": ["run"]},
+    "cli": {"mode": ["run"]},
+    "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
+  }]
+}
+~~~
+
+Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
+
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,096 expression steps. It warns when a budget is exceeded. Mutable tables, arbitrary wrappers, loop-carried values and correlated inputs can remain unresolved.
 
 ### Avoid starting a second event loop
 
