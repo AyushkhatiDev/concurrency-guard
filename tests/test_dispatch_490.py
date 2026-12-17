@@ -105,3 +105,12 @@ def test_match(pattern: str, expected: bool) -> None:
 def test_advisory(body: str) -> None:
     assert rules(body) == set()
     assert rules(body, True) == {"CG-038"}
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3, 4])
+def test_forward(depth: int) -> None:
+    helpers = 'def pick0(x): return getattr(asyncio, x)\n'
+    for n in range(1, depth):
+        helpers += f'def pick{n}(x): return pick{n-1}(x=x)\n'
+    result = rules(f'pick{depth-1}("run")(work())', helpers=helpers)
+    assert result == ({"CG-037"} if depth <= 3 else set())
