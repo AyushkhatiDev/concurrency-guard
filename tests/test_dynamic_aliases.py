@@ -139,3 +139,9 @@ def test_real_taskgroup() -> None:
             tg.create_task(c)
             tg.create_task(c)
         """)
+
+
+def test_literal_getattr() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, "run")(work())
+        """)
