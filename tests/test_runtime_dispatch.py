@@ -322,3 +322,11 @@ def test_ambiguous_table() -> None:
         handlers = {"a": asyncio.run, "b": service.run}
         handlers[key](work())
         """)
+
+
+def test_session_sharing() -> None:
+    assert "CG-031" in findings("""
+        key = "gath" + "er"
+        async with AsyncSession() as db:
+            await getattr(asyncio,key)(read(db), write(db))
+        """)
