@@ -248,3 +248,13 @@ def test_mapped_key() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, {"start": "run"}["start"])(work())
         """)
+
+
+def test_conflicting_branch() -> None:
+    assert "CG-037" not in findings("""
+        if flag:
+            start = asyncio.run
+        else:
+            start = service.run
+        start(work())
+        """)
