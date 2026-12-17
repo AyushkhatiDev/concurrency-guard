@@ -115,3 +115,10 @@ def test_tasks_module() -> None:
     assert "CG-026" in findings("""
         asyncio.tasks.create_task(work())
         """)
+
+
+def test_runners() -> None:
+    assert "CG-037" in findings("""
+        from asyncio.runners import Runner as R
+        R().run(work())
+        """)

@@ -50,6 +50,8 @@ def _canonical(path: str) -> str:
         "create_task", "ensure_future", "gather", "shield", "wait", "wait_for", "ALL_COMPLETED",
     }:
         return "asyncio." + path[14:]
+    if path in {"asyncio.runners.Runner", "asyncio.runners.run"}:
+        return "asyncio." + path.rsplit(".", 1)[1]
     return path
 
 
