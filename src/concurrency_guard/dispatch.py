@@ -96,6 +96,28 @@ class Analysis:
     states: int = 0
     limited: bool = False
     depth: int = 0
+    review: bool = False
+    sources: dict[str, ast.AST] = field(default_factory=dict)
+
+    def seed(self) -> State:
+        state = State()
+        args = self.function.args
+        for arg in [*args.args, *args.posonlyargs, *args.kwonlyargs]:
+            samples = self.examples.get("parameters", {}).get(arg.arg)
+            if samples:
+                state.values[arg.arg] = self.samples(samples)
+            elif self.review and isinstance(arg.annotation, ast.Subscript):
+                annotation = arg.annotation
+                if qualified(annotation.value, self.names) in {"typing.Literal", "typing_extensions.Literal"}:
+                    items = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+                    if len(items) <= MAX_VALUES:
+                        state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
+        return state
+
+    @staticmethod
+    def samples(values: list[Any]) -> Values:
+        return frozenset(PREFIX + x if isinstance(x, str) else "scalar:" + repr(x) for x in values)
+
 
     def limit(self) -> None:
         if not self.limited:
