@@ -268,3 +268,10 @@ def test_future_assignment() -> None:
         start(work())
         start = asyncio.run
         """)
+
+
+def test_saved_walrus() -> None:
+    assert "CG-026" in findings("""
+        (launch := asyncio.create_task)
+        launch(work())
+        """)

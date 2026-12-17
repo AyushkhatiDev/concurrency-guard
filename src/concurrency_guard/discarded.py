@@ -83,6 +83,11 @@ def scoped_statements(
             for key, previous in current.items():
                 if previous != stable.get(key):
                     current[key] = ""
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
+            assignment = stmt.value
+            if isinstance(assignment.target, ast.Name):
+                current[assignment.target.id] = qualified(assignment.value, current)
+                continue
         for child in ast.walk(stmt):
             if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
                 current[child.target.id] = ""
