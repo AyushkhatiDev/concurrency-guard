@@ -85,3 +85,9 @@ def test_prefix() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, "api_run".removeprefix("api_"))(work())
         """)
+
+
+def test_inline_key() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, (key := "run"))(work())
+        """)

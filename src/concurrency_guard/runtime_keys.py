@@ -66,6 +66,8 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
                 parts.append(piece)
             joined = text.join(parts)
             return joined if len(joined) <= MAX_KEY else None
+    if isinstance(node, ast.NamedExpr):
+        return _fold(node.value, names, depth + 1)
     return None
 
 
