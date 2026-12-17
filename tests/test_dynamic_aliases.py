@@ -64,3 +64,10 @@ def test_saved_until() -> None:
         start = asyncio.get_running_loop().run_until_complete
         start(work())
         """)
+
+
+def test_saved_forever() -> None:
+    assert "CG-037" in findings("""
+        start = asyncio.get_event_loop().run_forever
+        start()
+        """)
