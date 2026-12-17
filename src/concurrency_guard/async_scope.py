@@ -98,7 +98,10 @@ def _consensus(items: list[ast.expr], names: dict[str, str]) -> str:
 
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Name):
-        return _canonical(aliases.get(expr.id, expr.id))
+        binding = aliases.get(expr.id, expr.id)
+        if binding.startswith((PREFIX, "table:")):
+            return ""
+        return _canonical(binding)
     if isinstance(expr, ast.Attribute):
         return _member(qualified(expr.value, aliases), expr.attr)
     if isinstance(expr, ast.Call):

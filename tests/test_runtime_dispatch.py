@@ -223,3 +223,10 @@ def test_chained_table() -> None:
         alias["go"] = service.run
         handlers["go"](work())
         """)
+
+
+def test_string_as_method() -> None:
+    assert "CG-037" not in findings("""
+        start = "asyncio.run"
+        start(work())
+        """)
