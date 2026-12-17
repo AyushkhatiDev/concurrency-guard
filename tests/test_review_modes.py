@@ -39,3 +39,19 @@ def test_inputs(tmp_path: Path, selector: str, section: str, name: str) -> None:
     finding, = json.loads(result.stdout)["findings"]
     assert finding["rule_id"] == "CG-039" and finding["confidence"] == "LOW"
     assert [e["line"] for e in finding["evidence"]] == [2, 3]
+
+
+@pytest.mark.parametrize("fmt", ["table", "json", "sarif"])
+@pytest.mark.parametrize("selected", [False, True])
+def test_review_exit(tmp_path: Path, fmt: str, selected: bool) -> None:
+    source = tmp_path / "app.py"
+    source.write_text(MIXED)
+    args = ["scan", str(source), "--no-cache", "--format", fmt]
+    flags = ["--select-rule", "CG-038"] if selected else ["--review-dispatch"]
+    res = CliRunner().invoke(app, [*args, *flags])
+    assert res.exit_code == int(selected), res.output
+    if fmt == "sarif":
+        finding, = json.loads(res.stdout)["runs"][0]["results"]
+        assert finding["level"] == "note" and finding["codeFlows"]
+    elif fmt == "json":
+        assert json.loads(res.stdout)["findings"][0]["rule_id"] == "CG-038"
