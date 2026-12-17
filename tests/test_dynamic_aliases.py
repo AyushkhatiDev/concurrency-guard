@@ -170,3 +170,12 @@ def test_dispatch() -> None:
     assert "CG-037" in findings("""
         {"go": service.run, "go": asyncio.run}["go"](work())
         """)
+
+
+def test_match_capture() -> None:
+    assert "CG-037" not in findings("""
+        start = asyncio.run
+        match service:
+            case start:
+                start(work())
+        """)

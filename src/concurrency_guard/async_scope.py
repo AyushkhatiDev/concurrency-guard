@@ -137,6 +137,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     names.update(dict.fromkeys(shadowed, ""))
     writes = Counter(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
     excluded = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler))}
+    excluded.update(getattr(n, "name", None) or getattr(n, "rest", None)
+                    for n in nodes if type(n).__name__ in {"MatchAs", "MatchStar", "MatchMapping"})
     for stmt in scope.body:
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
             continue
