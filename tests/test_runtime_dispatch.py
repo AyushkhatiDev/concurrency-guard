@@ -362,3 +362,8 @@ def test_key_size_limit() -> None:
     assert literal_key(ast.Constant("x" * (MAX_KEY + 1)), {}) is None
     expression = ast.parse('"x" + "y"', mode="eval").body
     assert literal_key(expression, {}) == "xy"
+
+
+def test_resolution_depth_limit() -> None:
+    expression = ast.parse("+".join(['"x"'] * 20), mode="eval").body
+    assert literal_key(expression, {}) is None
