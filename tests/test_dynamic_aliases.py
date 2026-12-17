@@ -43,3 +43,10 @@ def test_legacy_factory() -> None:
         loop_factory = asyncio.get_event_loop
         loop_factory().run_forever()
         """)
+
+
+def test_runner_class() -> None:
+    assert "CG-037" in findings("""
+        Factory = asyncio.Runner
+        Factory().run(work())
+        """)
