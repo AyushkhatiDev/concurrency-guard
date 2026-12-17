@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.9.0
+
+- Resolve runtime selectors using guard conditions, early exits, match cases and simple return helpers across project files.
+- Add optional CG-038 dispatch reviews and CG-039 offline input examples with ordered evidence and manual guidance.
+- Reject impossible lookups and stale bindings. Bound dispatch exploration and separate cached results by review mode and input digest.
+
 ## 4.8.0
 
 - Infer generated asyncio attribute names from bounded string expressions without evaluating user code.

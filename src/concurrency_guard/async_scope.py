@@ -97,6 +97,10 @@ def _consensus(items: list[ast.expr], names: dict[str, str]) -> str:
 
 
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
+    if "@dispatch" in aliases:
+        override = aliases.get(f"@{id(expr)}")
+        if override is not None:
+            return override
     if isinstance(expr, ast.Name):
         binding = aliases.get(expr.id, expr.id)
         if binding.startswith((PREFIX, "table:")):

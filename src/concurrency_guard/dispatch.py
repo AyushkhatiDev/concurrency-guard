@@ -1,0 +1,507 @@
+"""Bounded path facts for dynamic asyncio calls, without executing application code."""
+from __future__ import annotations
+
+import ast
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Union, cast
+
+from concurrency_guard.async_scope import _TRACKED, _member, qualified, stable_names
+from concurrency_guard.runtime_keys import PREFIX, literal_key
+
+MAX_VALUES = 32
+MAX_STATES = 128
+UNKNOWN = frozenset({""})
+Values = frozenset[str]
+Function = Union[ast.FunctionDef, ast.AsyncFunctionDef]
+RUNNERS = {"asyncio.run", "asyncio.loop.run_forever", "asyncio.loop.run_until_complete",
+           "asyncio.Runner.instance.run"}
+LAUNCHERS = {"asyncio.create_task", "asyncio.loop.create_task"}
+
+
+@dataclass
+class State:
+    values: dict[str, Values] = field(default_factory=dict)
+    excluded: dict[str, set[str]] = field(default_factory=dict)
+    tables: dict[str, dict[str, Values]] = field(default_factory=dict)
+    reachable: bool = True
+
+    def copy(self) -> State:
+        return State(self.values.copy(), self.excluded.copy(), self.tables.copy(), self.reachable)
+
+    def restrict(self, key: str, choices: Values, positive: bool) -> None:
+        old = self.values.get(key, UNKNOWN)
+        forbidden = self.excluded.get(key, set())
+        if positive:
+            remaining = (choices if "" in old else choices & old) - forbidden
+        else:
+            self.excluded[key] = forbidden.union(choices)
+            remaining = old - choices
+        self.values[key] = remaining
+        self.reachable &= bool(remaining)
+
+
+def narrow(test: ast.expr, state: State, truth: bool) -> None:
+    if isinstance(test, ast.Constant):
+        state.reachable &= bool(test.value) == truth
+        return
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        narrow(test.operand, state, not truth)
+        return
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) == truth:
+        for part in test.values:
+            narrow(part, state, truth)
+        return
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return
+    left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(op, (ast.Eq, ast.NotEq)):
+        if isinstance(right, ast.Name):
+            left, right = right, left
+        if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
+            state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
+    elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
+          and isinstance(right, (ast.List, ast.Tuple, ast.Set)) and len(right.elts) <= MAX_VALUES):
+        items = [PREFIX + e.value for e in right.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        if len(items) == len(right.elts):
+            state.restrict(left.id, frozenset(items), truth == isinstance(op, ast.In))
+
+
+def merge(a: State, b: State) -> State:
+    if not a.reachable:
+        return b
+    if not b.reachable:
+        return a
+    result = State()
+    for name in a.values.keys() | b.values.keys():
+        result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
+    for name in a.excluded.keys() & b.excluded.keys():
+        result.excluded[name] = a.excluded[name] & b.excluded[name]
+    result.tables = {k: v for k, v in a.tables.items() if b.tables.get(k) == v}
+    return result
+
+
+@dataclass
+class Analysis:
+    function: Function
+    names: dict[str, str]
+    parents: dict[ast.AST, ast.AST]
+    filename: str
+    module: ast.Module
+    graph: Any = None
+    examples: dict[str, Any] = field(default_factory=dict)
+    overrides: dict[str, str] = field(default_factory=dict)
+    candidates: dict[ast.Call, Values] = field(default_factory=dict)
+    states: int = 0
+    limited: bool = False
+    depth: int = 0
+    steps: int = 0
+    review: bool = False
+    sources: dict[str, ast.stmt] = field(default_factory=dict)
+    evidence: dict[ast.Call, ast.stmt] = field(default_factory=dict)
+
+    def seed(self) -> State:
+        state = State()
+        args = self.function.args
+        for arg in [*args.args, *args.posonlyargs, *args.kwonlyargs]:
+            samples = self.examples.get("parameters", {}).get(arg.arg)
+            if samples:
+                state.values[arg.arg] = self.samples(samples)
+            elif self.review and isinstance(arg.annotation, ast.Subscript):
+                annotation = arg.annotation
+                if qualified(annotation.value, self.names) in {"typing.Literal", "typing_extensions.Literal"}:
+                    items = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+                    if len(items) <= MAX_VALUES:
+                        state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
+        return state
+
+    @staticmethod
+    def samples(values: list[Any]) -> Values:
+        return frozenset(PREFIX + x if isinstance(x, str) else "scalar:" + repr(x) for x in values)
+
+
+    def limit(self) -> None:
+        if not self.limited:
+            logging.getLogger(__name__).warning("Partial dispatch analysis at line %d: budget reached",
+                                                self.function.lineno)
+            self.limited = True
+
+    def resolve(self, expr: ast.expr, state: State) -> Values:
+        if self.limited or not state.reachable:
+            return UNKNOWN
+        self.steps += 1
+        if self.steps > 4096:
+            self.limit()
+            return UNKNOWN
+        result = self._resolve(expr, state)
+        if len(result) > MAX_VALUES:
+            self.limit()
+            return UNKNOWN
+        return result
+
+    def _resolve(self, expr: ast.expr, state: State) -> Values:
+        if self.examples:
+            sample = self.example(expr)
+            if sample is not None:
+                return sample
+        if isinstance(expr, ast.Name) and expr.id in state.values:
+            return state.values[expr.id]
+        if self.review and isinstance(expr, ast.Attribute) and expr.attr == "value" and isinstance(expr.value, ast.Attribute):
+            expr = expr.value
+        if self.review and isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            for cls in self.module.body:
+                if (isinstance(cls, ast.ClassDef) and cls.name == expr.value.id
+                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum"} for base in cls.bases)):
+                    for item in cls.body:
+                        if (isinstance(item, ast.Assign) and len(item.targets) == 1
+                                and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
+                                and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
+                            return frozenset({PREFIX + item.value.value})
+        if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
+            return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
+        if isinstance(expr, ast.IfExp):
+            yes, no = state.copy(), state.copy()
+            narrow(expr.test, yes, True)
+            narrow(expr.test, no, False)
+            return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
+                    | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
+        if isinstance(expr, ast.Subscript):
+            if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+                    and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
+                    and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
+                return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
+            if (isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+                    and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
+                options = self.resolve(expr.slice, state)
+                if options != UNKNOWN:
+                    choices = []
+                    for index, element in enumerate(expr.value.elts):
+                        if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
+                            choices.append(self.resolve(element, state))
+                    return frozenset().union(*choices) if choices else UNKNOWN
+            entries = self.table(expr.value, state)
+            if entries is not None:
+                return self.lookup(entries, expr.slice, state)
+        if isinstance(expr, ast.Call):
+            if isinstance(expr.func, (ast.Name, ast.Attribute)):
+                forwarded = self.forward(expr, state)
+                if forwarded is not None:
+                    return forwarded
+            if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
+                    and not expr.keywords and len(expr.args) in {1, 2}
+                    and not any(isinstance(a, ast.Starred) for a in expr.args)):
+                entries = self.table(expr.func.value, state)
+                if entries is not None:
+                    default = expr.args[1] if len(expr.args) == 2 else None
+                    return self.lookup(entries, expr.args[0], state, default)
+            if (qualified(expr.func, self.names) in {"getattr", "builtins.getattr"}
+                    and len(expr.args) in {2, 3} and not expr.keywords
+                    and not any(isinstance(a, ast.Starred) for a in expr.args)):
+                owner = qualified(expr.args[0], self.names)
+                if owner == "asyncio" or owner.startswith("asyncio."):
+                    keys = self.resolve(expr.args[1], state)
+                    members = {_member(owner, k[len(PREFIX):]) if k.startswith(PREFIX)
+                               and k[len(PREFIX):].isidentifier() else "" for k in keys}
+                    return frozenset(member if member in _TRACKED else "" for member in members)
+        if isinstance(expr, (ast.JoinedStr, ast.BinOp)):
+            referenced = {n.id for n in ast.walk(expr) if isinstance(n, ast.Name) and n.id in state.values}
+            if len(referenced) == 1:
+                selector = next(iter(referenced))
+                fragments: set[str] = set()
+                for value in state.values[selector]:
+                    text = literal_key(expr, {**self.names, selector: value})
+                    fragments.add(PREFIX + text if text is not None else "")
+                return frozenset(fragments)
+        literal = literal_key(expr, self.names)
+        if literal is not None:
+            return frozenset({PREFIX + literal})
+        value = qualified(expr, self.names)
+        return frozenset({value}) if value in _TRACKED else UNKNOWN
+
+    def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
+        if isinstance(node, ast.Name):
+            return state.tables.get(node.id)
+        if not isinstance(node, ast.Dict):
+            return None
+        if len(node.keys) > MAX_VALUES:
+            self.limit()
+            return None
+        entries = {}
+        for key, value in zip(node.keys, node.values):
+            if key is None:
+                return None
+            labels = self.resolve(key, state)
+            if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
+                return None
+            entries[next(iter(labels))] = self.resolve(value, state)
+        return entries
+
+    def lookup(self, entries: dict[str, Values], key: ast.expr, state: State,
+               default: ast.expr | None = None) -> Values:
+        keys = self.resolve(key, state)
+        excluded = state.excluded.get(key.id, set()) if isinstance(key, ast.Name) else set()
+        matches = [v for k, v in entries.items() if k not in excluded and (k in keys or "" in keys)]
+        if default is not None and ("" in keys or keys - entries.keys()):
+            matches.append(self.resolve(default, state))
+        return frozenset().union(*matches) if matches else UNKNOWN
+
+    def block(self, body: list[ast.stmt], state: State) -> State:
+        for stmt in body:
+            if not state.reachable or self.limited:
+                break
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(stmt, getattr(ast, "Match", ())):
+                match = cast(Any, stmt)
+                subject = match.subject
+                remaining = state.copy()
+                combined = State(reachable=False)
+                for clause in match.cases:
+                    self.states += 1
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
+                    arm = remaining.copy()
+                    patterns = getattr(clause.pattern, "patterns", [clause.pattern])
+                    labels = [PREFIX + pat.value.value for pat in patterns
+                              if type(pat).__name__ == "MatchValue" and isinstance(pat.value, ast.Constant)
+                              and isinstance(pat.value.value, str)]
+                    if isinstance(subject, ast.Name) and len(labels) == len(patterns) and labels:
+                        arm.restrict(subject.id, frozenset(labels), True)
+                        if clause.guard is None:
+                            remaining.restrict(subject.id, frozenset(labels), False)
+                    elif (type(clause.pattern).__name__ == "MatchAs" and clause.pattern.pattern is None
+                          and clause.guard is None):
+                        remaining.reachable = False
+                    if clause.guard:
+                        narrow(clause.guard, arm, True)
+                    combined = merge(combined, self.block(clause.body, arm))
+                state = merge(combined, remaining)
+                continue
+            if isinstance(stmt, ast.If):
+                self.states += 2
+                if self.states > MAX_STATES:
+                    self.limit()
+                    break
+                self.inspect(stmt.test, state)
+                yes, no = state.copy(), state.copy()
+                narrow(stmt.test, yes, True)
+                narrow(stmt.test, no, False)
+                state = merge(self.block(stmt.body, yes), self.block(stmt.orelse, no))
+                if any(len(v) > MAX_VALUES for v in state.values.values()):
+                    self.limit()
+                continue
+            if isinstance(stmt, (ast.With, ast.AsyncWith)):
+                self.inspect(stmt, state)
+                for item in stmt.items:
+                    if isinstance(item.optional_vars, ast.Name):
+                        self.forget(state, item.optional_vars.id)
+                state = self.block(stmt.body, state)
+                continue
+            if isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
+                attempt = cast(ast.Try, stmt)
+                self.block(attempt.body, state.copy())
+                for handler in attempt.handlers:
+                    if handler.name:
+                        self.forget(state, handler.name)
+                    if handler.type is not None:
+                        types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+                        for exception in types:
+                            if self.resolve(exception, state) == {"asyncio.CancelledError"}:
+                                self.overrides[f"@{id(exception)}"] = "asyncio.CancelledError"
+                    self.block(handler.body, state.copy())
+                self.block(attempt.orelse, state.copy())
+                self.block(attempt.finalbody, state.copy())
+                continue
+            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
+                continue
+            if isinstance(stmt, (ast.AugAssign, ast.Delete)):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
+            self.inspect(stmt, state)
+            if (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr)
+                    and isinstance(stmt.value.target, ast.Name)):
+                state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+                result = self.resolve(stmt.value, state)
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for slot in targets:
+                    if isinstance(slot, ast.Name):
+                        state.values[slot.id] = result
+                        self.sources[slot.id] = stmt
+                        state.excluded.pop(slot.id, None)
+                        state.tables.pop(slot.id, None)
+                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.read_only(slot.id):
+                            table = self.table(stmt.value, state)
+                            if table is not None:
+                                state.tables[slot.id] = table
+            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                state.reachable = False
+        return state
+
+    def inspect(self, root: ast.AST, state: State) -> None:
+        pending = [root]
+        while pending:
+            expr = pending.pop()
+            if isinstance(expr, (ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
+                continue
+            if isinstance(expr, ast.BoolOp):
+                for operand in expr.values:
+                    pending.append(operand)
+                    if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(expr.op, ast.Or):
+                        break
+                continue
+            if isinstance(expr, ast.IfExp) and isinstance(expr.test, ast.Constant):
+                pending.append(expr.body if expr.test.value else expr.orelse)
+                continue
+            if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
+                self.forget(state, expr.target.id)
+            if isinstance(expr, ast.Call):
+                self.record(expr, state)
+            pending.extend(child for child in ast.iter_child_nodes(expr) if not isinstance(child, ast.stmt))
+
+    def record(self, call: ast.Call, state: State) -> None:
+        target = call.func
+        if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
+            return
+        if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
+            return
+        options = self.resolve(target, state)
+        lookup = (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
+                  and target.func.attr == "get" and isinstance(target.func.value, ast.Dict))
+        if options == UNKNOWN and not (lookup or isinstance(target, ast.Subscript)):
+
+            return
+        if len(options) == 1 and next(iter(options)) in _TRACKED:
+            self.overrides[f"@{id(target)}"] = next(iter(options))
+        elif lookup or isinstance(target, (ast.Subscript, ast.IfExp)) or len(options) > 1:
+            self.overrides[f"@{id(target)}"] = ""
+        if (options & RUNNERS and isinstance(self.function, ast.AsyncFunctionDef)) or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
+            self.candidates[call] = options
+            for part in ast.walk(target):
+                if (isinstance(part, ast.Name) and part.id in self.sources
+                        and self.sources[part.id].lineno <= call.lineno):
+                    self.evidence[call] = self.sources[part.id]
+                    break
+
+    def read_only(self, name: str) -> bool:
+        for n in ast.walk(self.function):
+            if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
+                parent = self.parents.get(n)
+                if isinstance(parent, ast.Subscript) and parent.value is n and isinstance(parent.ctx, ast.Load):
+                    continue
+                if isinstance(parent, ast.Attribute) and parent.attr == "get":
+                    call = self.parents.get(parent)
+                    if isinstance(call, ast.Call) and call.func is parent:
+                        continue
+                return False
+        return True
+
+    @staticmethod
+    def forget(state: State, key: str) -> None:
+        state.values[key] = UNKNOWN
+        state.excluded.pop(key, None)
+        state.tables.pop(key, None)
+
+    def forward(self, call: ast.Call, state: State) -> Values | None:
+        if not isinstance(call.func, (ast.Name, ast.Attribute)):
+            return None
+        module, filename = self.module, self.filename
+        name = call.func.id if isinstance(call.func, ast.Name) else ""
+        root = call.func.value if isinstance(call.func, ast.Attribute) else call.func
+        if not isinstance(root, ast.Name) or root.id in state.values or root.id not in self.names:
+            return None
+        params = self.function.args
+        if any(a and a.arg == root.id for a in [*params.args, *params.kwonlyargs, *params.posonlyargs,
+                                                params.vararg, params.kwarg]):
+            return None
+        if self.names[root.id] or not name:
+            if self.graph is None or not self.names[root.id]:
+                return None
+            target = self.graph.resolve_call(Path(filename), call)
+            if target is None:
+                return None
+            _, path, name = target
+            module = self.graph.module_trees.get(path)
+            if module is None:
+                return None
+            filename = str(path)
+        elif any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name
+                 for n in self.function.body):
+            return None
+        matches = [f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == name]
+        if len(matches) != 1:
+            return None
+        if self.depth >= 3:
+            self.limit()
+            return UNKNOWN
+        helper = matches[0]
+        if (helper.decorator_list or len(helper.body) != 1 or not isinstance(helper.body[0], ast.Return)
+                or helper.body[0].value is None or helper.args.vararg or helper.args.kwarg
+                or helper.args.kwonlyargs or any(isinstance(a, ast.Starred) for a in call.args)):
+            return None
+        args = [*helper.args.posonlyargs, *helper.args.args]
+        if len(call.args) + len(call.keywords) != len(args):
+            return None
+        inner = State(values={param.arg: self.resolve(value, state)
+                              for param, value in zip(args, call.args)})
+        for kw in call.keywords:
+            if not kw.arg or kw.arg in inner.values or kw.arg not in {a.arg for a in helper.args.args}:
+                return None
+            inner.values[kw.arg] = self.resolve(kw.value, state)
+        bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
+        child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
+        child.steps = self.steps
+        result = child.resolve(helper.body[0].value, inner)
+        self.steps = child.steps
+        self.limited |= child.limited
+        return result
+
+    def example(self, expr: ast.expr) -> Values | None:
+        if isinstance(expr, ast.Name):
+            for item in self.examples.get("locals", []):
+                if item["line"] == expr.lineno and item["name"] == expr.id:
+                    return self.samples(item["values"])
+        section, key = "", None
+        if isinstance(expr, ast.Call) and expr.args:
+            callee = qualified(expr.func, self.names)
+            if callee in {"os.getenv", "os.environ.get"}:
+                section = "environment"
+                key = literal_key(expr.args[0], self.names)
+        if isinstance(expr, ast.Subscript) and qualified(expr.value, self.names) == "os.environ":
+            section = "environment"
+            key = literal_key(expr.slice, self.names)
+        if not section:
+            path = field_path(expr)
+            head, _, tail = path.partition(".")
+            section = {"request": "request", "args": "cli", "cli": "cli",
+                       "config": "config", "settings": "config"}.get(head, "")
+            if section and tail:
+                key = tail
+        if key is not None:
+            raw = self.examples.get(section, {}).get(key)
+            if raw:
+                return self.samples(raw)
+        return None
+
+
+def field_path(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return field_path(node.value) + "." + node.attr
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+        return field_path(node.value) + "." + node.slice.value
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get" and node.args and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)):
+        return field_path(node.func.value) + "." + node.args[0].value
+    return ""
