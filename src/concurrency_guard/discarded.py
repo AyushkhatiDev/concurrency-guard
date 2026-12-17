@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Union
 
-from concurrency_guard.async_scope import assignment_value, branch_binding, qualified, scope_nodes
+from concurrency_guard.async_scope import assignment_value, branch_binding, scope_nodes
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -98,7 +98,7 @@ def scoped_statements(
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
             assignment = stmt.value
             if isinstance(assignment.target, ast.Name):
-                current[assignment.target.id] = qualified(assignment.value, current)
+                current[assignment.target.id] = assignment_value(assignment.value, current)
                 temporary.add(assignment.target.id)
                 continue
         for child in ast.walk(stmt):

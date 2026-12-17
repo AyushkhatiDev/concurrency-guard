@@ -193,3 +193,10 @@ def test_annotated_join() -> None:
             key = "r"+"un"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_walrus_key() -> None:
+    assert "CG-037" in findings("""
+        (key := "run")
+        getattr(asyncio,key)(work())
+        """)
