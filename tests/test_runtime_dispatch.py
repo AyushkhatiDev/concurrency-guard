@@ -40,3 +40,10 @@ def test_saved_key() -> None:
         key = "run"
         getattr(asyncio, key)(work())
         """)
+
+
+def test_concatenated() -> None:
+    assert "CG-026" in findings("""
+        prefix = "create_"
+        getattr(asyncio, prefix + "task")(work())
+        """)

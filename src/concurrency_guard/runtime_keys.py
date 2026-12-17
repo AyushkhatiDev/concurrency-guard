@@ -16,6 +16,11 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         key = names.get(node.id, "")
         if key.startswith(PREFIX):
             return key[len(PREFIX):]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _fold(node.left, names, depth + 1)
+        right = _fold(node.right, names, depth + 1)
+        if left is not None and right is not None and len(left) + len(right) <= MAX_KEY:
+            return left + right
     return None
 
 
