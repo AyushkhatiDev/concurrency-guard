@@ -359,3 +359,9 @@ def test_rebound_scheduler() -> None:
         launch = manager.create_task
         launch(work())
         """)
+
+
+def test_shadowed_comprehension_filter() -> None:
+    assert "CG-037" not in findings("""
+        {x: 1 for x, asyncio in entries if asyncio.run(work())}
+        """)
