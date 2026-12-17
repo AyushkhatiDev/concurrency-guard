@@ -85,7 +85,17 @@ async def start(refresh):
     launch(refresh())
 ```
 
-Keep the task and await it, or use a TaskGroup to own its lifetime. For CG-026 and CG-037 the scanner tracks straight-line reassignments. Unknown runtime keys, ambiguous branch targets, and arbitrary wrappers can still hide a call. The scanner does not execute lookup code.
+Keep the task and await it, or use a TaskGroup to own its lifetime. For CG-026 and CG-037 the scanner tracks straight-line reassignments. The scanner can resolve short keys built from known strings using concatenation, simple f-strings, or literal joins.
+
+```python
+async def schedule(refresh, choice):
+    verb = "create"
+    launch = getattr(asyncio, f"{verb}_task")
+    routes = {"fast": launch, "normal": asyncio.create_task}
+    routes[choice](refresh())  # CG-026 for either successful lookup
+```
+
+For an unknown key, the scanner checks whether all possible targets agree. It skips conflicting targets and saved tables that may be mutated or passed elsewhere. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
 
 ### Avoid starting a second event loop
 
