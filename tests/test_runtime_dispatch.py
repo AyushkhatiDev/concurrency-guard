@@ -67,3 +67,9 @@ def test_joined() -> None:
     assert "CG-026" in findings("""
         getattr(asyncio, "_".join(("create", "task")))(work())
         """)
+
+
+def test_lower_key() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, "RUN".lower())(work())
+        """)
