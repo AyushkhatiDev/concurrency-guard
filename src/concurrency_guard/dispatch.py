@@ -194,6 +194,18 @@ class Analysis:
                     self.limit()
                 continue
             self.inspect(stmt, state)
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+                result = self.resolve(stmt.value, state)
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                for slot in targets:
+                    if isinstance(slot, ast.Name):
+                        state.values[slot.id] = result
+                        state.excluded.pop(slot.id, None)
+                        state.tables.pop(slot.id, None)
+                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.read_only(slot.id):
+                            table = self.table(stmt.value, state)
+                            if table is not None:
+                                state.tables[slot.id] = table
             if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                 state.reachable = False
         return state
@@ -223,3 +235,16 @@ class Analysis:
             self.overrides[f"@{id(target)}"] = ""
         if options & RUNNERS or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
             self.candidates[call] = options
+
+    def read_only(self, name: str) -> bool:
+        for n in ast.walk(self.function):
+            if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
+                parent = self.parents.get(n)
+                if isinstance(parent, ast.Subscript) and parent.value is n and isinstance(parent.ctx, ast.Load):
+                    continue
+                if isinstance(parent, ast.Attribute) and parent.attr == "get":
+                    call = self.parents.get(parent)
+                    if isinstance(call, ast.Call) and call.func is parent:
+                        continue
+                return False
+        return True
