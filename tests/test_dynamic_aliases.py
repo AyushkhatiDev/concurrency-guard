@@ -365,3 +365,10 @@ def test_shadowed_comprehension_filter() -> None:
     assert "CG-037" not in findings("""
         {x: 1 for x, asyncio in entries if asyncio.run(work())}
         """)
+
+
+def test_non_asyncio_owner() -> None:
+    assert "CG-026" not in findings("""
+        from operator import attrgetter
+        attrgetter("create_task")(manager)(work())
+        """)
