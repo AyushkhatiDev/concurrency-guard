@@ -66,3 +66,38 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         items = [PREFIX + e.value for e in right.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
         if len(items) == len(right.elts):
             state.restrict(left.id, frozenset(items), truth == isinstance(op, ast.In))
+
+
+def merge(a: State, b: State) -> State:
+    if not a.reachable:
+        return b
+    if not b.reachable:
+        return a
+    result = State()
+    for name in a.values.keys() | b.values.keys():
+        result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
+    for name in a.excluded.keys() & b.excluded.keys():
+        result.excluded[name] = a.excluded[name] & b.excluded[name]
+    result.tables = {k: v for k, v in a.tables.items() if b.tables.get(k) == v}
+    return result
+
+
+@dataclass
+class Analysis:
+    function: Function
+    names: dict[str, str]
+    parents: dict[ast.AST, ast.AST]
+    filename: str
+    module: ast.Module
+    graph: Any = None
+    examples: dict[str, Any] = field(default_factory=dict)
+    overrides: dict[str, str] = field(default_factory=dict)
+    candidates: dict[ast.Call, Values] = field(default_factory=dict)
+    states: int = 0
+    limited: bool = False
+
+    def limit(self) -> None:
+        if not self.limited:
+            logging.getLogger(__name__).warning("Partial dispatch analysis at line %d: budget reached",
+                                                self.function.lineno)
+            self.limited = True
