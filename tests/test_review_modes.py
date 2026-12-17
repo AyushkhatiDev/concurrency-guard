@@ -55,3 +55,12 @@ def test_review_exit(tmp_path: Path, fmt: str, selected: bool) -> None:
         assert finding["level"] == "note" and finding["codeFlows"]
     elif fmt == "json":
         assert json.loads(res.stdout)["findings"][0]["rule_id"] == "CG-038"
+
+
+@pytest.mark.parametrize("args", [[], ["--review-dispatch", "--confidence", "high"],
+                                  ["--review-dispatch", "--ignore-rule", "CG-038"]])
+def test_filters(tmp_path: Path, args: list[str]) -> None:
+    source = tmp_path / "app.py"
+    source.write_text(MIXED)
+    res = CliRunner().invoke(app, ["scan", str(source), "--no-cache", "--format", "json", *args])
+    assert not json.loads(res.stdout)["findings"]
