@@ -6,8 +6,12 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Union
 
-from concurrency_guard.async_scope import assignment_value, branch_binding, scope_nodes
-from concurrency_guard.async_scope import table_binding
+from concurrency_guard.async_scope import (
+    assignment_value,
+    branch_binding,
+    scope_nodes,
+    table_binding,
+)
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -94,7 +98,8 @@ def scoped_statements(
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
                     current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:", PREFIX)) or value == "asyncio" else ""
-                    if slot.id in tables and isinstance(stmt.value, ast.Dict):
+                    if (slot.id in tables and isinstance(stmt, ast.Assign)
+                            and len(stmt.targets) == 1 and isinstance(stmt.value, ast.Dict)):
                         current[slot.id] = table_binding(stmt.value, current)
                     if current[slot.id] != stable.get(slot.id):
                         temporary.add(slot.id)

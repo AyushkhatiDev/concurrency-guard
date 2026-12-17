@@ -214,3 +214,12 @@ def test_uniform_saved() -> None:
         handlers = {"go": asyncio.run, "also": asyncio.run}
         handlers[key](work())
         """)
+
+
+def test_chained_table() -> None:
+    assert "CG-037" not in findings("""
+        handlers = {}
+        handlers = alias = {"go": asyncio.run}
+        alias["go"] = service.run
+        handlers["go"](work())
+        """)
