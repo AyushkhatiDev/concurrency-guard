@@ -258,3 +258,11 @@ def test_conflicting_branch() -> None:
             start = service.run
         start(work())
         """)
+
+
+def test_mutated_table() -> None:
+    assert "CG-037" not in findings("""
+        handlers = {"go": asyncio.run}
+        handlers["go"] = service.run
+        handlers["go"](work())
+        """)
