@@ -1,0 +1,42 @@
+"""Bounded path facts for dynamic asyncio calls, without executing application code."""
+from __future__ import annotations
+
+import ast
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Union
+
+from concurrency_guard.async_scope import _TRACKED, _member, qualified, stable_names
+from concurrency_guard.runtime_keys import PREFIX, literal_key
+
+MAX_VALUES = 32
+MAX_STATES = 128
+UNKNOWN = frozenset({""})
+Values = frozenset[str]
+Function = Union[ast.FunctionDef, ast.AsyncFunctionDef]
+RUNNERS = {"asyncio.run", "asyncio.loop.run_forever", "asyncio.loop.run_until_complete",
+           "asyncio.Runner.instance.run"}
+LAUNCHERS = {"asyncio.create_task", "asyncio.loop.create_task"}
+
+
+@dataclass
+class State:
+    values: dict[str, Values] = field(default_factory=dict)
+    excluded: dict[str, set[str]] = field(default_factory=dict)
+    tables: dict[str, dict[str, Values]] = field(default_factory=dict)
+    reachable: bool = True
+
+    def copy(self) -> State:
+        return State(self.values.copy(), self.excluded.copy(), self.tables.copy(), self.reachable)
+
+    def restrict(self, key: str, choices: Values, positive: bool) -> None:
+        old = self.values.get(key, UNKNOWN)
+        forbidden = self.excluded.get(key, set())
+        if positive:
+            remaining = (choices if "" in old else choices & old) - forbidden
+        else:
+            self.excluded[key] = forbidden.union(choices)
+            remaining = old - choices
+        self.values[key] = remaining
+        self.reachable &= bool(remaining)
