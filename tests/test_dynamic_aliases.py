@@ -86,3 +86,11 @@ def test_cancel_class() -> None:
         try: await work()
         except Stop: pass
         """)
+
+
+def test_qualified_cancel_class() -> None:
+    assert "CG-033" in findings("""
+        Stop = asyncio.exceptions.CancelledError
+        try: await work()
+        except Stop: pass
+        """)
