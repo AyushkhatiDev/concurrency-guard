@@ -344,3 +344,10 @@ def test_opaque_dispatch() -> None:
     assert "CG-037" not in findings("""
         {"go": asyncio.run, **overrides}["go"](work())
         """)
+
+
+def test_inconsistent_branches() -> None:
+    assert "CG-026" not in findings("""
+        launch = asyncio.create_task if debug else manager.create_task
+        launch(work())
+        """)
