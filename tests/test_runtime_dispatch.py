@@ -307,3 +307,11 @@ def test_reassigned_key() -> None:
         key = "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_absent_branch() -> None:
+    assert "CG-026" not in findings("""
+        if enabled:
+            launch = asyncio.create_task
+        launch(work())
+        """)
