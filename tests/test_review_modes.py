@@ -1,5 +1,6 @@
 """Dispatch mode integration and output compatibility."""
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -99,3 +100,23 @@ def test_manual_advice(rule: str) -> None:
     result = CliRunner().invoke(app, ["explain", rule])
     assert result.exit_code == 0
     assert "manual" in result.stdout and "CWE-664" in result.stdout
+
+
+def test_helper_diff(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    (tmp_path / "helper.py").write_text("import asyncio\ndef choose(key): return getattr(asyncio,key)\n")
+    git("add", ".")
+    git("commit", "-m", "base")
+    (tmp_path / "app.py").write_text('from helper import choose\nasync def job(): choose("run")(work())')
+    git("add", ".")
+    git("commit", "-m", "new caller")
+    args = ["scan", str(tmp_path), "--no-cache", "--format", "json"]
+    runner = CliRunner()
+    full = json.loads(runner.invoke(app, args).stdout)["findings"]
+    diff = json.loads(runner.invoke(app, [*args, "--diff-base", "HEAD~1"]).stdout)["findings"]
+    assert full == diff and full[0]["rule_id"] == "CG-037"
