@@ -49,6 +49,12 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         if not node.args and node.func.attr == "strip":
             normalized = text.strip()
             return normalized if len(normalized) <= MAX_KEY else None
+        if node.func.attr in {"removeprefix", "removesuffix"} and len(node.args) == 1:
+            fragment = _fold(node.args[0], names, depth + 1)
+            if fragment is not None:
+                if node.func.attr == "removeprefix":
+                    return text.removeprefix(fragment)
+                return text.removesuffix(fragment)
         if node.func.attr == "join" and len(node.args) == 1 and isinstance(node.args[0], (ast.Tuple, ast.List)):
             if len(node.args[0].elts) > 32:
                 return None

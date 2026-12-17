@@ -79,3 +79,9 @@ def test_strip_key() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, " run ".strip())(work())
         """)
+
+
+def test_prefix() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, "api_run".removeprefix("api_"))(work())
+        """)
