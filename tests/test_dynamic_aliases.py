@@ -94,3 +94,12 @@ def test_qualified_cancel_class() -> None:
         try: await work()
         except Stop: pass
         """)
+
+
+def test_wait_copy() -> None:
+    assert "CG-034" not in findings("""
+        wait = asyncio.wait
+        async with make_session() as db:
+            task = asyncio.create_task(use(db))
+            await wait([task])
+        """)

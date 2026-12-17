@@ -28,6 +28,7 @@ _TRACKED = {
     "asyncio.gather",
     "asyncio.loop",
     "asyncio.run",
+    "asyncio.wait",
     "asyncio.exceptions.CancelledError",
     "asyncio.CancelledError",
     "asyncio.loop.create_task",
