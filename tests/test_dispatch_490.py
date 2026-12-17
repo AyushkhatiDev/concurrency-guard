@@ -133,3 +133,20 @@ async def job(key):
         except getattr(asyncio,key): {action}
 """
     assert any(f.rule_id == "CG-033" for f in scan_source_code(source)) == expected
+
+
+@pytest.mark.parametrize(("method", "statement", "rule"), [
+    ("gather", "await getattr(asyncio, key)(read(db), write(db))", "CG-031"),
+    ("create_task", "getattr(asyncio, key)(read(db))", "CG-034"),
+    ("create_task", "getattr(asyncio, key)(read(db))", "CG-026"),
+    ("shield", "c = work(); await getattr(asyncio, key)(c); await c", "CG-036"),
+])
+def test_context_resolution(method: str, statement: str, rule: str) -> None:
+    source = f"""import asyncio
+async def work(): pass
+async def job(key):
+    if key == "{method}":
+        async with AsyncSession() as db:
+            {statement}
+"""
+    assert rule in {f.rule_id for f in scan_source_code(source)}
