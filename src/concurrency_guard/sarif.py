@@ -528,6 +528,8 @@ for _id, _name, _title, _cwe in (
     ("CG-030", "AsyncSharedStateAcrossAwait", "Shared-state mutation across await", "cwe-362"),
     ("CG-031", "SharedAsyncSession", "Concurrent AsyncSession sharing", "cwe-362"),
     ("CG-032", "AsyncLockSelfDeadlock", "Non-reentrant async lock self-deadlock", "cwe-833"),
+    ("CG-038", "MixedDispatch", "Potentially unsafe dispatch target", "cwe-664"),
+    ("CG-039", "ScenarioDispatch", "Possible unsafe operation under supplied inputs", "cwe-664"),
     ("CG-037", "NestedEventLoop", "Synchronous event loop entry inside async code", "cwe-664"),
     ("CG-036", "ReusedNativeCoroutine", "Native coroutine object consumed more than once", "cwe-672"),
     ("CG-035", "DiscardedCoroutine", "Coroutine object discarded before execution", "cwe-252"),
@@ -540,6 +542,11 @@ for _id, _name, _title, _cwe in (
         "defaultConfiguration": {"level": "error"},
         "properties": {"tags": ["concurrency", _cwe], "precision": "high"},
     }
+
+
+for _review in ("CG-038", "CG-039"):
+    RULE_REGISTRY[_review]["defaultConfiguration"]["level"] = "note"
+    RULE_REGISTRY[_review]["properties"]["precision"] = "low"
 
 
 def normalize_sarif_uri(filename: str, workspace_root: Optional[Union[Path, str]] = None) -> str:
