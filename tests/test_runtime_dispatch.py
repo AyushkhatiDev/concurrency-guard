@@ -299,3 +299,11 @@ def test_interpolated_unknown() -> None:
     assert "CG-026" not in findings("""
         getattr(asyncio, f"{service}_task")(work())
         """)
+
+
+def test_reassigned_key() -> None:
+    assert "CG-037" not in findings("""
+        key = "run"
+        key = "sleep"
+        getattr(asyncio,key)(work())
+        """)
