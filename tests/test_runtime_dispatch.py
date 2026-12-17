@@ -1,6 +1,8 @@
 """Resolution and shadowing controls for asyncio entry points."""
+import ast
 from textwrap import dedent, indent
 
+from concurrency_guard.runtime_keys import MAX_KEY, literal_key
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -353,3 +355,10 @@ def test_negative_out_of_range() -> None:
     assert "CG-037" not in findings("""
         getattr(asyncio, ("run",)[-2])(work())
         """)
+
+
+def test_key_size_limit() -> None:
+    assert literal_key(ast.Constant("x" * MAX_KEY), {}) == "x" * MAX_KEY
+    assert literal_key(ast.Constant("x" * (MAX_KEY + 1)), {}) is None
+    expression = ast.parse('"x" + "y"', mode="eval").body
+    assert literal_key(expression, {}) == "xy"
