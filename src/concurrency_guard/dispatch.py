@@ -54,3 +54,8 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
             left, right = right, left
         if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
             state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
+    elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
+          and isinstance(right, (ast.List, ast.Tuple, ast.Set)) and len(right.elts) <= MAX_VALUES):
+        items = [PREFIX + e.value for e in right.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        if len(items) == len(right.elts):
+            state.restrict(left.id, frozenset(items), truth == isinstance(op, ast.In))
