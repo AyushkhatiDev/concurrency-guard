@@ -43,3 +43,13 @@ def test_symlink_boundary(tmp_path: Path) -> None:
 def test_local_validation(tmp_path: Path, local: object) -> None:
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, locals=[local]), tmp_path)
+
+
+def test_cache_partition(tmp_path: Path) -> None:
+    cfg = CGuardConfig()
+    standard = cfg.deterministic_hash()
+    cfg.review_dispatch = True
+    review = cfg.deterministic_hash()
+    cfg.runtime_examples = load_examples(sample(tmp_path, cli={"key": ["private"]}), tmp_path)
+    assert "private" not in repr(cfg)
+    assert len({standard, review, cfg.deterministic_hash()}) == 3
