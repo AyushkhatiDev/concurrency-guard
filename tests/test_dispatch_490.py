@@ -83,3 +83,12 @@ def test_saved(body: str, expected: str) -> None:
 ])
 def test_empty(body: str, expected: str) -> None:
     assert rules(body) == ({expected} if expected else set())
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="match requires Python 3.10")
+@pytest.mark.parametrize(("pattern", "expected"), [
+    ('"run"', True), ('"run" if flag', True), ('"sleep"', False), ('"run" | "sleep"', False),
+])
+def test_match(pattern: str, expected: bool) -> None:
+    body = f"match key:\n    case {pattern}: getattr(asyncio, key)(work())"
+    assert ("CG-037" in rules(body)) == expected
