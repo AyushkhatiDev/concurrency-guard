@@ -23,12 +23,13 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
                 if isinstance(target, ast.Name) and isinstance(target.ctx, (ast.Store, ast.Del)):
                     contexts.pop(target.id, None)
         local_names = {**names, **dict.fromkeys(contexts, "asyncio.Runner.instance")} if contexts else names
-        if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
         pending = [(child, local_names) for child in ast.iter_child_nodes(stmt)]
+        if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            pending = [(decorator, local_names) for decorator in stmt.decorator_list]
         while pending:
             node, scope = pending.pop()
             if isinstance(node, ast.Lambda):
+                # Only defaults execute when a lambda is constructed.
                 pending.extend((arg, scope) for arg in [*node.args.defaults, *node.args.kw_defaults] if arg is not None)
                 continue
             if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):

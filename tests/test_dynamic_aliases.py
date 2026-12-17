@@ -275,3 +275,10 @@ def test_saved_walrus() -> None:
         (launch := asyncio.create_task)
         launch(work())
         """)
+
+
+def test_decorator() -> None:
+    assert "CG-037" in findings("""
+        @wrap(asyncio.run(work()))
+        def nested(): pass
+        """)
