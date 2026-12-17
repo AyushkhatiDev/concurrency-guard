@@ -6,10 +6,10 @@ from concurrency_guard.sarif import RULE_REGISTRY
 
 # Snippets assume the enclosing application supplies the named clients and helpers.
 EXAMPLES = {
-    "CG-038": ("async def job(key):\\n    return {'a': asyncio.run, 'b': safe}[key](work())",
-               "async def job(key):\\n    return await work()"),
-    "CG-039": ("async def job(key):\\n    getattr(asyncio, key)(work())",
-               "async def job(key):\\n    await work()"),
+    "CG-038": ("async def job(key):\n    return {'a': asyncio.run, 'b': safe}[key](work())",
+               "async def job(key):\n    return await work()"),
+    "CG-039": ("async def job(key):\n    getattr(asyncio, key)(work())",
+               "async def job(key):\n    await work()"),
     "CG-001": ("row = await db.get(Account, key)", "row = await db.get(Account, key, with_for_update=True)"),
     "CG-002": ("await charge(order)", "await charge(order, idempotency_key=order.id)"),
     "CG-003": ("rows = [await db.get(Item, key) for key in keys]", "rows = await db.scalars(select(Item).where(Item.id.in_(keys)))"),
