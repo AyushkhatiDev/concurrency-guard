@@ -218,3 +218,11 @@ def test_wait_timeout() -> None:
             task = asyncio.create_task(use(db))
             await wait([task], timeout=1)
         """)
+
+
+def test_dead_launch() -> None:
+    assert "CG-026" not in findings("""
+        if False: asyncio.create_task(work())
+        return
+        asyncio.create_task(work())
+        """)
