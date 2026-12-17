@@ -319,9 +319,26 @@ class Analysis:
             return None
         module, filename = self.module, self.filename
         name = call.func.id if isinstance(call.func, ast.Name) else ""
-        if not name or name not in self.names or self.names[name]:
+        root = call.func.value if isinstance(call.func, ast.Attribute) else call.func
+        if not isinstance(root, ast.Name) or root.id in state.values or root.id not in self.names:
             return None
-        if name in state.values:
+        params = self.function.args
+        if any(a and a.arg == root.id for a in [*params.args, *params.kwonlyargs, *params.posonlyargs,
+                                                params.vararg, params.kwarg]):
+            return None
+        if self.names[root.id] or not name:
+            if self.graph is None or not self.names[root.id]:
+                return None
+            target = self.graph.resolve_call(Path(filename), call)
+            if target is None:
+                return None
+            _, path, name = target
+            module = self.graph.module_trees.get(path)
+            if module is None:
+                return None
+            filename = str(path)
+        elif any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name
+                 for n in self.function.body):
             return None
         matches = [f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == name]
         if len(matches) != 1:
