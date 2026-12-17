@@ -378,3 +378,11 @@ def test_literal_attribute_is_not_path() -> None:
     assert "CG-037" not in findings("""
         getattr(asyncio, "loop.run_forever")()
         """)
+
+
+def test_rethrow() -> None:
+    assert "CG-033" not in findings("""
+        Cancel = asyncio.CancelledError
+        try: await work()
+        except Cancel: raise
+        """)
