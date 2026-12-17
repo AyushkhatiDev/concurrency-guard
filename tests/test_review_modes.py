@@ -64,3 +64,17 @@ def test_filters(tmp_path: Path, args: list[str]) -> None:
     source.write_text(MIXED)
     res = CliRunner().invoke(app, ["scan", str(source), "--no-cache", "--format", "json", *args])
     assert not json.loads(res.stdout)["findings"]
+
+
+def test_cache_isolation(tmp_path: Path) -> None:
+    source = tmp_path / "app.py"
+    source.write_text("import asyncio\nasync def run(key): getattr(asyncio, key)(work())")
+    profile = tmp_path / "examples.json"
+    cache = tmp_path / "cache"
+    for key, count in [("run", 1), ("private-sample", 0), ("run", 1)]:
+        entry = {"file": "app.py", "function": "run", "parameters": {"key": [key]}}
+        profile.write_text(json.dumps({"version": 1, "inputs": [entry]}))
+        result = CliRunner().invoke(app, ["scan", str(source), "--format", "json",
+                                          "--cache-dir", str(cache), "--runtime-inputs", str(profile)])
+        assert len(json.loads(result.stdout)["findings"]) == count
+    assert all(b"private-sample" not in p.read_bytes() for p in cache.rglob("*") if p.is_file())
