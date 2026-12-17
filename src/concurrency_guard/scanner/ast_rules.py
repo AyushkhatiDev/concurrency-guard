@@ -20,7 +20,7 @@ from concurrency_guard.async_rules import (
     shared_sessions,
     swallowed_cancellation,
 )
-from concurrency_guard.async_scope import qualified, stable_names
+from concurrency_guard.async_scope import qualified, scope_nodes, stable_names
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, scoped_statements
@@ -2695,6 +2695,12 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         Flags bare expression calls to asyncio.create_task() or loop.create_task()
         without assigning, returning, awaiting, or passing the task to a collection.
         """
+        loop_parameter = any(arg.arg == "loop" for arg in (
+            *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
+        )) and not any(
+            isinstance(child, ast.Name) and child.id == "loop" and isinstance(child.ctx, (ast.Store, ast.Del))
+            for child in scope_nodes(node)
+        )
         for stmt, names in scoped_statements(node, self._async_names(node)):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
@@ -2705,9 +2711,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 scheduled_future = (resolved == "asyncio.ensure_future"
                                     and isinstance(future, ast.Call) and future in self.native_calls)
                 if scheduled_future or resolved in {"asyncio.create_task", "asyncio.loop.create_task", "create_task"} or (
-                    _expr_name(call.func) == "loop.create_task" and any(arg.arg == "loop" for arg in (
-                        *node.args.args, *node.args.posonlyargs, *node.args.kwonlyargs
-                    ))
+                    loop_parameter and _expr_name(call.func) == "loop.create_task"
                 ):
                     self._add(
                         "CG-026",

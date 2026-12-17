@@ -6,7 +6,13 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Union
 
-from concurrency_guard.async_scope import qualified, scope_nodes
+from concurrency_guard.async_scope import (
+    assignment_value,
+    branch_binding,
+    scope_nodes,
+    table_binding,
+)
+from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 
@@ -58,6 +64,15 @@ def scoped_statements(
     fall back to bindings proven stable across the entire function.
     """
     direct = set(function.body)
+    # Track local tables only if every read is a direct, non-mutating lookup.
+    tables = {s.targets[0].id for s in function.body if isinstance(s, ast.Assign)
+              and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
+              and isinstance(s.value, ast.Dict)}
+    if tables:
+        reads = {n.value for n in ast.walk(function) if isinstance(n, ast.Subscript)
+                 and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name)}
+        tables.difference_update(n.id for n in ast.walk(function) if isinstance(n, ast.Name)
+                                 and isinstance(n.ctx, ast.Load) and n not in reads)
     current = stable.copy()
     temporary: set[str] = set()
     for stmt in function.body:
@@ -65,16 +80,27 @@ def scoped_statements(
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
                     current[slot.id] = ""
+    joined: tuple[str, str] | None = None
     for stmt in reachable_statements(function.body):
         if stmt not in direct:
             yield stmt, current
             continue
+        if joined is not None:
+            key, target = joined
+            current[key] = target
+            temporary.add(key)
+            joined = None
         yield stmt, current
+        if isinstance(stmt, ast.If) and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(stmt)):
+            joined = branch_binding(stmt, current)
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
-            value = qualified(stmt.value, current)
+            value = assignment_value(stmt.value, current)
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
-                    current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:")) or value == "asyncio" else ""
+                    current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:", PREFIX)) or value == "asyncio" else ""
+                    if (slot.id in tables and isinstance(stmt, ast.Assign)
+                            and len(stmt.targets) == 1 and isinstance(stmt.value, ast.Dict)):
+                        current[slot.id] = table_binding(stmt.value, current)
                     if current[slot.id] != stable.get(slot.id):
                         temporary.add(slot.id)
                 else:
@@ -89,7 +115,7 @@ def scoped_statements(
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
             assignment = stmt.value
             if isinstance(assignment.target, ast.Name):
-                current[assignment.target.id] = qualified(assignment.value, current)
+                current[assignment.target.id] = assignment_value(assignment.value, current)
                 temporary.add(assignment.target.id)
                 continue
         for child in ast.walk(stmt):

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.8.0
+
+- Infer generated asyncio attribute names from bounded string expressions without evaluating user code.
+- Resolve equivalent branch assignments and read-only local dispatch tables when all possible targets agree.
+- Reduce false positives from overwritten loop parameters, unreachable comprehension bodies and unsupported lookups.
+- Move checkout, Python setup and SARIF upload actions to Node 24 across CI, publishing and the reusable action.
+
 ## 4.7.0
 
 - Resolve asyncio aliases through literal getattr and attrgetter, saved loop methods, fixed dispatch tables, tuple assignments, and matching conditional branches.

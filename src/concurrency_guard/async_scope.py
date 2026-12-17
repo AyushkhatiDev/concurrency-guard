@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import ast
+import json
 from collections import Counter
 from collections.abc import Iterator
+
+from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 
 def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
@@ -61,31 +64,85 @@ def _canonical(path: str) -> str:
     return path
 
 
+def table_binding(node: ast.AST, names: dict[str, str]) -> str:
+    """Encode only bounded tables of known callables, never arbitrary expressions."""
+    if not isinstance(node, ast.Dict) or not 1 <= len(node.keys) <= 32:
+        return ""
+    entries = {}
+    for k, v in zip(node.keys, node.values):
+        label = literal_key(k, names) if k is not None else None
+        if label is None:
+            return ""
+        value = qualified(v, names)
+        entries[label] = value if value in _TRACKED else ""
+    return "table:" + json.dumps(entries)
+
+
+def _member(owner: str, field: str) -> str:
+    # Synthetic instance markers are not attributes exported by asyncio.
+    path = f"{owner}.{field}"
+    if path in {"asyncio.loop", "asyncio.Runner.instance"}:
+        return ""
+    return _canonical(path)
+
+
+def _consensus(items: list[ast.expr], names: dict[str, str]) -> str:
+    """Only infer a successful lookup if every possible target agrees."""
+    if not items or len(items) > 32:
+        return ""
+    first = qualified(items[0], names)
+    if first in _TRACKED and all(qualified(item, names) == first for item in items[1:]):
+        return first
+    return ""
+
+
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Name):
-        return _canonical(aliases.get(expr.id, expr.id))
+        binding = aliases.get(expr.id, expr.id)
+        if binding.startswith((PREFIX, "table:")):
+            return ""
+        return _canonical(binding)
     if isinstance(expr, ast.Attribute):
-        return _canonical(f"{qualified(expr.value, aliases)}.{expr.attr}")
+        return _member(qualified(expr.value, aliases), expr.attr)
     if isinstance(expr, ast.Call):
+        if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "get"
+                and isinstance(expr.func.value, ast.Dict) and len(expr.args) in {1, 2}
+                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)):
+            table = expr.func.value
+            lookup = literal_key(expr.args[0], aliases)
+            if lookup is not None:
+                for k, value in reversed(list(zip(table.keys, table.values))):
+                    label = literal_key(k, aliases) if k is not None else None
+                    if label is None:
+                        return ""
+                    if label == lookup:
+                        return qualified(value, aliases)
+                return qualified(expr.args[1], aliases) if len(expr.args) == 2 else ""
+            if not isinstance(expr.args[0], ast.Name) or any(k is None for k in table.keys):
+                return ""
+            return _consensus([*table.values, *expr.args[1:]], aliases)
         factory = qualified(expr.func, aliases)
-        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
+        if (factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}
+                and not expr.args and not expr.keywords):
             return "asyncio.loop"
         if (factory == "operator.attrgetter" and len(expr.args) == 1
-                and isinstance(expr.args[0], ast.Constant) and not expr.keywords):
-            field = expr.args[0].value
-            if isinstance(field, str) and field.isidentifier():
+                and not expr.keywords):
+            field = literal_key(expr.args[0], aliases)
+            if field and all(part.isidentifier() for part in field.split(".")):
                 return "attrgetter:" + field
         if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
             owner = qualified(expr.args[0], aliases)
             if owner == "asyncio" or owner.startswith("asyncio."):
-                return _canonical(owner + "." + factory.partition(":")[2])
+                for field in factory.partition(":")[2].split("."):
+                    owner = _member(owner, field)
+                return owner
         if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
-                and not expr.keywords and isinstance(expr.args[1], ast.Constant)):
-            attr = expr.args[1].value
+                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)):
+            attr = literal_key(expr.args[1], aliases)
             if isinstance(attr, str) and attr.isidentifier():
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
-                    return _canonical(f"{owner}.{attr}")
+                    return _member(owner, attr)
         if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
             return qualified(expr.args[0], aliases)
         if factory == "asyncio.Runner":
@@ -97,19 +154,74 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             return qualified(expr.body if expr.test.value else expr.orelse, aliases)
         left = qualified(expr.body, aliases)
         return left if left and left == qualified(expr.orelse, aliases) else ""
-    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Constant):
-        key = expr.slice.value
+    if isinstance(expr, ast.Subscript):
+        if isinstance(expr.value, ast.Name):
+            binding = aliases.get(expr.value.id, "")
+            if binding.startswith("table:"):
+                entries: dict[str, str] = json.loads(binding[6:])
+                selected = literal_key(expr.slice, aliases)
+                if selected is not None:
+                    return entries.get(selected, "")
+                if isinstance(expr.slice, ast.Name) and len(set(entries.values())) == 1:
+                    return next(iter(entries.values()))
+                return ""
+        key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
+        if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, (ast.List, ast.Tuple)):
+            return _consensus(expr.value.elts, aliases)
+        if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, ast.Dict):
+            if any(key_node is None for key_node in expr.value.keys):
+                return ""
+            return _consensus(expr.value.values, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
-                if not isinstance(k, ast.Constant):
+                field_name = literal_key(k, aliases) if k is not None else None
+                if field_name is None:
                     return ""
-                if k.value == key:
+                if field_name == key:
                     return qualified(value, aliases)
+        if (isinstance(expr.slice, ast.UnaryOp) and isinstance(expr.slice.op, ast.USub)
+                and isinstance(expr.slice.operand, ast.Constant) and type(expr.slice.operand.value) is int):
+            key = -expr.slice.operand.value
         if (isinstance(expr.value, (ast.List, ast.Tuple)) and type(key) is int
-                and 0 <= key < len(expr.value.elts)
+                and -len(expr.value.elts) <= key < len(expr.value.elts)
                 and not any(isinstance(v, ast.Starred) for v in expr.value.elts)):
             return qualified(expr.value.elts[key], aliases)
     return ""
+
+
+def assignment_value(node: ast.AST, names: dict[str, str]) -> str:
+    key = literal_key(node, names)
+    if key is not None:
+        return PREFIX + key
+    return qualified(node, names)
+
+
+def branch_binding(stmt: ast.If, names: dict[str, str]) -> tuple[str, str] | None:
+    """Join simple assignments only when every reachable arm agrees."""
+    arms = [stmt.body, stmt.orelse]
+    if isinstance(stmt.test, ast.Constant):
+        arms = [stmt.body if stmt.test.value else stmt.orelse]
+    result = None
+    for arm in arms:
+        if len(arm) != 1:
+            return None
+        assignment = arm[0]
+        if isinstance(assignment, ast.Assign) and len(assignment.targets) == 1:
+            target = assignment.targets[0]
+        elif isinstance(assignment, ast.AnnAssign) and assignment.value is not None:
+            target = assignment.target
+        else:
+            return None
+        if not isinstance(target, ast.Name) or assignment.value is None:
+            return None
+        value = assignment_value(assignment.value, names)
+        if value not in _TRACKED and not value.startswith(PREFIX):
+            return None
+        pair = (target.id, value)
+        if result is not None and pair != result:
+            return None
+        result = pair
+    return result
 
 
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
@@ -162,13 +274,13 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             for slot, item in zip(stmt.targets[0].elts, stmt.value.elts):
                 if (isinstance(slot, ast.Name) and writes[slot.id] == 1
                         and slot.id not in imports and slot.id not in excluded):
-                    resolved = qualified(item, names)
-                    if resolved in _TRACKED:
+                    resolved = assignment_value(item, names)
+                    if resolved in _TRACKED or resolved.startswith(PREFIX):
                         pending[slot.id] = resolved
             names.update(pending)
             continue
-        binding = qualified(stmt.value, names)
-        if binding not in _TRACKED and not binding.startswith("attrgetter:"):
+        binding = assignment_value(stmt.value, names)
+        if binding not in _TRACKED and not binding.startswith(("attrgetter:", PREFIX)):
             continue
         for assigned in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1

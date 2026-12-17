@@ -42,15 +42,24 @@ def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Itera
                 inner = scope
                 for generator in node.generators:
                     pending.append((generator.iter, inner))
+                    if isinstance(generator.iter, (ast.List, ast.Tuple, ast.Set)) and not generator.iter.elts:
+                        break
                     inner = inner.copy()
                     for target in ast.walk(generator.target):
                         if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
                             inner[target.id] = ""
-                    pending.extend((condition, inner) for condition in generator.ifs)
-                if isinstance(node, ast.DictComp):
-                    pending.extend([(node.key, inner), (node.value, inner)])
+                    for condition in generator.ifs:
+                        pending.append((condition, inner))
+                        if isinstance(condition, ast.Constant) and not condition.value:
+                            break
+                    else:
+                        continue
+                    break
                 else:
-                    pending.append((node.elt, inner))
+                    if isinstance(node, ast.DictComp):
+                        pending.extend([(node.key, inner), (node.value, inner)])
+                    else:
+                        pending.append((node.elt, inner))
                 continue
             if isinstance(node, ast.GeneratorExp):
                 pending.append((node.generators[0].iter, scope))
