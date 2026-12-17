@@ -121,6 +121,14 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
+            if isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name):
+                options = self.resolve(expr.slice, state)
+                if options != UNKNOWN:
+                    choices = []
+                    for index, item in enumerate(expr.value.elts):
+                        if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
+                            choices.append(self.resolve(item, state))
+                    return frozenset().union(*choices) if choices else UNKNOWN
             entries = self.table(expr.value, state)
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
@@ -269,11 +277,14 @@ class Analysis:
         if isinstance(target, ast.Name) and target.id not in state.values:
             return
         options = self.resolve(target, state)
-        if options == UNKNOWN and not isinstance(target, ast.Subscript):
+        lookup = (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
+                  and target.func.attr == "get" and isinstance(target.func.value, ast.Dict))
+        if options == UNKNOWN and not (lookup or isinstance(target, ast.Subscript)):
+
             return
         if len(options) == 1 and next(iter(options)) in _TRACKED:
             self.overrides[f"@{id(target)}"] = next(iter(options))
-        elif isinstance(target, (ast.Subscript, ast.IfExp)) or len(options) > 1:
+        elif lookup or isinstance(target, (ast.Subscript, ast.IfExp)) or len(options) > 1:
             self.overrides[f"@{id(target)}"] = ""
         if options & RUNNERS or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
             self.candidates[call] = options
