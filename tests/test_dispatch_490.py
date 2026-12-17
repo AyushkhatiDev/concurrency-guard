@@ -161,3 +161,8 @@ def test_branch_budget(caplog: pytest.LogCaptureFixture) -> None:
     body = 'if flag: pass\n' * 65 + 'getattr(asyncio,key)(work())'
     assert not rules(body)
     assert "Partial dispatch analysis" in caplog.text
+
+
+@pytest.mark.parametrize("field", ['f"{key}_task"', 'key + "_task"'])
+def test_dynamic_fragments(field: str) -> None:
+    assert rules(f'if key == "create": getattr(asyncio, {field})(work())') == {"CG-026"}

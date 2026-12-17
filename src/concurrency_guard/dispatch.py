@@ -204,6 +204,15 @@ class Analysis:
                     members = {_member(owner, k[len(PREFIX):]) if k.startswith(PREFIX)
                                and k[len(PREFIX):].isidentifier() else "" for k in keys}
                     return frozenset(member if member in _TRACKED else "" for member in members)
+        if isinstance(expr, (ast.JoinedStr, ast.BinOp)):
+            referenced = {n.id for n in ast.walk(expr) if isinstance(n, ast.Name) and n.id in state.values}
+            if len(referenced) == 1:
+                selector = next(iter(referenced))
+                keys = set()
+                for value in state.values[selector]:
+                    text = literal_key(expr, {**self.names, selector: value})
+                    keys.add(PREFIX + text if text is not None else "")
+                return frozenset(keys)
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
