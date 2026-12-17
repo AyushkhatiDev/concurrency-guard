@@ -109,3 +109,9 @@ def test_new_loop() -> None:
     assert "CG-037" in findings("""
         asyncio.new_event_loop().run_until_complete(work())
         """)
+
+
+def test_tasks_module() -> None:
+    assert "CG-026" in findings("""
+        asyncio.tasks.create_task(work())
+        """)

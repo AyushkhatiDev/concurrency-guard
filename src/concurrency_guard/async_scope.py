@@ -45,11 +45,19 @@ _TRACKED = {
 }
 
 
+def _canonical(path: str) -> str:
+    if path.startswith("asyncio.tasks.") and path[14:] in {
+        "create_task", "ensure_future", "gather", "shield", "wait", "wait_for", "ALL_COMPLETED",
+    }:
+        return "asyncio." + path[14:]
+    return path
+
+
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Name):
-        return aliases.get(expr.id, expr.id)
+        return _canonical(aliases.get(expr.id, expr.id))
     if isinstance(expr, ast.Attribute):
-        return f"{qualified(expr.value, aliases)}.{expr.attr}"
+        return _canonical(f"{qualified(expr.value, aliases)}.{expr.attr}")
     if isinstance(expr, ast.Call):
         factory = qualified(expr.func, aliases)
         if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
