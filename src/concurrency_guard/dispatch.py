@@ -139,6 +139,17 @@ class Analysis:
                 return sample
         if isinstance(expr, ast.Name) and expr.id in state.values:
             return state.values[expr.id]
+        if self.review and isinstance(expr, ast.Attribute) and expr.attr == "value" and isinstance(expr.value, ast.Attribute):
+            expr = expr.value
+        if self.review and isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            for cls in self.module.body:
+                if (isinstance(cls, ast.ClassDef) and cls.name == expr.value.id
+                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum"} for base in cls.bases)):
+                    for item in cls.body:
+                        if (isinstance(item, ast.Assign) and len(item.targets) == 1
+                                and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
+                                and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
+                            return frozenset({PREFIX + item.value.value})
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
             return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
         if isinstance(expr, ast.IfExp):
