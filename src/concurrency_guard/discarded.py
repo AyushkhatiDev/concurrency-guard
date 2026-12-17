@@ -79,7 +79,10 @@ def scoped_statements(
                         if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
                             current[child.id] = stable.get(child.id, "")
         elif not isinstance(stmt, (ast.Expr, ast.Pass)):
-            current = stable.copy()
+            # Invalidate possibly reassigned values without importing future bindings.
+            for key, previous in current.items():
+                if previous != stable.get(key):
+                    current[key] = ""
         for child in ast.walk(stmt):
             if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
                 current[child.target.id] = ""

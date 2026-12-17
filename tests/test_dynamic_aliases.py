@@ -260,3 +260,11 @@ def test_scheduler_rebound() -> None:
         spawn(work())
         spawn = service.launch
         """)
+
+
+def test_future_assignment() -> None:
+    assert "CG-037" not in findings("""
+        if flag: pass
+        start(work())
+        start = asyncio.run
+        """)
