@@ -13,3 +13,9 @@ def test_expanded_getattr() -> None:
     assert "CG-037" not in findings("""
         getattr(asyncio, "run", *args)(work())
         """)
+
+
+def test_empty_sequence() -> None:
+    assert "CG-037" not in findings("""
+        [asyncio.run(work()) for item in []]
+        """)
