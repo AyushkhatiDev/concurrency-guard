@@ -401,8 +401,29 @@ class Analysis:
         if isinstance(expr, ast.Subscript) and qualified(expr.value, self.names) == "os.environ":
             section = "environment"
             key = literal_key(expr.slice, self.names)
+        if not section:
+            path = field_path(expr)
+            head, _, tail = path.partition(".")
+            section = {"request": "request", "args": "cli", "cli": "cli",
+                       "config": "config", "settings": "config"}.get(head, "")
+            if section and tail:
+                key = tail
         if key is not None:
             raw = self.examples.get(section, {}).get(key)
             if raw:
                 return self.samples(raw)
         return None
+
+
+def field_path(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return field_path(node.value) + "." + node.attr
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+        return field_path(node.value) + "." + node.slice.value
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get" and node.args and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)):
+        return field_path(node.func.value) + "." + node.args[0].value
+    return ""
