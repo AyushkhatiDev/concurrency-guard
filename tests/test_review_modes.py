@@ -7,6 +7,9 @@ import pytest
 from typer.testing import CliRunner
 
 from concurrency_guard.cli import app
+from concurrency_guard.config import CGuardConfig
+from concurrency_guard.lsp import diagnostic_to_dict, finding_to_diagnostic
+from concurrency_guard.scanner.ast_rules import scan_source_code
 
 MIXED = 'import asyncio\nasync def run(key):\n    {"go": asyncio.run, "stay": safe}[key](work())\n'
 
@@ -120,3 +123,17 @@ def test_helper_diff(tmp_path: Path) -> None:
     full = json.loads(runner.invoke(app, args).stdout)["findings"]
     diff = json.loads(runner.invoke(app, [*args, "--diff-base", "HEAD~1"]).stdout)["findings"]
     assert full == diff and full[0]["rule_id"] == "CG-037"
+
+
+def test_review_related_information(tmp_path: Path) -> None:
+    path = tmp_path / "app.py"
+    finding, = scan_source_code(MIXED, filename=str(path), config=CGuardConfig(review_dispatch=True))
+    diag = diagnostic_to_dict(finding_to_diagnostic(finding, MIXED.splitlines(), path.as_uri()))
+    assert all(item["location"]["uri"] == path.as_uri() for item in diag["relatedInformation"])
+
+
+def test_targeted_review_suppression(tmp_path: Path) -> None:
+    path = tmp_path / "app.py"
+    path.write_text(MIXED.rstrip() + "  # cguard: ignore[CG-038]\n")
+    result = CliRunner().invoke(app, ["scan", str(path), "--no-cache", "--review-dispatch", "--format", "json"])
+    assert json.loads(result.stdout)["findings"] == []
