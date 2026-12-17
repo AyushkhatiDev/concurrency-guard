@@ -33,3 +33,10 @@ def test_reassigned_loop() -> None:
             loop = owner
             loop.create_task(work())
         """)
+
+
+def test_saved_key() -> None:
+    assert "CG-037" in findings("""
+        key = "run"
+        getattr(asyncio, key)(work())
+        """)

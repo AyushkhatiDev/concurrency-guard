@@ -5,6 +5,8 @@ import ast
 from collections import Counter
 from collections.abc import Iterator
 
+from concurrency_guard.runtime_keys import PREFIX, literal_key
+
 
 def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
     """Visit executable bindings in this scope without descending into child definitions."""
@@ -80,9 +82,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             if owner == "asyncio" or owner.startswith("asyncio."):
                 return _canonical(owner + "." + factory.partition(":")[2])
         if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
-                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)
-                and isinstance(expr.args[1], ast.Constant)):
-            attr = expr.args[1].value
+                and not expr.keywords and not any(isinstance(a, ast.Starred) for a in expr.args)):
+            attr = literal_key(expr.args[1], aliases)
             if isinstance(attr, str) and attr.isidentifier():
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
@@ -111,6 +112,13 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 and not any(isinstance(v, ast.Starred) for v in expr.value.elts)):
             return qualified(expr.value.elts[key], aliases)
     return ""
+
+
+def assignment_value(node: ast.AST, names: dict[str, str]) -> str:
+    key = literal_key(node, names)
+    if key is not None:
+        return PREFIX + key
+    return qualified(node, names)
 
 
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
@@ -168,8 +176,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
                         pending[slot.id] = resolved
             names.update(pending)
             continue
-        binding = qualified(stmt.value, names)
-        if binding not in _TRACKED and not binding.startswith("attrgetter:"):
+        binding = assignment_value(stmt.value, names)
+        if binding not in _TRACKED and not binding.startswith(("attrgetter:", PREFIX)):
             continue
         for assigned in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1
