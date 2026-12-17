@@ -85,12 +85,12 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     writes = Counter(n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)))
     excluded = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler))}
     for stmt in scope.body:
-        if not isinstance(stmt, ast.Assign):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
             continue
         binding = qualified(stmt.value, names)
         if binding not in _TRACKED:
             continue
-        for assigned in stmt.targets:
+        for assigned in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1
                     and assigned.id not in imports and assigned.id not in excluded):
                 names[assigned.id] = binding

@@ -22,3 +22,10 @@ def test_module_copy() -> None:
         a = asyncio
         a.run(work())
         """)
+
+
+def test_annotated() -> None:
+    assert "CG-026" in findings("""
+        launch: object = asyncio.create_task
+        launch(work())
+        """)
