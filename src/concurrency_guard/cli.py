@@ -464,7 +464,10 @@ def scan(
     if baseline_result is not None:
         telemetry_summary += f" | {baseline_result.summary_footer}"
 
-    has_fail = bool(findings_to_report) or (
+    has_fail = any(
+        finding.rule_id not in review_rules or finding.rule_id in cli_selected
+        for finding in findings_to_report
+    ) or (
         fail_on_stale_baseline and baseline_result is not None and baseline_result.total_resolved > 0
     )
 
@@ -556,14 +559,14 @@ def scan(
         footer_block = f"\n[bold yellow]{baseline_result.summary_footer}[/bold yellow]" if baseline_result else ""
         console.print(
             Panel(
-                f"[bold red]Found {len(findings_to_report)} concurrency vulnerability issue(s){suppressed_text}.[/bold red]\n"
+                f"[bold]Found {len(findings_to_report)} concurrency finding(s){suppressed_text}.[/bold]\n"
                 f"[dim]{telemetry_summary}[/dim]{footer_block}",
                 border_style="red",
             )
         )
         if baseline_result:
             console.print(f"[bold]{baseline_result.summary_footer}[/bold]")
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1 if has_fail else 0)
 
     if fail_on_stale_baseline and baseline_result is not None and baseline_result.total_resolved > 0:
         console.print(
