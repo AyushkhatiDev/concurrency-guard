@@ -114,6 +114,12 @@ class Analysis:
             return state.values[expr.id]
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
             return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
+        if isinstance(expr, ast.IfExp):
+            yes, no = state.copy(), state.copy()
+            narrow(expr.test, yes, True)
+            narrow(expr.test, no, False)
+            return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
+                    | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
