@@ -15,3 +15,10 @@ def test_imported_loop_factory() -> None:
         saved = current()
         saved.run_forever()
         """)
+
+
+def test_module_copy() -> None:
+    assert "CG-037" in findings("""
+        a = asyncio
+        a.run(work())
+        """)
