@@ -180,6 +180,32 @@ class Analysis:
                 break
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
+            if isinstance(stmt, getattr(ast, "Match", ())):
+                subject = getattr(stmt, "subject")
+                remaining = state.copy()
+                combined = State(reachable=False)
+                for clause in getattr(stmt, "cases"):
+                    self.states += 1
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
+                    arm = remaining.copy()
+                    patterns = getattr(clause.pattern, "patterns", [clause.pattern])
+                    labels = [PREFIX + pat.value.value for pat in patterns
+                              if type(pat).__name__ == "MatchValue" and isinstance(pat.value, ast.Constant)
+                              and isinstance(pat.value.value, str)]
+                    if isinstance(subject, ast.Name) and len(labels) == len(patterns) and labels:
+                        arm.restrict(subject.id, frozenset(labels), True)
+                        if clause.guard is None:
+                            remaining.restrict(subject.id, frozenset(labels), False)
+                    elif type(clause.pattern).__name__ == "MatchAs" and clause.pattern.pattern is None:
+                        if clause.guard is None:
+                            remaining.reachable = False
+                    if clause.guard:
+                        narrow(clause.guard, arm, True)
+                    combined = merge(combined, self.block(clause.body, arm))
+                state = merge(combined, remaining)
+                continue
             if isinstance(stmt, ast.If):
                 self.states += 2
                 if self.states > MAX_STATES:
