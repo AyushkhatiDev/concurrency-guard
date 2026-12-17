@@ -150,3 +150,8 @@ async def job(key):
             {statement}
 """
     assert rule in {f.rule_id for f in scan_source_code(source)}
+
+
+def test_saved_helper_result() -> None:
+    assert rules('start = choose("run")\nstart(work())',
+                 helpers='def choose(k): return getattr(asyncio, k)') == {"CG-037"}

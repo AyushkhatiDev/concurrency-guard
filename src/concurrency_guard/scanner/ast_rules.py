@@ -2949,17 +2949,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             async_names = stable_names(enclosing, async_names)
         async_names = stable_names(node, async_names)
         review = getattr(self.config, "review_dispatch", False)
-        if self.module_tree is not None and (review or any(
+        dynamic = any(
                 isinstance(n, ast.Call) and isinstance(n.func, (ast.Call, ast.Subscript, ast.IfExp))
                 or isinstance(n, ast.Attribute) and n.attr == "get"
                 or isinstance(n, ast.Name) and n.id == "getattr"
                 or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)
-                for n in scope_nodes(node))):
+                or isinstance(n, ast.Assign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))
+                for n in scope_nodes(node))
+        if self.module_tree is not None and (review or dynamic):
             flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph)
             flow.block(node.body, State())
             if review:
                 self._review_dispatch(flow)
-            if flow.overrides:
+            if dynamic and flow.overrides:
                 async_names.update(flow.overrides)
                 async_names["@dispatch"] = "1"
         self.dispatch_cache[node] = async_names
