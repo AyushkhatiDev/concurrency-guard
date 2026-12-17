@@ -200,6 +200,15 @@ class Analysis:
                         self.forget(state, item.optional_vars.id)
                 state = self.block(stmt.body, state)
                 continue
+            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.Try, getattr(ast, "TryStar", ast.Try))):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
+                continue
+            if isinstance(stmt, (ast.AugAssign, ast.Delete)):
+                for child in ast.walk(stmt):
+                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                        self.forget(state, child.id)
             self.inspect(stmt, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
                 result = self.resolve(stmt.value, state)
