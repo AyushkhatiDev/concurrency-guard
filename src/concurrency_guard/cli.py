@@ -556,10 +556,11 @@ def scan(
             )
 
         console.print(table)
+        finding_label = "concurrency finding(s)" if config.review_dispatch else "concurrency vulnerability issue(s)"
         footer_block = f"\n[bold yellow]{baseline_result.summary_footer}[/bold yellow]" if baseline_result else ""
         console.print(
             Panel(
-                f"[bold]Found {len(findings_to_report)} concurrency finding(s){suppressed_text}.[/bold]\n"
+                f"[bold]Found {len(findings_to_report)} {finding_label}{suppressed_text}.[/bold]\n"
                 f"[dim]{telemetry_summary}[/dim]{footer_block}",
                 border_style="red",
             )
