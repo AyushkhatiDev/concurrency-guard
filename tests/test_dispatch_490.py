@@ -114,3 +114,9 @@ def test_forward(depth: int) -> None:
         helpers += f'def pick{n}(x): return pick{n-1}(x=x)\n'
     result = rules(f'pick{depth-1}("run")(work())', helpers=helpers)
     assert result == ({"CG-037"} if depth <= 3 else set())
+
+
+@pytest.mark.parametrize("value", ["sleep", "run"])
+def test_walrus_rebind(value: str) -> None:
+    code = f'if key == "run":\n    (key := "{value}")\n    getattr(asyncio, key)(work())'
+    assert ("CG-037" in rules(code)) == (value == "run")

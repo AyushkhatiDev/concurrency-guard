@@ -293,6 +293,9 @@ class Analysis:
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)
             self.inspect(stmt, state)
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
+                if isinstance(stmt.value.target, ast.Name):
+                    state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
                 result = self.resolve(stmt.value, state)
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
@@ -316,6 +319,8 @@ class Analysis:
             expr = pending.pop()
             if isinstance(expr, (ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
                 continue
+            if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
+                self.forget(state, expr.target.id)
             if isinstance(expr, ast.Call):
                 self.record(expr, state)
             pending.extend(child for child in ast.iter_child_nodes(expr) if not isinstance(child, ast.stmt))
