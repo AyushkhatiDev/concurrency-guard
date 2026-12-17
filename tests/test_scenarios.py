@@ -1,0 +1,22 @@
+"""Offline examples cannot expand workspace access or disclose values."""
+import json
+from pathlib import Path
+
+import pytest
+
+from concurrency_guard.config import CGuardConfig
+from concurrency_guard.scenarios import load_examples
+
+
+def sample(tmp_path: Path, **kwargs: object) -> Path:
+    file = tmp_path / "examples.json"
+    entry = {"file": "service.py", "function": "Worker.run", **kwargs}
+    file.write_text(json.dumps({"version": 1, "inputs": [entry]}))
+    return file
+
+
+@pytest.mark.parametrize("value", [[], ["a"] * 33, ["a" * 129], [{}], [[]], [float("inf")], "private"])
+def test_invalid_values(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ValueError, match="Invalid runtime") as err:
+        load_examples(sample(tmp_path, parameters={"key": value}), tmp_path)
+    assert "private" not in str(err.value)
