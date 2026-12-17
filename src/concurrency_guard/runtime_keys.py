@@ -66,6 +66,12 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
                 parts.append(piece)
             joined = text.join(parts)
             return joined if len(joined) <= MAX_KEY else None
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+        index = node.slice.value
+        if (isinstance(node.value, (ast.Tuple, ast.List)) and type(index) is int
+                and -len(node.value.elts) <= index < len(node.value.elts)
+                and not any(isinstance(part, ast.Starred) for part in node.value.elts)):
+            return _fold(node.value.elts[index], names, depth + 1)
     if isinstance(node, ast.NamedExpr):
         return _fold(node.value, names, depth + 1)
     return None

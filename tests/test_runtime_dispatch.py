@@ -236,3 +236,9 @@ def test_invalid_loop_factory() -> None:
     assert "CG-037" not in findings("""
         asyncio.get_running_loop(42).run_forever()
         """)
+
+
+def test_sequence_key() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, ("pause", "run")[-1])(work())
+        """)
