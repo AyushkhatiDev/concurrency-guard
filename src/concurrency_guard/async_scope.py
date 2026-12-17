@@ -56,6 +56,8 @@ def _canonical(path: str) -> str:
         "get_running_loop", "get_event_loop", "new_event_loop",
     } and path.count(".") == 2:
         return "asyncio." + path.rsplit(".", 1)[1]
+    if path == "asyncio.taskgroups.TaskGroup":
+        return "asyncio.TaskGroup"
     return path
 
 

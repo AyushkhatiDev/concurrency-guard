@@ -129,3 +129,13 @@ def test_events() -> None:
         from asyncio.events import get_running_loop as current
         current().run_forever()
         """)
+
+
+def test_real_taskgroup() -> None:
+    assert "CG-036" in findings("""
+        from asyncio.taskgroups import TaskGroup
+        c = work()
+        async with TaskGroup() as tg:
+            tg.create_task(c)
+            tg.create_task(c)
+        """)
