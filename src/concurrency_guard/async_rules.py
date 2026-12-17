@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator
 
-from concurrency_guard.async_scope import stable_names
+from concurrency_guard.async_scope import qualified as qualified, stable_names
 
 
 def local_nodes(root: ast.AST) -> Iterator[ast.AST]:
@@ -18,14 +18,6 @@ def asyncio_names(module: ast.AST) -> dict[str, str]:
     if isinstance(module, ast.Module):
         return stable_names(module, {"asyncio": "asyncio"})
     return {"asyncio": "asyncio"}
-
-
-def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
-    if isinstance(expr, ast.Name):
-        return aliases.get(expr.id, expr.id)
-    if isinstance(expr, ast.Attribute):
-        return f"{qualified(expr.value, aliases)}.{expr.attr}"
-    return ""
 
 
 def session_symbols(module: ast.AST | None) -> dict[str, str]:

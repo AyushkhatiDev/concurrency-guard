@@ -20,6 +20,33 @@ def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> I
             pending.extend(reversed(list(ast.iter_child_nodes(node))))
 
 
+_TRACKED = {
+    "asyncio.Runner.instance",
+    "asyncio.TaskGroup",
+    "asyncio.create_task",
+    "asyncio.ensure_future",
+    "asyncio.gather",
+    "asyncio.loop",
+    "asyncio.run",
+    "asyncio.shield",
+    "asyncio.wait_for",
+}
+
+
+def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
+    if isinstance(expr, ast.Name):
+        return aliases.get(expr.id, expr.id)
+    if isinstance(expr, ast.Attribute):
+        return f"{qualified(expr.value, aliases)}.{expr.attr}"
+    if isinstance(expr, ast.Call):
+        factory = qualified(expr.func, aliases)
+        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop"}:
+            return "asyncio.loop"
+        if factory == "asyncio.Runner":
+            return "asyncio.Runner.instance"
+    return ""
+
+
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
     names = inherited.copy()
     direct = set(scope.body)
@@ -59,23 +86,8 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
     for stmt in scope.body:
         if not isinstance(stmt, ast.Assign):
             continue
-        source = stmt.value
-        binding: str | None
-        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
-                and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
-                and source.func.attr in {"get_running_loop", "get_event_loop"}):
-            binding = "asyncio.loop"
-        elif (isinstance(source, ast.Call) and isinstance(source.func, ast.Attribute)
-              and isinstance(source.func.value, ast.Name) and names.get(source.func.value.id) == "asyncio"
-              and source.func.attr == "Runner"):
-            binding = "asyncio.Runner.instance"
-        elif isinstance(source, ast.Name):
-            binding = names.get(source.id)
-        elif isinstance(source, ast.Attribute) and isinstance(source.value, ast.Name):
-            binding = f"{names.get(source.value.id, '')}.{source.attr}"
-        else:
-            continue
-        if binding not in {"asyncio.Runner.instance", "asyncio.loop", "asyncio.ensure_future", "asyncio.run", "asyncio.wait_for", "asyncio.shield", "asyncio.gather", "asyncio.create_task", "asyncio.TaskGroup"}:
+        binding = qualified(stmt.value, names)
+        if binding not in _TRACKED:
             continue
         for assigned in stmt.targets:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1

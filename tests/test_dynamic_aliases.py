@@ -1,0 +1,17 @@
+"""Resolution and shadowing controls for asyncio entry points."""
+from textwrap import dedent, indent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def findings(body: str) -> set[str]:
+    source = "import asyncio\nasync def work(): pass\nasync def job():\n"
+    return {f.rule_id for f in scan_source_code(source + indent(dedent(body), "    "))}
+
+
+def test_imported_loop_factory() -> None:
+    assert "CG-037" in findings("""
+        from asyncio import get_running_loop as current
+        saved = current()
+        saved.run_forever()
+        """)
