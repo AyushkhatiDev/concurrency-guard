@@ -315,3 +315,10 @@ def test_absent_branch() -> None:
             launch = asyncio.create_task
         launch(work())
         """)
+
+
+def test_ambiguous_table() -> None:
+    assert "CG-037" not in findings("""
+        handlers = {"a": asyncio.run, "b": service.run}
+        handlers[key](work())
+        """)
