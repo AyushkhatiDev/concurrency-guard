@@ -310,3 +310,10 @@ def test_unbound_partial() -> None:
         launch = partial(asyncio.create_task)
         launch(work())
         """)
+
+
+def test_inline_attrgetter() -> None:
+    assert "CG-037" in findings("""
+        from operator import attrgetter
+        attrgetter("run")(asyncio)(work())
+        """)

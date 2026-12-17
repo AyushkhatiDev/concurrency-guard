@@ -70,6 +70,15 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         factory = qualified(expr.func, aliases)
         if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
             return "asyncio.loop"
+        if (factory == "operator.attrgetter" and len(expr.args) == 1
+                and isinstance(expr.args[0], ast.Constant) and not expr.keywords):
+            field = expr.args[0].value
+            if isinstance(field, str) and field.isidentifier():
+                return "attrgetter:" + field
+        if factory.startswith("attrgetter:") and len(expr.args) == 1 and not expr.keywords:
+            owner = qualified(expr.args[0], aliases)
+            if owner == "asyncio" or owner.startswith("asyncio."):
+                return _canonical(owner + "." + factory.partition(":")[2])
         if (factory in {"getattr", "builtins.getattr"} and len(expr.args) in {2, 3}
                 and not expr.keywords and isinstance(expr.args[1], ast.Constant)):
             attr = expr.args[1].value
