@@ -168,7 +168,7 @@ def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inh
             names.update(pending)
             continue
         binding = qualified(stmt.value, names)
-        if binding not in _TRACKED:
+        if binding not in _TRACKED and not binding.startswith("attrgetter:"):
             continue
         for assigned in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
             if (isinstance(assigned, ast.Name) and writes[assigned.id] == 1

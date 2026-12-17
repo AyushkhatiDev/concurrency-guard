@@ -74,7 +74,7 @@ def scoped_statements(
             value = qualified(stmt.value, current)
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
-                    current[slot.id] = value if value.startswith("asyncio.") or value == "asyncio" else ""
+                    current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:")) or value == "asyncio" else ""
                     if current[slot.id] != stable.get(slot.id):
                         temporary.add(slot.id)
                 else:

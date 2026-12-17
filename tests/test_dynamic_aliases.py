@@ -317,3 +317,11 @@ def test_inline_attrgetter() -> None:
         from operator import attrgetter
         attrgetter("run")(asyncio)(work())
         """)
+
+
+def test_saved_attrgetter() -> None:
+    assert "CG-026" in findings("""
+        from operator import attrgetter
+        lookup = attrgetter("create_task")
+        lookup(asyncio)(work())
+        """)
