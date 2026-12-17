@@ -173,3 +173,13 @@ def test_expanded_get() -> None:
     assert "CG-037" not in findings("""
         {**asyncio.run}.get(choice, asyncio.run)(work())
         """)
+
+
+def test_joined_arms() -> None:
+    assert "CG-037" in findings("""
+        if flag:
+            start = asyncio.run
+        else:
+            start = getattr(asyncio, "run")
+        start(work())
+        """)

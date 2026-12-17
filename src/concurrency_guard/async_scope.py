@@ -167,6 +167,28 @@ def assignment_value(node: ast.AST, names: dict[str, str]) -> str:
     return qualified(node, names)
 
 
+def branch_binding(stmt: ast.If, names: dict[str, str]) -> tuple[str, str] | None:
+    """Join simple assignments only when every reachable arm agrees."""
+    arms = [stmt.body, stmt.orelse]
+    if isinstance(stmt.test, ast.Constant):
+        arms = [stmt.body if stmt.test.value else stmt.orelse]
+    result = None
+    for arm in arms:
+        if len(arm) != 1 or not isinstance(arm[0], ast.Assign):
+            return None
+        assignment = arm[0]
+        if len(assignment.targets) != 1 or not isinstance(assignment.targets[0], ast.Name):
+            return None
+        value = assignment_value(assignment.value, names)
+        if value not in _TRACKED and not value.startswith(PREFIX):
+            return None
+        pair = (assignment.targets[0].id, value)
+        if result is not None and pair != result:
+            return None
+        result = pair
+    return result
+
+
 def stable_names(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, inherited: dict[str, str]) -> dict[str, str]:
     names = inherited.copy()
     direct = set(scope.body)

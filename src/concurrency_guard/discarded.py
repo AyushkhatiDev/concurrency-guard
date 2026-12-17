@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 from typing import Union
 
-from concurrency_guard.async_scope import assignment_value, qualified, scope_nodes
+from concurrency_guard.async_scope import assignment_value, branch_binding, qualified, scope_nodes
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -66,11 +66,19 @@ def scoped_statements(
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
                     current[slot.id] = ""
+    joined: tuple[str, str] | None = None
     for stmt in reachable_statements(function.body):
         if stmt not in direct:
             yield stmt, current
             continue
+        if joined is not None:
+            key, target = joined
+            current[key] = target
+            temporary.add(key)
+            joined = None
         yield stmt, current
+        if isinstance(stmt, ast.If) and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(stmt)):
+            joined = branch_binding(stmt, current)
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
             value = assignment_value(stmt.value, current)
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
