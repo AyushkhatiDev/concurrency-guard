@@ -347,3 +347,9 @@ def test_cancellation() -> None:
         try: await work()
         except getattr(asyncio, key): pass
         """)
+
+
+def test_negative_out_of_range() -> None:
+    assert "CG-037" not in findings("""
+        getattr(asyncio, ("run",)[-2])(work())
+        """)
