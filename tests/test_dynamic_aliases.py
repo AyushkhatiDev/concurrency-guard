@@ -332,3 +332,9 @@ def test_shadowed_getattr() -> None:
         getattr = service.lookup
         getattr(asyncio, "run")(work())
         """)
+
+
+def test_runtime_key() -> None:
+    assert "CG-037" not in findings("""
+        getattr(asyncio, method)(work())
+        """)
