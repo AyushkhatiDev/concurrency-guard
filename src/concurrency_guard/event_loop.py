@@ -8,9 +8,9 @@ from concurrency_guard.async_scope import qualified
 from concurrency_guard.discarded import scoped_statements
 
 
-def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterator[ast.Call]:
+def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Iterator[ast.Call]:
     contexts: dict[str, ast.With] = {}
-    for stmt, names in scoped_statements(function, names):
+    for stmt, names in scoped_statements(function, stable):
         contexts = {key: owner for key, owner in contexts.items()
                     if stmt.lineno <= (owner.end_lineno or owner.lineno)}
         if isinstance(stmt, ast.With):

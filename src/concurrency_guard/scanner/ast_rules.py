@@ -2695,8 +2695,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         Flags bare expression calls to asyncio.create_task() or loop.create_task()
         without assigning, returning, awaiting, or passing the task to a collection.
         """
-        names = self._async_names(node)
-        for stmt, names in scoped_statements(node, names):
+        for stmt, names in scoped_statements(node, self._async_names(node)):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)
