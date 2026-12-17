@@ -286,3 +286,10 @@ def test_mixed_index() -> None:
     assert "CG-037" not in findings("""
         [asyncio.run, service.run][choice](work())
         """)
+
+
+def test_format_conversion() -> None:
+    assert "CG-037" not in findings("""
+        key = "run"
+        getattr(asyncio, f"{key!r}")(work())
+        """)
