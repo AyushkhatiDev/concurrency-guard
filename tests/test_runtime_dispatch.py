@@ -137,3 +137,9 @@ def test_uniform() -> None:
     assert "CG-037" in findings("""
         {"a": asyncio.run, "b": getattr(asyncio, "run")}[choice](work())
         """)
+
+
+def test_sequence_choice() -> None:
+    assert "CG-026" in findings("""
+        [asyncio.create_task, asyncio.tasks.create_task][choice](work())
+        """)

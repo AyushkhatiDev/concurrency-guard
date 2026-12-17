@@ -111,6 +111,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         return left if left and left == qualified(expr.orelse, aliases) else ""
     if isinstance(expr, ast.Subscript):
         key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
+        if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, (ast.List, ast.Tuple)):
+            return _consensus(expr.value.elts, aliases)
         if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, ast.Dict):
             return _consensus(expr.value.values, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
