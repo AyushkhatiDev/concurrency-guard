@@ -25,3 +25,11 @@ def test_dead_filter() -> None:
     assert "CG-037" not in findings("""
         [asyncio.run(work()) for item in data if False]
         """)
+
+
+def test_reassigned_loop() -> None:
+    assert "CG-026" not in findings("""
+        async def nested(loop):
+            loop = owner
+            loop.create_task(work())
+        """)
