@@ -159,17 +159,18 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
-            if isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name):
-                if (self.review and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
-                        and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
-                    return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
-            if isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name):
+            if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+                    and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
+                    and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
+                return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
+            if (isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+                    and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
                     choices = []
-                    for index, item in enumerate(expr.value.elts):
+                    for index, element in enumerate(expr.value.elts):
                         if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
-                            choices.append(self.resolve(item, state))
+                            choices.append(self.resolve(element, state))
                     return frozenset().union(*choices) if choices else UNKNOWN
             entries = self.table(expr.value, state)
             if entries is not None:
