@@ -92,3 +92,10 @@ def test_inputs_cannot_downgrade_proof(tmp_path: Path) -> None:
     after = runner.invoke(app, [*args, "--runtime-inputs", str(profile)])
     assert before.exit_code == after.exit_code == 1
     assert json.loads(before.stdout)["findings"] == json.loads(after.stdout)["findings"]
+
+
+@pytest.mark.parametrize("rule", ["CG-038", "CG-039"])
+def test_manual_advice(rule: str) -> None:
+    result = CliRunner().invoke(app, ["explain", rule])
+    assert result.exit_code == 0
+    assert "manual" in result.stdout and "CWE-664" in result.stdout
