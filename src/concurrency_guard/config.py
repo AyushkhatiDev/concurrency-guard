@@ -63,6 +63,8 @@ class CGuardConfig:
     plugins: list[str] = field(default_factory=list)
     allow_plugins: bool = False
     config_source: Optional[Path] = None
+    review_dispatch: bool = False
+    runtime_examples: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
     def deterministic_hash(self) -> str:
         """Compute stable SHA-256 digest of active configuration for caching."""
@@ -81,6 +83,10 @@ class CGuardConfig:
             "cache": self.cache,
             "cross_file": self.cross_file,
             "baseline": self.baseline,
+            "review_dispatch": self.review_dispatch,
+            "examples_digest": hashlib.sha256(
+                json.dumps(self.runtime_examples, sort_keys=True).encode()
+            ).hexdigest(),
         }
         raw_bytes = json.dumps(normalized, sort_keys=True).encode("utf-8")
         return hashlib.sha256(raw_bytes).hexdigest()
