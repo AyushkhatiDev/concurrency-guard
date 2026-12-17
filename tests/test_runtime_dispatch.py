@@ -200,3 +200,10 @@ def test_walrus_key() -> None:
         (key := "run")
         getattr(asyncio,key)(work())
         """)
+
+
+def test_local_table() -> None:
+    assert "CG-037" in findings("""
+        handlers = {"go": asyncio.run, "stay": service.run}
+        handlers["go"](work())
+        """)

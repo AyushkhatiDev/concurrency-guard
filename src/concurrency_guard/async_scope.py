@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from collections import Counter
 from collections.abc import Iterator
 
@@ -61,6 +62,20 @@ def _canonical(path: str) -> str:
     if path == "asyncio.taskgroups.TaskGroup":
         return "asyncio.TaskGroup"
     return path
+
+
+def table_binding(node: ast.AST, names: dict[str, str]) -> str:
+    """Encode only bounded tables of known callables, never arbitrary expressions."""
+    if not isinstance(node, ast.Dict) or not 1 <= len(node.keys) <= 32:
+        return ""
+    entries = {}
+    for k, v in zip(node.keys, node.values):
+        label = literal_key(k, names) if k is not None else None
+        if label is None:
+            return ""
+        value = qualified(v, names)
+        entries[label] = value if value in _TRACKED else ""
+    return "table:" + json.dumps(entries)
 
 
 def _member(owner: str, field: str) -> str:
@@ -136,6 +151,14 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         left = qualified(expr.body, aliases)
         return left if left and left == qualified(expr.orelse, aliases) else ""
     if isinstance(expr, ast.Subscript):
+        if isinstance(expr.value, ast.Name):
+            binding = aliases.get(expr.value.id, "")
+            if binding.startswith("table:"):
+                entries: dict[str, str] = json.loads(binding[6:])
+                selected = literal_key(expr.slice, aliases)
+                if selected is not None:
+                    return entries.get(selected, "")
+                return ""
         key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
         if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, (ast.List, ast.Tuple)):
             return _consensus(expr.value.elts, aliases)

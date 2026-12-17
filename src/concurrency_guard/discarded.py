@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from typing import Union
 
 from concurrency_guard.async_scope import assignment_value, branch_binding, scope_nodes
+from concurrency_guard.async_scope import table_binding
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -59,6 +60,15 @@ def scoped_statements(
     fall back to bindings proven stable across the entire function.
     """
     direct = set(function.body)
+    # Track local tables only if every read is a direct, non-mutating lookup.
+    tables = {s.targets[0].id for s in function.body if isinstance(s, ast.Assign)
+              and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
+              and isinstance(s.value, ast.Dict)}
+    if tables:
+        reads = {n.value for n in ast.walk(function) if isinstance(n, ast.Subscript)
+                 and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name)}
+        tables.difference_update(n.id for n in ast.walk(function) if isinstance(n, ast.Name)
+                                 and isinstance(n.ctx, ast.Load) and n not in reads)
     current = stable.copy()
     temporary: set[str] = set()
     for stmt in function.body:
@@ -84,6 +94,8 @@ def scoped_statements(
             for slot in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
                 if isinstance(slot, ast.Name):
                     current[slot.id] = value if value.startswith(("asyncio.", "attrgetter:", PREFIX)) or value == "asyncio" else ""
+                    if slot.id in tables and isinstance(stmt.value, ast.Dict):
+                        current[slot.id] = table_binding(stmt.value, current)
                     if current[slot.id] != stable.get(slot.id):
                         temporary.add(slot.id)
                 else:
