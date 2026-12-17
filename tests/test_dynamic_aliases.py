@@ -193,3 +193,11 @@ def test_starred_target() -> None:
         [*start] = [asyncio.run]
         start(work())
         """)
+
+
+def test_dynamic_gather() -> None:
+    assert "CG-031" in findings("""
+        join = getattr(asyncio, "gather")
+        async with AsyncSession() as db:
+            await join(read(db), write(db))
+        """)

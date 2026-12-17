@@ -254,7 +254,7 @@ def _shared_sessions(
             return
         if not isinstance(name, ast.Name):
             return
-        scheduler = qualified(value, aliases) if isinstance(value, (ast.Name, ast.Attribute)) else ""
+        scheduler = qualified(value, aliases) if value is not None else ""
         alias_handle = handles.get(value.id) if isinstance(value, ast.Name) else None
         alias_group = groups.get(value.id) if isinstance(value, ast.Name) else None
         groups.pop(name.id, None)
