@@ -122,7 +122,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 return ""
             return _consensus([*table.values, *expr.args[1:]], aliases)
         factory = qualified(expr.func, aliases)
-        if factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}:
+        if (factory in {"asyncio.get_running_loop", "asyncio.get_event_loop", "asyncio.new_event_loop"}
+                and not expr.args and not expr.keywords):
             return "asyncio.loop"
         if (factory == "operator.attrgetter" and len(expr.args) == 1
                 and not expr.keywords):

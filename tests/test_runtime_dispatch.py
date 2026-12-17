@@ -230,3 +230,9 @@ def test_string_as_method() -> None:
         start = "asyncio.run"
         start(work())
         """)
+
+
+def test_invalid_loop_factory() -> None:
+    assert "CG-037" not in findings("""
+        asyncio.get_running_loop(42).run_forever()
+        """)
