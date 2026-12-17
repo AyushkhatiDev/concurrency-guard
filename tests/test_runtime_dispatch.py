@@ -242,3 +242,9 @@ def test_sequence_key() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, ("pause", "run")[-1])(work())
         """)
+
+
+def test_mapped_key() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, {"start": "run"}["start"])(work())
+        """)

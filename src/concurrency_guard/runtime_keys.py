@@ -72,6 +72,17 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
                 and -len(node.value.elts) <= index < len(node.value.elts)
                 and not any(isinstance(part, ast.Starred) for part in node.value.elts)):
             return _fold(node.value.elts[index], names, depth + 1)
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Dict) and len(node.value.keys) <= 32:
+        lookup = _fold(node.slice, names, depth + 1)
+        if lookup is not None:
+            for label, entry in reversed(list(zip(node.value.keys, node.value.values))):
+                if label is None:
+                    return None
+                name = _fold(label, names, depth + 1)
+                if name is None:
+                    return None
+                if lookup == name:
+                    return _fold(entry, names, depth + 1)
     if isinstance(node, ast.NamedExpr):
         return _fold(node.value, names, depth + 1)
     return None
