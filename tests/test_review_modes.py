@@ -78,3 +78,17 @@ def test_cache_isolation(tmp_path: Path) -> None:
                                           "--cache-dir", str(cache), "--runtime-inputs", str(profile)])
         assert len(json.loads(result.stdout)["findings"]) == count
     assert all(b"private-sample" not in p.read_bytes() for p in cache.rglob("*") if p.is_file())
+
+
+def test_inputs_cannot_downgrade_proof(tmp_path: Path) -> None:
+    source = tmp_path / "app.py"
+    source.write_text('import asyncio\nasync def run(key):\n    if key=="run": getattr(asyncio,key)(work())')
+    profile = tmp_path / "examples.json"
+    entry = {"file": "app.py", "function": "run", "parameters": {"key": ["sleep"]}}
+    profile.write_text(json.dumps({"version": 1, "inputs": [entry]}))
+    args = ["scan", str(source), "--format", "json", "--no-cache"]
+    runner = CliRunner()
+    before = runner.invoke(app, args)
+    after = runner.invoke(app, [*args, "--runtime-inputs", str(profile)])
+    assert before.exit_code == after.exit_code == 1
+    assert json.loads(before.stdout)["findings"] == json.loads(after.stdout)["findings"]
