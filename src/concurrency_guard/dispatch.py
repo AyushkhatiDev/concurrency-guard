@@ -97,8 +97,8 @@ class Analysis:
     limited: bool = False
     depth: int = 0
     review: bool = False
-    sources: dict[str, ast.AST] = field(default_factory=dict)
-    evidence: dict[ast.Call, ast.AST] = field(default_factory=dict)
+    sources: dict[str, ast.stmt] = field(default_factory=dict)
+    evidence: dict[ast.Call, ast.stmt] = field(default_factory=dict)
 
     def seed(self) -> State:
         state = State()
@@ -339,7 +339,8 @@ class Analysis:
         if (options & RUNNERS and isinstance(self.function, ast.AsyncFunctionDef)) or (options & LAUNCHERS and isinstance(self.parents.get(call), ast.Expr)):
             self.candidates[call] = options
             for part in ast.walk(target):
-                if isinstance(part, ast.Name) and part.id in self.sources:
+                if (isinstance(part, ast.Name) and part.id in self.sources
+                        and self.sources[part.id].lineno <= call.lineno):
                     self.evidence[call] = self.sources[part.id]
                     break
 
