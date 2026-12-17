@@ -330,3 +330,12 @@ def test_session_sharing() -> None:
         async with AsyncSession() as db:
             await getattr(asyncio,key)(read(db), write(db))
         """)
+
+
+def test_reused_coroutine() -> None:
+    assert "CG-036" in findings("""
+        c = work()
+        key = "shi" + "eld"
+        await getattr(asyncio, key)(c)
+        await c
+        """)
