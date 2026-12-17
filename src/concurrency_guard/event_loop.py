@@ -51,16 +51,7 @@ def nested_runs(function: ast.AsyncFunctionDef, names: dict[str, str]) -> Iterat
 
 
 def _enters_loop(call: ast.Call, names: dict[str, str]) -> bool:
-    if qualified(call.func, names) in {
+    return qualified(call.func, names) in {
         "asyncio.run", "asyncio.runners.run", "asyncio.loop.run_until_complete",
         "asyncio.loop.run_forever", "asyncio.Runner.instance.run",
-    }:
-        return True
-    if not isinstance(call.func, ast.Attribute) or not isinstance(call.func.value, ast.Call):
-        return False
-    factory = qualified(call.func.value.func, names)
-    if factory == "asyncio.Runner":
-        return call.func.attr == "run"
-    return factory in {"asyncio.get_running_loop", "asyncio.get_event_loop"} and call.func.attr in {
-        "run_forever", "run_until_complete",
     }

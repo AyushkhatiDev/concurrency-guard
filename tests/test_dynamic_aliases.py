@@ -232,3 +232,9 @@ def test_keyword_future() -> None:
     assert "CG-026" in findings("""
         asyncio.ensure_future(coro_or_future=work())
         """)
+
+
+def test_inline_dynamic() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio.get_running_loop(), "run_forever")()
+        """)
