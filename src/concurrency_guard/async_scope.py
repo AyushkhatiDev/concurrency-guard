@@ -88,6 +88,12 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         return left if left and left == qualified(expr.orelse, aliases) else ""
     if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Constant):
         key = expr.slice.value
+        if isinstance(expr.value, ast.Dict) and isinstance(key, str):
+            for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
+                if not isinstance(k, ast.Constant):
+                    return ""
+                if k.value == key:
+                    return qualified(value, aliases)
         if (isinstance(expr.value, (ast.List, ast.Tuple)) and type(key) is int
                 and 0 <= key < len(expr.value.elts)
                 and not any(isinstance(v, ast.Starred) for v in expr.value.elts)):

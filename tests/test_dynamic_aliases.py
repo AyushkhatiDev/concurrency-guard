@@ -164,3 +164,9 @@ def test_index() -> None:
     assert "CG-037" in findings("""
         (service.run, asyncio.run)[1](work())
         """)
+
+
+def test_dispatch() -> None:
+    assert "CG-037" in findings("""
+        {"go": service.run, "go": asyncio.run}["go"](work())
+        """)
