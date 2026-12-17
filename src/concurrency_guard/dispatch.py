@@ -46,6 +46,13 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if isinstance(test, ast.Constant):
         state.reachable &= bool(test.value) == truth
         return
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        narrow(test.operand, state, not truth)
+        return
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) == truth:
+        for part in test.values:
+            narrow(part, state, truth)
+        return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
