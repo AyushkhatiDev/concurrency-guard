@@ -372,3 +372,9 @@ def test_non_asyncio_owner() -> None:
         from operator import attrgetter
         attrgetter("create_task")(manager)(work())
         """)
+
+
+def test_literal_attribute_is_not_path() -> None:
+    assert "CG-037" not in findings("""
+        getattr(asyncio, "loop.run_forever")()
+        """)
