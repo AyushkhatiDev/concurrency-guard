@@ -166,3 +166,8 @@ def test_branch_budget(caplog: pytest.LogCaptureFixture) -> None:
 @pytest.mark.parametrize("field", ['f"{key}_task"', 'key + "_task"'])
 def test_dynamic_fragments(field: str) -> None:
     assert rules(f'if key == "create": getattr(asyncio, {field})(work())') == {"CG-026"}
+
+
+@pytest.mark.parametrize("template", ["False and {}", "True or {}", "{} if False else None"])
+def test_dead_review(template: str) -> None:
+    assert not rules(template.format('{"go":asyncio.run, "stay":safe}[key](work())'), True)

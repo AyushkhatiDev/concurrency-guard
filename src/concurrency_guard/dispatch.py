@@ -353,6 +353,15 @@ class Analysis:
             expr = pending.pop()
             if isinstance(expr, (ast.Lambda, ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp)):
                 continue
+            if isinstance(expr, ast.BoolOp):
+                for operand in expr.values:
+                    pending.append(operand)
+                    if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(expr.op, ast.Or):
+                        break
+                continue
+            if isinstance(expr, ast.IfExp) and isinstance(expr.test, ast.Constant):
+                pending.append(expr.body if expr.test.value else expr.orelse)
+                continue
             if isinstance(expr, ast.NamedExpr) and isinstance(expr.target, ast.Name):
                 self.forget(state, expr.target.id)
             if isinstance(expr, ast.Call):
