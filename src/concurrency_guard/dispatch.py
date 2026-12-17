@@ -120,6 +120,10 @@ class Analysis:
             narrow(expr.test, no, False)
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
+        if isinstance(expr, ast.Subscript):
+            entries = self.table(expr.value, state)
+            if entries is not None:
+                return self.lookup(entries, expr.slice, state)
         literal = literal_key(expr, self.names)
         if literal is not None:
             return frozenset({PREFIX + literal})
