@@ -63,6 +63,16 @@ def _canonical(path: str) -> str:
     return path
 
 
+def _consensus(items: list[ast.expr], names: dict[str, str]) -> str:
+    """Only infer a successful lookup if every possible target agrees."""
+    if not items or len(items) > 32:
+        return ""
+    first = qualified(items[0], names)
+    if first in _TRACKED and all(qualified(item, names) == first for item in items[1:]):
+        return first
+    return ""
+
+
 def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(expr, ast.Name):
         return _canonical(aliases.get(expr.id, expr.id))
@@ -101,6 +111,8 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
         return left if left and left == qualified(expr.orelse, aliases) else ""
     if isinstance(expr, ast.Subscript):
         key = expr.slice.value if isinstance(expr.slice, ast.Constant) else literal_key(expr.slice, aliases)
+        if isinstance(expr.slice, ast.Name) and key is None and isinstance(expr.value, ast.Dict):
+            return _consensus(expr.value.values, aliases)
         if isinstance(expr.value, ast.Dict) and isinstance(key, str):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
                 field_name = literal_key(k, aliases) if k is not None else None

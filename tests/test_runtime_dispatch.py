@@ -131,3 +131,9 @@ def test_negative() -> None:
     assert "CG-037" in findings("""
         (other, asyncio.run)[-1](work())
         """)
+
+
+def test_uniform() -> None:
+    assert "CG-037" in findings("""
+        {"a": asyncio.run, "b": getattr(asyncio, "run")}[choice](work())
+        """)
