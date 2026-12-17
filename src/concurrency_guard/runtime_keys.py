@@ -46,6 +46,9 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         if not node.args and node.func.attr == "lower":
             normalized = text.lower()
             return normalized if len(normalized) <= MAX_KEY else None
+        if not node.args and node.func.attr == "strip":
+            normalized = text.strip()
+            return normalized if len(normalized) <= MAX_KEY else None
         if node.func.attr == "join" and len(node.args) == 1 and isinstance(node.args[0], (ast.Tuple, ast.List)):
             if len(node.args[0].elts) > 32:
                 return None

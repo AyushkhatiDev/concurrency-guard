@@ -73,3 +73,9 @@ def test_lower_key() -> None:
     assert "CG-037" in findings("""
         getattr(asyncio, "RUN".lower())(work())
         """)
+
+
+def test_strip_key() -> None:
+    assert "CG-037" in findings("""
+        getattr(asyncio, " run ".strip())(work())
+        """)
