@@ -73,8 +73,6 @@ async def example():
 
 Call `fetch()` again if the operation should run twice. To run it once and share the result, keep the result or create a task with `asyncio.create_task(fetch())` and await that task. The fixer leaves this scheduling choice to you. Run `cguard explain CG-036` for examples. Dynamic factories and unknown awaitables may require manual review.
 
-### Avoid starting a second event loop
-
 ### Async aliases and dynamic dispatch
 
 The scanner follows known asyncio operations through module copies, saved methods, annotated assignments, tuple unpacking, and literal attribute lookups. For example, this discarded task is reported by CG-026.
@@ -82,12 +80,14 @@ The scanner follows known asyncio operations through module copies, saved method
 ```python
 import asyncio
 
-async def start():
+async def start(refresh):
     launch = getattr(asyncio, "create_task")
     launch(refresh())
 ```
 
 Keep the task and await it, or use a TaskGroup to own its lifetime. For CG-026 and CG-037 the scanner tracks straight-line reassignments. Unknown runtime keys, ambiguous branch targets, and arbitrary wrappers can still hide a call. The scanner does not execute lookup code.
+
+### Avoid starting a second event loop
 
 CG-037 flags synchronous loop entry inside an async function. For example, `return asyncio.run(fetch())` can raise `RuntimeError` when a loop is already running. Use `return await fetch()` to run the operation on the current loop. Run `cguard explain CG-037` for a paired example.
 
