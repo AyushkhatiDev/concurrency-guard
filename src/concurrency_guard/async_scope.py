@@ -28,6 +28,7 @@ _TRACKED = {
     "asyncio.gather",
     "asyncio.loop",
     "asyncio.run",
+    "asyncio.get_running_loop",
     "asyncio",
     "asyncio.shield",
     "asyncio.wait_for",

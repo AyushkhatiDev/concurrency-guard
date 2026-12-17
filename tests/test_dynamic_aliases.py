@@ -29,3 +29,10 @@ def test_annotated() -> None:
         launch: object = asyncio.create_task
         launch(work())
         """)
+
+
+def test_factory_copy() -> None:
+    assert "CG-037" in findings("""
+        current = asyncio.get_running_loop
+        current().run_forever()
+        """)
