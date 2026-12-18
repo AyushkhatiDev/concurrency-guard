@@ -299,3 +299,12 @@ def test_unbound_random() -> None:
         async def close(): pass
         atexit.register(random.choice([safe,close]))
         """, review=True) == set()
+
+
+def test_choice_alias() -> None:
+    assert findings("""
+        import atexit
+        from random import choice as pick
+        async def close(): pass
+        atexit.register(pick([safe,close]))
+        """, review=True) == {'CG-042'}
