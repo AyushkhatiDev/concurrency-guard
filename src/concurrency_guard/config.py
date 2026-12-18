@@ -63,6 +63,7 @@ class CGuardConfig:
     plugins: list[str] = field(default_factory=list)
     allow_plugins: bool = False
     config_source: Optional[Path] = None
+    sync_callbacks: dict[str, Union[int, str]] = field(default_factory=dict)
     review_dispatch: bool = False
     runtime_examples: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
@@ -83,6 +84,7 @@ class CGuardConfig:
             "cache": self.cache,
             "cross_file": self.cross_file,
             "baseline": self.baseline,
+            "sync_callbacks": self.sync_callbacks,
             "review_dispatch": self.review_dispatch,
             "examples_digest": hashlib.sha256(
                 json.dumps(self.runtime_examples, sort_keys=True).encode()
