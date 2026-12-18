@@ -156,7 +156,23 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Short literal lists and tuples of up to 32 items are analyzed in order, including key and callback pairs. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 256 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 256-iteration budget. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+
+### Check third-party callback contracts in v4.11.0
+
+CG-041 reports a known local coroutine function passed to a synchronous registration API. Built-in checks include SQLAlchemy event.listen, Requests response hooks, atexit.register, signal.signal, weakref.finalize, threading.Timer and threading.Thread. CG-040 also checks add_done_callback on recognized asyncio tasks and futures.
+
+For an application-specific library, declare the callback position or keyword in pyproject.toml. Only declare APIs that invoke callbacks synchronously.
+
+~~~toml
+[tool.cguard.sync_callbacks]
+"vendor.events.subscribe" = 1
+"vendor.jobs.register" = "handler"
+~~~
+
+The first entry checks the second positional argument of *subscribe(topic, callback)*. The second checks *register(handler=callback)*. The scanner follows import aliases without loading the vendor library. Decorated handlers and unknown wrappers can remain unresolved. Run *cguard explain CG-041* for manual guidance.
+
+Direct calls to simple local or imported setup helpers can now update known dictionary slots. Earlier findings survive a later escape to unknown code. If the mapping could have changed, use *--review-dispatch* to inspect previously known risky targets. Unknown code can install new targets the scanner cannot predict.
 
 ### Avoid starting a second event loop
 
