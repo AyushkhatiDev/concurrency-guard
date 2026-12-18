@@ -164,7 +164,7 @@ def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
     return required <= supplied
 
 
-def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
+def coroutine_scopes(module: ast.Module, callbacks: dict[ast.Name, ast.AsyncFunctionDef] | None = None) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
     externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
@@ -212,6 +212,9 @@ def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call,
                             available_after[target_name.id] = stmt.lineno
         calls = {}
         for expr in local:
+            if (callbacks is not None and isinstance(expr, ast.Name) and isinstance(expr.ctx, ast.Load)
+                    and expr.id in visible and available_after.get(expr.id, 0) < expr.lineno):
+                callbacks[expr] = visible[expr.id]
             if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
                 target = visible.get(expr.func.id)
                 if target and available_after.get(expr.func.id, 0) < expr.lineno and accepts_arguments(expr, target):
