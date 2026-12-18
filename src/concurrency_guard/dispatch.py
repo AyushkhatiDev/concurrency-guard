@@ -236,7 +236,7 @@ class Analysis:
         if len(node.keys) > MAX_VALUES:
             self.limit()
             return None
-        entries = {}
+        entries: dict[str, Values] = {}
         for key, value in zip(node.keys, node.values):
             if key is None:
                 expansion = self.table(value, state)
@@ -331,23 +331,23 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
-            if isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List)):
-                if (len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
+            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List))
+                    and len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
                         and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
                         and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
-                    items = [self.resolve(v, state) for v in stmt.iter.elts]
-                    for item in items:
-                        self.states += 1
-                        if self.states > MAX_STATES:
-                            self.limit()
-                            break
-                        self.forget(state, stmt.target.id)
-                        state.values[stmt.target.id] = item
-                        state = self.block(stmt.body, state)
-                        if not state.reachable:
-                            break
-                    state = self.block(stmt.orelse, state)
-                    continue
+                items = [self.resolve(v, state) for v in stmt.iter.elts]
+                for iteration in items:
+                    self.states += 1
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
+                    self.forget(state, stmt.target.id)
+                    state.values[stmt.target.id] = iteration
+                    state = self.block(stmt.body, state)
+                    if not state.reachable:
+                        break
+                state = self.block(stmt.orelse, state)
+                continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 if isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                     state = self.block(stmt.orelse, state)
@@ -472,9 +472,9 @@ class Analysis:
         for child in ast.walk(stmt):
             if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                 self.forget(state, child.id)
-            if isinstance(child, ast.Subscript) and isinstance(child.ctx, (ast.Store, ast.Del)):
-                if isinstance(child.value, ast.Name):
-                    state.tables.pop(child.value.id, None)
+            if (isinstance(child, ast.Subscript) and isinstance(child.ctx, (ast.Store, ast.Del))
+                    and isinstance(child.value, ast.Name)):
+                state.tables.pop(child.value.id, None)
             if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
                 state.tables.pop(child.value.id, None)
 
