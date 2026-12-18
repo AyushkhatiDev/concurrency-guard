@@ -184,3 +184,14 @@ def test_async_writer() -> None:
         install(d)
         d["go"](work())
         """) == {'CG-035'}
+
+
+def test_unsupported_writer_suffix() -> None:
+    assert findings("""
+        def install(routes):
+            routes["go"]=asyncio.run
+            configure(routes)
+        d={}
+        install(d)
+        d["go"](work())
+        """) == set()
