@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
+from concurrency_guard.iterations import static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -271,6 +272,13 @@ class Analysis:
         return frozenset().union(*matches) if matches else UNKNOWN
 
     def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
+        sequence = static_range(stmt.iter, self.names)
+        if sequence is not None and isinstance(stmt.target, ast.Name):
+            if sequence[MAX_ITERATIONS:] == range(0) and not any(
+                isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
+            ):
+                return [{stmt.target.id: frozenset({f"scalar:{i}"})} for i in sequence]
+            return None
         if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
             return None
         if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):

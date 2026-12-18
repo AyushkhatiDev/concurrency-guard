@@ -1,0 +1,24 @@
+"""Small deterministic iterable adapters. No user code is evaluated."""
+from __future__ import annotations
+
+import ast
+
+
+def integer(node: ast.expr) -> int | None:
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return int(node.value)
+    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
+            and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int):
+        return -int(node.operand.value)
+    return None
+
+
+def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
+    if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
+            or names.get(expr.func.id, expr.func.id) not in {"range", "builtins.range"}
+            or expr.keywords or not 1 <= len(expr.args) <= 3):
+        return None
+    args = [integer(a) for a in expr.args]
+    if any(a is None for a in args) or len(args) == 3 and args[2] == 0:
+        return None
+    return range(*(a for a in args if a is not None))

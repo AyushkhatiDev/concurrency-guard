@@ -26,3 +26,10 @@ def test_registration_matrix() -> None:
     literal = ", ".join(f'("{k}", {v})' for k, v in rows)
     body = f'd={{}}\nfor key, fn in [{literal}]: d[key]=fn\nd["go"](work())'
     assert findings(body) == {"CG-037"}
+
+
+def test_range_reverse() -> None:
+    assert findings("""
+        for i in range(40, -1, -1): pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
