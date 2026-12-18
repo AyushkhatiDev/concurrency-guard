@@ -165,3 +165,12 @@ def test_reverse_span() -> None:
         for i in reversed(range(6000)): pass
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_exclusive_chain() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(3):
+            if 2 < i < 5: key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
