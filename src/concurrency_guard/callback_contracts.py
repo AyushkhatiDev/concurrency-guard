@@ -66,8 +66,10 @@ def sync_hooks(
                             break
                         if label.value != "response":
                             continue
-                        if isinstance(hook, ast.Name) and hook in definitions:
-                            yield node, definitions[hook]
+                        for member in hook.elts if isinstance(hook, (ast.List, ast.Tuple)) else [hook]:
+                            if isinstance(member, ast.Name) and member in definitions:
+                                yield node, definitions[member]
+                                break
                         break
             for selector in selectors:
                 value = argument(node, selector)
