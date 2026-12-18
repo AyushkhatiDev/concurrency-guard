@@ -284,3 +284,10 @@ def test_unknown_receiver_no_string_proof() -> None:
     assert findings("""
         getattr(asyncio,service.strip().lower())(work())
         """) == set()
+
+
+def test_unsupported_strip_arguments() -> None:
+    assert findings("""
+        key='run'
+        getattr(asyncio,key.strip('r'))(work())
+        """) == set()
