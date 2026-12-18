@@ -331,3 +331,11 @@ def test_keyword_sqlalchemy() -> None:
         async def fn(a,b): pass
         bind(target=engine,identifier="connect",fn=fn)
         """) == {'CG-041'}
+
+
+def test_starred_handler() -> None:
+    assert findings("""
+        from sqlalchemy.event import listen
+        async def fn(a,b): pass
+        listen(*args,fn)
+        """) == set()
