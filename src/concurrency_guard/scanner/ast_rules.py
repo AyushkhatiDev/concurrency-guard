@@ -2961,7 +2961,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         dynamic = any(
                 isinstance(n, ast.Call) and isinstance(n.func, (ast.Call, ast.Subscript, ast.IfExp))
                 or isinstance(n, (ast.For, ast.AsyncFor, ast.While))
-                or isinstance(n, ast.Attribute) and n.attr == "get"
+                or isinstance(n, ast.Attribute) and n.attr in {"get", "run", "run_until_complete"}
                 or isinstance(n, ast.Name) and n.id == "getattr"
                 or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)
                 or isinstance(n, ast.Assign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))

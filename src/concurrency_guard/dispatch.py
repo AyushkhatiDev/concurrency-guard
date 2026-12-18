@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union, cast
 
-from concurrency_guard.async_scope import _TRACKED, _member, qualified, stable_names
+from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -443,13 +443,60 @@ class Analysis:
                 self.record(expr, state)
             pending.extend(child for child in ast.iter_child_nodes(expr) if not isinstance(child, ast.stmt))
 
+    def invoked_parameter(self, call: ast.Call, state: State) -> Values | None:
+        """Prove a direct same-thread invocation in a small local wrapper."""
+        if not isinstance(call.func, ast.Name) or call.func.id in state.values:
+            return None
+        name = call.func.id
+        params = self.function.args
+        if any(p and p.arg == name for p in [*params.args, *params.posonlyargs, *params.kwonlyargs,
+                                               params.vararg, params.kwarg]):
+            return None
+        nodes = list(scope_nodes(self.function))
+        definitions = [n for n in self.function.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if not definitions:
+            nodes = list(scope_nodes(self.module))
+            definitions = [n for n in self.module.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if len(definitions) != 1:
+            return None
+        fn = definitions[0]
+        if (fn.decorator_list or len(fn.body) != 1 or fn.args.vararg or fn.args.kwarg
+                or fn.args.kwonlyargs or call.keywords or len(call.args) != len(fn.args.args)
+                or fn.args.posonlyargs or any(isinstance(a, ast.Starred) for a in call.args)):
+            return None
+        for node in nodes:
+            if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+                return None
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                    (a.asname or a.name) == name for a in node.names):
+                return None
+        body = fn.body[0]
+        if not isinstance(body, (ast.Return, ast.Expr)) or not isinstance(body.value, ast.Call):
+            return None
+        invoked = body.value
+        if not isinstance(invoked.func, ast.Name) or len(invoked.args) != 1 or invoked.keywords:
+            return None
+        for arg, supplied in zip(fn.args.args, call.args):
+            if arg.arg == invoked.func.id:
+                options = self.resolve(supplied, state)
+                if options & (RUNNERS - {"asyncio.loop.run_forever"}):
+                    return options
+        return None
+
     def record(self, call: ast.Call, state: State) -> None:
         target = call.func
         if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
             return
+        forwarded = None
         if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
-            return
-        options = self.resolve(target, state) | self.observations.get(call, frozenset())
+            if not call.args or not any(isinstance(arg, (ast.Name, ast.Attribute)) for arg in call.args):
+                return
+            if not any(self.resolve(arg, state) & RUNNERS for arg in call.args):
+                return
+            forwarded = self.invoked_parameter(call, state)
+            if forwarded is None:
+                return
+        options = (forwarded or self.resolve(target, state)) | self.observations.get(call, frozenset())
         self.observations[call] = options
         if len(options) > MAX_VALUES:
             self.limit()
