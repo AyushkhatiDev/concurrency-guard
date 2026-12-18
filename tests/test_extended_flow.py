@@ -175,3 +175,12 @@ def test_decorated_writer() -> None:
         install(d)
         d["go"](work())
         """) == set()
+
+
+def test_async_writer() -> None:
+    assert findings("""
+        async def install(routes): routes["go"]=asyncio.run
+        d={}
+        install(d)
+        d["go"](work())
+        """) == {'CG-035'}
