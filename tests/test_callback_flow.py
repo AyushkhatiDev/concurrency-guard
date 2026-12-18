@@ -391,3 +391,11 @@ def test_sync_callback() -> None:
         def work(): pass
         asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_decorated() -> None:
+    assert findings("""
+        @decorate
+        async def work(): pass
+        asyncio.get_running_loop().call_soon(work)
+        """) == set()
