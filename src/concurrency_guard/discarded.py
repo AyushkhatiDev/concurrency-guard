@@ -12,6 +12,7 @@ from concurrency_guard.async_scope import (
     scope_nodes,
     table_binding,
 )
+from concurrency_guard.iterations import static_range
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -36,32 +37,33 @@ def empty_iterable(expr: ast.expr) -> bool:
             or isinstance(expr, ast.Constant) and expr.value in ("", b""))
 
 
-def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+def reachable_statements(body: list[ast.stmt], names: dict[str, str] | None = None) -> Iterator[ast.stmt]:
     for stmt in body:
         yield stmt
         if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
             return
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
-        if isinstance(stmt, ast.For) and empty_iterable(stmt.iter):
-            yield from reachable_statements(stmt.orelse)
+        if isinstance(stmt, ast.For) and (empty_iterable(stmt.iter) or (
+                names is not None and static_range(stmt.iter, names) == range(0))):
+            yield from reachable_statements(stmt.orelse, names)
             if _exits(stmt.orelse):
                 return
             continue
         if (isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant)
                 and (isinstance(stmt, ast.If) or not stmt.test.value)):
             selected = stmt.body if stmt.test.value else stmt.orelse
-            yield from reachable_statements(selected)
+            yield from reachable_statements(selected, names)
             if _exits(selected):
                 return
             continue
         for _, field in ast.iter_fields(stmt):
             if isinstance(field, list) and field:
                 if isinstance(field[0], ast.stmt):
-                    yield from reachable_statements(field)
+                    yield from reachable_statements(field, names)
                 elif isinstance(field[0], (ast.ExceptHandler, getattr(ast, "match_case", ast.ExceptHandler))):
                     for clause in field:
-                        yield from reachable_statements(clause.body)
+                        yield from reachable_statements(clause.body, names)
         if isinstance(stmt, ast.If) and _exits(stmt.body) and _exits(stmt.orelse):
             return
 
@@ -92,7 +94,7 @@ def scoped_statements(
                 if isinstance(slot, ast.Name):
                     current[slot.id] = ""
     joined: tuple[str, str] | None = None
-    for stmt in reachable_statements(function.body):
+    for stmt in reachable_statements(function.body, stable):
         if stmt not in direct:
             yield stmt, current
             continue

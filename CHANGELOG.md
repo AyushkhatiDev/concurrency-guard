@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.11.0
+
+- Add CG-041 for synchronous third-party hooks and configurable callback positions. Extend CG-040 to recognized task and future completion callbacks.
+- Follow simple external dictionary writers while treating unverified changes as advisory. Keep findings that precede an escape.
+- Simulate up to 256 ordered iterations and table entries. Handle signed ranges, enumerate, zip and reversed, and skip empty built-in ranges.
+
 ## 4.10.0
 
 - Add CG-040 for incompatible asyncio callbacks, with source and registration evidence and manual scheduling guidance.

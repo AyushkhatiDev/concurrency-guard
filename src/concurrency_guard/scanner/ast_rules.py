@@ -21,6 +21,7 @@ from concurrency_guard.async_rules import (
     swallowed_cancellation,
 )
 from concurrency_guard.async_scope import qualified, scope_nodes, stable_names
+from concurrency_guard.callback_contracts import sync_hooks
 from concurrency_guard.callbacks import invalid_callbacks
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
@@ -902,6 +903,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                           "Await the call or explicitly schedule and manage the task.",
                           evidence=[EvidenceStep(self.filename, definition.lineno, definition.col_offset, "Coroutine definition"),
                                     EvidenceStep(self.filename, call.lineno, call.col_offset, "Discarded call")])
+        self._check_hooks(node, self.asyncio_aliases)
         if not self.function_summaries:
             self.function_summaries = analyze_module_functions(node, custom_lock_names=self.custom_lock_names)
         for statement in node.body:
@@ -2694,6 +2696,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         hint,
                     )
 
+    def _check_hooks(self, scope: Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef],
+                     names: dict[str, str]) -> None:
+        caller = "<module>" if isinstance(scope, ast.Module) else scope.name
+        for site, fn in sync_hooks(scope, names, self.callback_defs, getattr(self.config, "sync_callbacks", {})):
+            self._add("CG-041", site, caller, "A synchronous hook receives a native coroutine function.",
+                      "Use a synchronous handler or an API that awaits async callbacks.",
+                      evidence=[EvidenceStep(self.filename, fn.lineno, fn.col_offset, "Coroutine definition"),
+                                EvidenceStep(self.filename, site.lineno, site.col_offset, "Synchronous registration")])
+
     def _check_cg_026(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> None:
         """Rule CG-026: Unreferenced / Orphan Asyncio Background Task (Fire-and-Forget Task Race).
 
@@ -2707,6 +2718,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             for child in scope_nodes(node)
         )
         stable = self._async_names(node)
+        self._check_hooks(node, stable)
         for site, source, reason in invalid_callbacks(node, stable, self.callback_defs):
             self._add("CG-040", site, node.name, reason,
                       "Schedule coroutine work on the active loop and retain the task until completion.",

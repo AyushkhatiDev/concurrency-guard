@@ -1,0 +1,91 @@
+"""Synchronous registration APIs recognized by import identity."""
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from typing import Union
+
+from concurrency_guard.async_scope import qualified
+from concurrency_guard.discarded import reachable_statements, scoped_statements
+
+Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
+Selector = Union[str, int]
+REQUESTS = {f"requests.{prefix}{method}" for prefix in ("", "api.")
+            for method in ("request", "get", "post", "put", "patch", "delete", "head", "options")}
+CONTRACTS: dict[str, tuple[Selector, ...]] = {
+    "signal.signal": (1, "handler"),
+    "weakref.finalize": (1,),
+    "threading.Timer": (1, "function"),
+    "threading.Thread": (1, "target"),
+    "atexit.register": (0,),
+    "sqlalchemy.event.listen": (2, "fn"),
+    "sqlalchemy.event.api.listen": (2, "fn"),
+}
+
+
+def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
+    if isinstance(selector, int):
+        if len(call.args) <= selector or any(isinstance(a, ast.Starred) for a in call.args[:selector + 1]):
+            return None
+        return call.args[selector]
+    return next((kw.value for kw in call.keywords if kw.arg == selector), None)
+
+
+def sync_hooks(
+    scope: Scope, names: dict[str, str], definitions: dict[ast.Name, ast.AsyncFunctionDef],
+    custom: dict[str, Selector],
+) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    if not definitions:
+        return
+    statements = (((s, names) for s in reachable_statements(scope.body, names))
+                  if isinstance(scope, ast.Module) else scoped_statements(scope, names))
+    for stmt, bindings in statements:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        pending = list(ast.iter_child_nodes(stmt))
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.stmt, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.SetComp, ast.DictComp)):
+                continue
+            if isinstance(node, ast.BoolOp):
+                for operand in node.values:
+                    pending.append(operand)
+                    if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(node.op, ast.Or):
+                        break
+                continue
+            if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
+                pending.append(node.body if node.test.value else node.orelse)
+                continue
+            pending.extend(ast.iter_child_nodes(node))
+            if not isinstance(node, ast.Call):
+                continue
+            root = node.func
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if not isinstance(root, ast.Name) or not bindings.get(root.id):
+                continue
+            api = qualified(node.func, bindings)
+            selectors = CONTRACTS.get(api, ())
+            if api in custom:
+                selectors = (*selectors, custom[api])
+            if api in REQUESTS:
+                hooks = argument(node, "hooks")
+                if isinstance(hooks, ast.Dict):
+                    for label, hook in reversed(list(zip(hooks.keys, hooks.values))):
+                        if not isinstance(label, ast.Constant):
+                            break
+                        if label.value != "response":
+                            continue
+                        for member in hook.elts if isinstance(hook, (ast.List, ast.Tuple)) else [hook]:
+                            if isinstance(member, ast.Name) and member in definitions:
+                                yield node, definitions[member]
+                                break
+                        break
+            for selector in selectors:
+                value = argument(node, selector)
+                if (isinstance(value, ast.Call) and qualified(value.func, bindings) == "functools.partial"
+                        and value.args):
+                    value = value.args[0]
+                if isinstance(value, ast.Name) and value in definitions:
+                    yield node, definitions[value]
+                    break

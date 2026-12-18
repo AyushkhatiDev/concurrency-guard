@@ -8,9 +8,12 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
+from concurrency_guard.iterations import integer, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
+MAX_ITERATIONS = 256
+MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
 Values = frozenset[str]
@@ -26,9 +29,10 @@ class State:
     excluded: dict[str, set[str]] = field(default_factory=dict)
     tables: dict[str, dict[str, Values]] = field(default_factory=dict)
     reachable: bool = True
+    escaped: set[str] = field(default_factory=set)
 
     def copy(self) -> State:
-        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable)
+        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable, self.escaped.copy())
 
     def restrict(self, key: str, choices: Values, positive: bool) -> None:
         old = self.values.get(key, UNKNOWN)
@@ -73,7 +77,7 @@ def merge(a: State, b: State) -> State:
         return b
     if not b.reachable:
         return a
-    result = State()
+    result = State(escaped=a.escaped | b.escaped)
     for name in a.values.keys() | b.values.keys():
         result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
     for name in a.excluded.keys() & b.excluded.keys():
@@ -98,6 +102,7 @@ class Analysis:
     candidates: dict[ast.Call, Values] = field(default_factory=dict)
     observations: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
+    iterations: int = 0
     limited: bool = False
     depth: int = 0
     steps: int = 0
@@ -230,22 +235,25 @@ class Analysis:
 
     def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
         if isinstance(node, ast.Name):
-            return state.tables.get(node.id)
+            saved = state.tables.get(node.id)
+            if saved is not None and node.id in state.escaped:
+                return {key: values | UNKNOWN for key, values in saved.items()}
+            return saved
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left, right = self.table(node.left, state), self.table(node.right, state)
-            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_VALUES:
+            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
                 return {**left, **right}
             return None
         if not isinstance(node, ast.Dict):
             return None
-        if len(node.keys) > MAX_VALUES:
+        if len(node.keys) > MAX_ENTRIES:
             self.limit()
             return None
         entries: dict[str, Values] = {}
         for key, value in zip(node.keys, node.values):
             if key is None:
                 expansion = self.table(value, state)
-                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_VALUES:
+                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_ENTRIES:
                     return None
                 entries.update(expansion)
                 continue
@@ -253,7 +261,7 @@ class Analysis:
             if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
                 return None
             entries[next(iter(labels))] = self.resolve(value, state)
-            if len(entries) > MAX_VALUES:
+            if len(entries) > MAX_ENTRIES:
                 self.limit()
                 return None
         return entries
@@ -266,6 +274,79 @@ class Analysis:
         if default is not None and ("" in keys or keys - entries.keys()):
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
+
+    def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
+        if isinstance(stmt.iter, ast.Call) and not stmt.iter.keywords and isinstance(stmt.iter.func, ast.Name):
+            source = stmt.iter
+            api = qualified(source.func, self.names)
+            if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
+                if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
+                    return None
+                if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
+                        and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
+                    left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
+                    if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
+                            and isinstance(source.args[0], (ast.Tuple, ast.List))
+                            and len(source.args[0].elts) <= MAX_ITERATIONS):
+                        start = integer(source.args[1]) if len(source.args) == 2 else 0
+                        if start is not None:
+                            return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
+                                    for i, v in enumerate(source.args[0].elts, start)]
+                    if (api in {"zip", "builtins.zip"} and len(source.args) == 2
+                            and isinstance(source.args[0], (ast.List, ast.Tuple))
+                            and isinstance(source.args[1], (ast.List, ast.Tuple))
+                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= MAX_ITERATIONS):
+                        return [{left: self.resolve(a, state), right: self.resolve(b, state)}
+                                for a, b in zip(source.args[0].elts, source.args[1].elts)]
+                if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
+                        and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
+                        and len(source.args[0].elts) <= MAX_ITERATIONS):
+                    return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
+        sequence = static_range(stmt.iter, self.names)
+        if sequence is not None and isinstance(stmt.target, ast.Name):
+            if sequence[MAX_ITERATIONS:] == range(0) and not any(
+                isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
+            ):
+                return [{stmt.target.id: frozenset({f"scalar:{i}"})} for i in sequence]
+            return None
+        if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
+            return None
+        if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
+            return None
+        if isinstance(stmt.target, ast.Name):
+            return [{stmt.target.id: self.resolve(item, state)} for item in stmt.iter.elts]
+        if not isinstance(stmt.target, (ast.List, ast.Tuple)):
+            return None
+        slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
+        if len(slots) != len(stmt.target.elts):
+            return None
+        rows = []
+        for row in stmt.iter.elts:
+            if not isinstance(row, (ast.List, ast.Tuple)) or len(row.elts) != len(slots):
+                return None
+            rows.append({name: self.resolve(value, state) for name, value in zip(slots, row.elts)})
+        return rows
+
+    def iterate(self, stmt: ast.For, rows: list[dict[str, Values]], state: State) -> State:
+        if self.iterations + len(rows) > MAX_ITERATIONS:
+            self.limit()
+            return state
+        self.iterations += len(rows)
+        for row in rows:
+            for key, value in row.items():
+                self.forget(state, key)
+                state.values[key] = value
+            state = self.block(stmt.body, state)
+            if not state.reachable or self.limited:
+                break
+        if self.limited:
+            # A prefix of a loop cannot establish agreement across all iterations.
+            for site in ast.walk(stmt):
+                if isinstance(site, ast.Call):
+                    self.overrides.pop(f"@{id(site.func)}", None)
+                    self.candidates.pop(site, None)
+            return state
+        return self.block(stmt.orelse, state)
 
     def block(self, body: list[ast.stmt], state: State) -> State:
         for stmt in body:
@@ -351,44 +432,11 @@ class Analysis:
             if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
                 state = self.block(stmt.orelse, state)
                 continue
-            if (isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.List, ast.Tuple))
-                    and isinstance(stmt.iter, (ast.Tuple, ast.List)) and len(stmt.iter.elts) <= MAX_VALUES
-                    and all(isinstance(t, ast.Name) for t in stmt.target.elts)
-                    and not any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt))):
-                slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
-                rows = [[self.resolve(value, state) for value in row.elts] for row in stmt.iter.elts
-                        if isinstance(row, (ast.List, ast.Tuple)) and len(row.elts) == len(slots)]
-                if len(rows) == len(stmt.iter.elts):
-                    for row_values in rows:
-                        self.states += 1
-                        if self.states > MAX_STATES:
-                            self.limit()
-                            break
-                        for field_name, field_value in zip(slots, row_values):
-                            self.forget(state, field_name)
-                            state.values[field_name] = field_value
-                        state = self.block(stmt.body, state)
-                        if not state.reachable:
-                            break
-                    state = self.block(stmt.orelse, state)
+            if isinstance(stmt, ast.For):
+                rows = self.rows(stmt, state)
+                if rows is not None:
+                    state = self.iterate(stmt, rows, state)
                     continue
-            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List))
-                    and len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
-                        and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
-                        and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
-                items = [self.resolve(v, state) for v in stmt.iter.elts]
-                for iteration in items:
-                    self.states += 1
-                    if self.states > MAX_STATES:
-                        self.limit()
-                        break
-                    self.forget(state, stmt.target.id)
-                    state.values[stmt.target.id] = iteration
-                    state = self.block(stmt.body, state)
-                    if not state.reachable:
-                        break
-                state = self.block(stmt.orelse, state)
-                continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 if isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                     state = self.block(stmt.orelse, state)
@@ -416,7 +464,7 @@ class Analysis:
                     and isinstance(stmt.target, ast.Name) and stmt.target.id in state.tables):
                 name = stmt.target.id
                 patch = self.table(stmt.value, state)
-                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_VALUES:
+                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_ENTRIES:
                     state.tables[name].update(patch)
                 else:
                     self.forget(state, name)
@@ -438,6 +486,7 @@ class Analysis:
                         self.sources[slot.id] = stmt
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
+                        state.escaped.discard(slot.id)
                         if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
                             table = self.table(stmt.value, state)
                             if table is not None:
@@ -446,7 +495,7 @@ class Analysis:
                         owner = slot.value.id
                         if owner in state.tables:
                             key = self.label(slot.slice, state)
-                            if len(state.tables[owner]) >= MAX_VALUES and key not in state.tables[owner]:
+                            if len(state.tables[owner]) >= MAX_ENTRIES and key not in state.tables[owner]:
                                 self.limit()
                                 state.tables.pop(owner)
                             elif key is None:
@@ -586,7 +635,89 @@ class Analysis:
             if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
                 state.tables.pop(child.value.id, None)
 
+    def writer(self, call: ast.Call, state: State) -> tuple[ast.FunctionDef, ast.Module] | None:
+        if (not isinstance(call.func, ast.Name) or len(call.args) + len(call.keywords) != 1
+                or any(kw.arg is None for kw in call.keywords)):
+            return None
+        name = call.func.id
+        args = self.function.args
+        if name in state.values or any(p and p.arg == name for p in [
+                *args.args, *args.kwonlyargs, *args.posonlyargs, args.vararg, args.kwarg]):
+            return None
+        module = self.module
+        scope: Union[Function, ast.Module] = self.function
+        definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if not definitions:
+            if self.graph and self.names.get(name):
+                imported = self.graph.resolve_call(Path(self.filename), call)
+                if imported is None:
+                    return None
+                _, path, name = imported
+                if path not in self.graph.module_trees:
+                    return None
+                module = self.graph.module_trees[path]
+            scope = module
+            definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        elif definitions[0].lineno >= call.lineno:
+            return None
+        if len(definitions) != 1:
+            return None
+        fn = definitions[0]
+        if (fn.decorator_list or len(fn.args.args) != 1 or fn.args.kwonlyargs or fn.args.posonlyargs
+                or fn.args.vararg or fn.args.kwarg or len(fn.body) > 32):
+            return None
+        for node in scope_nodes(scope):
+            if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+                return None
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                    (a.asname or a.name) == name for a in node.names):
+                return None
+        return fn, module
+
+    def apply_writer(self, call: ast.Call, owner: str, state: State) -> bool:
+        resolved = self.writer(call, state)
+        if resolved is None:
+            return False
+        fn, module = resolved
+        inherited = stable_names(module, {"asyncio": "asyncio"})
+        if fn in self.function.body:
+            inherited = self.names
+        names = stable_names(fn, inherited)
+        parameter = fn.args.args[0].arg
+        if call.keywords and call.keywords[0].arg != parameter:
+            return False
+        changes = state.tables[owner].copy()
+        for stmt in fn.body:
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                return False
+            slot = stmt.targets[0]
+            if not (isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name)
+                    and slot.value.id == parameter and isinstance(stmt.value, (ast.Name, ast.Attribute))):
+                return False
+            label = literal_key(slot.slice, names)
+            if label is None or any(isinstance(n, ast.Name) and n.id == parameter for n in ast.walk(stmt.value)):
+                return False
+            target = qualified(stmt.value, names)
+            changes[PREFIX + label] = frozenset({target}) if target in _TRACKED else UNKNOWN
+        if len(changes) > MAX_ENTRIES:
+            return False
+        state.tables[owner] = changes
+        return True
+
+    def external_mutation(self, call: ast.Call, owner: str, state: State) -> None:
+        if self.apply_writer(call, owner, state):
+            return
+        if self.review:
+            state.escaped.add(owner)
+        else:
+            state.tables.pop(owner, None)
+
     def mutate(self, call: ast.Call, state: State) -> None:
+        if state.tables:
+            arguments = [*call.args, *(k.value for k in call.keywords)]
+            for arg in arguments:
+                if isinstance(arg, ast.Name) and arg.id in state.tables and self.external_call(arg) is call:
+                    self.external_mutation(call, arg.id, state)
         method = call.func
         if not isinstance(method, ast.Attribute) or not isinstance(method.value, ast.Name):
             return
@@ -604,7 +735,7 @@ class Analysis:
                 for kw in call.keywords:
                     if kw.arg:
                         changes[PREFIX + kw.arg] = self.resolve(kw.value, state)
-                if len(table.keys() | changes.keys()) <= MAX_VALUES:
+                if len(table.keys() | changes.keys()) <= MAX_ENTRIES:
                     table.update(changes)
                     return
                 self.limit()
@@ -615,7 +746,7 @@ class Analysis:
                 return
         if method.attr == "setdefault" and len(call.args) in {1, 2} and not call.keywords:
             key = self.label(call.args[0], state)
-            if key is not None and (key in table or len(table) < MAX_VALUES):
+            if key is not None and (key in table or len(table) < MAX_ENTRIES):
                 table.setdefault(key, self.resolve(call.args[1], state) if len(call.args) == 2 else UNKNOWN)
                 return
         state.tables.pop(name)
@@ -626,10 +757,22 @@ class Analysis:
             return next(iter(keys))
         return None
 
+    def external_call(self, node: ast.Name) -> ast.Call | None:
+        parent = self.parents.get(node)
+        if isinstance(parent, ast.keyword) and parent.arg:
+            parent = self.parents.get(parent)
+        if isinstance(parent, ast.Call) and parent.func is not node:
+            statement = self.parents.get(parent)
+            if isinstance(statement, ast.Expr) and self.parents.get(statement) is self.function:
+                return parent
+        return None
+
     def local_table(self, name: str) -> bool:
         for n in ast.walk(self.function):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
                 parent = self.parents.get(n)
+                if self.external_call(n) is not None:
+                    continue
                 if isinstance(parent, ast.Subscript) and parent.value is n:
                     container = self.parents.get(parent)
                     if not isinstance(parent.ctx, ast.Load) and not (
