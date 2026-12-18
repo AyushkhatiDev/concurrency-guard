@@ -362,3 +362,11 @@ def test_runner_cb() -> None:
     assert findings("""
         asyncio.get_running_loop().call_soon(asyncio.run,work())
         """) == {'CG-040'}
+
+
+def test_saved_soon() -> None:
+    assert findings("""
+        async def work(): pass
+        later=asyncio.get_running_loop().call_later
+        later(1,work)
+        """) == {'CG-040'}
