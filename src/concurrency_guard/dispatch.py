@@ -621,6 +621,14 @@ class Analysis:
         scope: Union[Function, ast.Module] = self.function
         definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
         if not definitions:
+            if self.graph and self.names.get(name):
+                imported = self.graph.resolve_call(Path(self.filename), call)
+                if imported is None:
+                    return None
+                _, path, name = imported
+                if path not in self.graph.module_trees:
+                    return None
+                module = self.graph.module_trees[path]
             scope = module
             definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
         elif definitions[0].lineno >= call.lineno:
