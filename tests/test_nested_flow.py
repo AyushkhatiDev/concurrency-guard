@@ -302,3 +302,12 @@ def test_saved_choice() -> None:
         cb=close if flag else safe
         asyncio.get_running_loop().call_soon(cb)
         """, review=True) == {'CG-042'}
+
+
+def test_typed_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        cb: Handler = close if flag else safe
+        atexit.register(cb)
+        """, review=True) == {'CG-042'}

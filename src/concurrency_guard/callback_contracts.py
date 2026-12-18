@@ -43,13 +43,15 @@ def sync_hooks(
                   if isinstance(scope, ast.Module) else scoped_statements(scope, names))
     previous = {after: before for before, after in zip(scope.body, scope.body[1:])} if review else {}
     for stmt, bindings in statements:
-        prior = previous.get(stmt)
-
-        def choice(expr: ast.expr) -> ast.AsyncFunctionDef | None:
+        def choice(expr: ast.expr, prior: ast.stmt | None = previous.get(stmt), current: ast.stmt = stmt) -> ast.AsyncFunctionDef | None:
             if (isinstance(expr, ast.Name) and isinstance(prior, ast.Assign)
                     and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
                     and prior.targets[0].id == expr.id
-                    and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(stmt))):
+                    and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
+                expr = prior.value
+            elif (isinstance(expr, ast.Name) and isinstance(prior, ast.AnnAssign)
+                  and isinstance(prior.target, ast.Name) and prior.target.id == expr.id
+                  and prior.value is not None and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
                 expr = prior.value
             return possible_handler(expr, definitions)
 
