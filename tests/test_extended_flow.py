@@ -66,3 +66,10 @@ def test_range_excess_bound() -> None:
         for i in range(10**9): pass
         [asyncio.run,safe][i](work())
         """) == set()
+
+
+def test_range_zero_step() -> None:
+    assert findings("""
+        for i in range(0,2,0): pass
+        [asyncio.run,safe][i](work())
+        """) == set()
