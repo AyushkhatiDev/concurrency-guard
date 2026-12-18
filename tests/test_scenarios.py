@@ -111,3 +111,7 @@ def test_return_site_identity(tmp_path: Path) -> None:
 
 def test_awaited_selector(tmp_path: Path) -> None:
     assert return_rules(tmp_path, "await vendor.select()") == ["CG-039"]
+
+
+def test_normalized_return(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "vendor.select().strip().lower()") == ["CG-039"]
