@@ -380,3 +380,10 @@ def test_overwritten_future() -> None:
         t=service
         t.add_done_callback(done)
         """) == set()
+
+
+def test_inline_future() -> None:
+    assert findings("""
+        async def done(f): pass
+        asyncio.get_running_loop().create_future().add_done_callback(done)
+        """) == {'CG-040'}
