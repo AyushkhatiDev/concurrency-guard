@@ -131,10 +131,13 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
     "config": {"worker.mode": ["run"]},
     "request": {"action": ["run"]},
     "cli": {"mode": ["run"]},
+    "mutations": [{"name": "routes", "line": 40, "key": "go", "targets": ["asyncio.run"]}],
     "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
   }]
 }
 ~~~
+
+Use *mutations* when a call like \`configure(routes)\` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are \`asyncio.run\` and \`asyncio.create_task\`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
