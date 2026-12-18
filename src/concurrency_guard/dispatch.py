@@ -772,6 +772,15 @@ class Analysis:
             return
         if self.review:
             state.escaped.add(owner)
+            for change in self.examples.get("mutations", []):
+                if change["line"] == call.lineno and change["name"] == owner:
+                    slot = PREFIX + change["key"]
+                    table = state.tables[owner]
+                    if slot in table or len(table) < MAX_ENTRIES:
+                        table[slot] = table.get(slot, UNKNOWN) | frozenset(change["targets"])
+                        parent = self.parents.get(call)
+                        if isinstance(parent, ast.stmt):
+                            self.sources[owner] = parent
         else:
             state.tables.pop(owner, None)
 
