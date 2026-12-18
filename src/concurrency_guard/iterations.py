@@ -5,6 +5,10 @@ import ast
 
 
 def integer(node: ast.expr) -> int | None:
+    # Very large hexadecimal literals can exceed Python's decimal conversion limit.
+    literal = node.operand if isinstance(node, ast.UnaryOp) else node
+    if isinstance(literal, ast.Constant) and isinstance(literal.value, int) and literal.value.bit_length() > 512:
+        return None
     if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd)
             and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int):
         return int(node.operand.value)

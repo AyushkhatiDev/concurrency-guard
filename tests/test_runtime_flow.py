@@ -308,3 +308,8 @@ def test_choice_alias() -> None:
         async def close(): pass
         atexit.register(pick([safe,close]))
         """, review=True) == {'CG-042'}
+
+
+def test_oversized_hex_range_retains_independent_checks() -> None:
+    value = "0x" + "f" * 5000
+    assert findings(f"for i in range({value}): pass\nasyncio.run(work())") == {"CG-037"}

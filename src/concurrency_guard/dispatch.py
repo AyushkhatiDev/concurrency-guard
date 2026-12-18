@@ -211,6 +211,8 @@ class Analysis:
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
+            if isinstance(expr.value, int) and expr.value.bit_length() > 512:
+                return UNKNOWN
             return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
         if isinstance(expr, ast.IfExp):
             yes, no = state.copy(), state.copy()
