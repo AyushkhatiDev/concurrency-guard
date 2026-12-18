@@ -95,7 +95,7 @@ async def schedule(refresh, choice):
     routes[choice](refresh())  # CG-026 for either successful lookup
 ```
 
-For an unknown key, the scanner checks whether all possible targets agree. Default scans skip conflicting targets and saved tables that may be mutated or passed elsewhere. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
+For an unknown key, the scanner checks whether all possible targets agree. Default scans skip conflicting targets and tables that escape to unknown code. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
 
 ### Review dispatch choices with v4.9.0
 
@@ -138,7 +138,25 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,096 expression steps. It warns when a budget is exceeded. Mutable tables, arbitrary wrappers, loop-carried values and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,096 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+
+### Check callbacks and registration loops in v4.10.0
+
+CG-040 flags an async function passed to a synchronous event-loop callback API. The loop calls the function and leaves the returned coroutine unawaited. It also flags attempts to start another loop from these callbacks.
+
+~~~python
+import asyncio
+
+async def refresh():
+    await asyncio.sleep(0)
+
+async def main():
+    asyncio.get_running_loop().call_soon(refresh)  # CG-040
+~~~
+
+If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
+
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Short literal lists and tuples of up to 32 items are analyzed in order, including key and callback pairs. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
 ### Avoid starting a second event loop
 
