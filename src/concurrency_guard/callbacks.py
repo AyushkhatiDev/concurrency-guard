@@ -25,6 +25,15 @@ def invalid_callbacks(
             if isinstance(expr, (ast.stmt, ast.Lambda, ast.comprehension, ast.GeneratorExp,
                                  ast.ListComp, ast.DictComp, ast.SetComp)):
                 continue
+            if isinstance(expr, ast.BoolOp):
+                for part in expr.values:
+                    pending.append(part)
+                    if isinstance(part, ast.Constant) and bool(part.value) == isinstance(expr.op, ast.Or):
+                        break
+                continue
+            if isinstance(expr, ast.IfExp) and isinstance(expr.test, ast.Constant):
+                pending.append(expr.body if expr.test.value else expr.orelse)
+                continue
             pending.extend(ast.iter_child_nodes(expr))
             if not isinstance(expr, ast.Call):
                 continue

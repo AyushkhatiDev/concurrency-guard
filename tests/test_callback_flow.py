@@ -370,3 +370,10 @@ def test_saved_soon() -> None:
         later=asyncio.get_running_loop().call_later
         later(1,work)
         """) == {'CG-040'}
+
+
+def test_short_circuit() -> None:
+    assert findings("""
+        async def work(): pass
+        False and asyncio.get_running_loop().call_soon(work)
+        """) == set()
