@@ -297,3 +297,11 @@ def test_continue_guard() -> None:
             if key!="run": continue
             getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_else_assign() -> None:
+    assert findings("""
+        for k in []: pass
+        else: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
