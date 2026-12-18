@@ -29,9 +29,10 @@ class State:
     excluded: dict[str, set[str]] = field(default_factory=dict)
     tables: dict[str, dict[str, Values]] = field(default_factory=dict)
     reachable: bool = True
+    escaped: set[str] = field(default_factory=set)
 
     def copy(self) -> State:
-        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable)
+        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable, self.escaped.copy())
 
     def restrict(self, key: str, choices: Values, positive: bool) -> None:
         old = self.values.get(key, UNKNOWN)
@@ -76,7 +77,7 @@ def merge(a: State, b: State) -> State:
         return b
     if not b.reachable:
         return a
-    result = State()
+    result = State(escaped=a.escaped | b.escaped)
     for name in a.values.keys() | b.values.keys():
         result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
     for name in a.excluded.keys() & b.excluded.keys():
@@ -234,7 +235,10 @@ class Analysis:
 
     def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
         if isinstance(node, ast.Name):
-            return state.tables.get(node.id)
+            entries = state.tables.get(node.id)
+            if entries is not None and node.id in state.escaped:
+                return {key: values | UNKNOWN for key, values in entries.items()}
+            return entries
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left, right = self.table(node.left, state), self.table(node.right, state)
             if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
@@ -456,6 +460,7 @@ class Analysis:
                         self.sources[slot.id] = stmt
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
+                        state.escaped.discard(slot.id)
                         if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
                             table = self.table(stmt.value, state)
                             if table is not None:
@@ -605,7 +610,10 @@ class Analysis:
                 state.tables.pop(child.value.id, None)
 
     def external_mutation(self, call: ast.Call, owner: str, state: State) -> None:
-        state.tables.pop(owner, None)
+        if self.review:
+            state.escaped.add(owner)
+        else:
+            state.tables.pop(owner, None)
 
     def mutate(self, call: ast.Call, state: State) -> None:
         if state.tables:

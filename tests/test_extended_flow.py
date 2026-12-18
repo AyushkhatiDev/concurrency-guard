@@ -97,3 +97,11 @@ def test_after_keyword_escape() -> None:
         external(routes=d)
         d["go"](work())
         """) == set()
+
+
+def test_opaque_review() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        external(d)
+        d["go"](work())
+        """, review=True) == {'CG-038'}
