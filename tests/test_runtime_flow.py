@@ -291,3 +291,11 @@ def test_unsupported_strip_arguments() -> None:
         key='run'
         getattr(asyncio,key.strip('r'))(work())
         """) == set()
+
+
+def test_unbound_random() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(random.choice([safe,close]))
+        """, review=True) == set()

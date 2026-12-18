@@ -6,6 +6,13 @@ import ast
 from concurrency_guard.async_scope import qualified
 
 
+def imported(expr: ast.expr, bindings: dict[str, str], expected: str) -> bool:
+    root = expr
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return isinstance(root, ast.Name) and bool(bindings.get(root.id)) and qualified(expr, bindings) == expected
+
+
 def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
@@ -16,7 +23,7 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
         remaining -= 1
         item = pending.pop()
         if (isinstance(item, ast.Call) and bindings is not None
-                and qualified(item.func, bindings) == "functools.partial" and item.args
+                and imported(item.func, bindings, "functools.partial") and item.args
                 and not isinstance(item.args[0], ast.Starred)):
             pending.append(item.args[0])
         elif isinstance(item, ast.IfExp):
@@ -24,7 +31,7 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
                 pending.append(item.body if item.test.value else item.orelse)
             else:
                 pending.extend([item.orelse, item.body])
-        elif (isinstance(item, ast.Call) and bindings is not None and qualified(item.func, bindings) == "random.choice"
+        elif (isinstance(item, ast.Call) and bindings is not None and imported(item.func, bindings, "random.choice")
               and len(item.args) == 1 and not item.keywords and isinstance(item.args[0], (ast.List, ast.Tuple))
               and len(item.args[0].elts) <= 32 and not any(isinstance(n, ast.Starred) for n in item.args[0].elts)):
             pending.extend(reversed(item.args[0].elts))
