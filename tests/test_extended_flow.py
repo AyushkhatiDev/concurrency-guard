@@ -146,3 +146,13 @@ def test_keyword_writer() -> None:
         install(routes=d)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_captured_shadow() -> None:
+    assert findings("""
+        asyncio=service
+        def install(routes): routes["go"]=asyncio.run
+        d={}
+        install(d)
+        d["go"](work())
+        """) == set()

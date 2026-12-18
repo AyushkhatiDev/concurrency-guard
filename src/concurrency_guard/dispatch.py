@@ -653,7 +653,10 @@ class Analysis:
         if resolved is None:
             return False
         fn, module = resolved
-        names = stable_names(fn, stable_names(module, {"asyncio": "asyncio"}))
+        inherited = stable_names(module, {"asyncio": "asyncio"})
+        if fn in self.function.body:
+            inherited = self.names
+        names = stable_names(fn, inherited)
         parameter = fn.args.args[0].arg
         if call.keywords and call.keywords[0].arg != parameter:
             return False
