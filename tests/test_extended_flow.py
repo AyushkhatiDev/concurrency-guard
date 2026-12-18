@@ -24,6 +24,11 @@ def test_nested_budget_discards_partial_proof() -> None:
     assert not findings(body)
 
 
+def test_previously_oversized_table() -> None:
+    rows = "\n".join(f'd["{i}"]=asyncio.run' for i in range(33))
+    assert findings('d={}\n' + rows + '\nd["0"](work())') == {"CG-037"}
+
+
 def test_registration_matrix() -> None:
     rows = [(str(i), "safe") for i in range(255)] + [("go", "asyncio.run")]
     literal = ", ".join(f'("{k}", {v})' for k, v in rows)
