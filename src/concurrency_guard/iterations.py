@@ -35,5 +35,6 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
         arg = expr.args[0]
         return isinstance(arg, (ast.Tuple, ast.List)) and not arg.elts or static_range(arg, names) == range(0)
     if name == "zip":
-        return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts for arg in expr.args)
+        return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts
+                                    or static_range(arg, names) == range(0) for arg in expr.args)
     return False

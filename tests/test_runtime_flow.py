@@ -1,0 +1,16 @@
+"""Regression tests for runtime selection and loop simulation."""
+from textwrap import dedent, indent
+
+from concurrency_guard.config import CGuardConfig
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def findings(body: str, review: bool = False) -> set[str]:
+    code = "import asyncio, functools\nasync def job(flag, key):\n" + indent(dedent(body), "    ")
+    return {f.rule_id for f in scan_source_code(code, config=CGuardConfig(review_dispatch=review))}
+
+
+def test_empty_zip_range() -> None:
+    assert findings("""
+        for i in zip(range(0),range(2)): asyncio.run(work())
+        """) == set()
