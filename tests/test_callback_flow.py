@@ -377,3 +377,10 @@ def test_short_circuit() -> None:
         async def work(): pass
         False and asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_opaque_partial() -> None:
+    assert findings("""
+        async def work(): pass
+        asyncio.get_running_loop().call_soon(functools.partial(work,*args))
+        """) == set()

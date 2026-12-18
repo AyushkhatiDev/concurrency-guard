@@ -48,6 +48,8 @@ def invalid_callbacks(
                     and callback.args and not callback.keywords):
                 args = [*callback.args[1:], *args]
                 callback = callback.args[0]
+            if any(isinstance(arg, ast.Starred) for arg in args):
+                continue
             runner = qualified(callback, scope)
             if ((runner in {"asyncio.run", "asyncio.Runner.instance.run", "asyncio.loop.run_until_complete"}
                  and len(args) == 1) or (runner == "asyncio.loop.run_forever" and not args)):
