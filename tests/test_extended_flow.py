@@ -371,3 +371,12 @@ def test_wrong_completion_arity() -> None:
         t=asyncio.Future()
         t.add_done_callback(done)
         """) == set()
+
+
+def test_overwritten_future() -> None:
+    assert findings("""
+        async def done(f): pass
+        t=asyncio.Future()
+        t=service
+        t.add_done_callback(done)
+        """) == set()
