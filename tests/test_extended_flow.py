@@ -105,3 +105,12 @@ def test_opaque_review() -> None:
         external(d)
         d["go"](work())
         """, review=True) == {'CG-038'}
+
+
+def test_fresh_table_after_escape() -> None:
+    assert findings("""
+        d={"go":safe}
+        external(d)
+        d={"go":asyncio.run}
+        d["go"](work())
+        """) == {'CG-037'}
