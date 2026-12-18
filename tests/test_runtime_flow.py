@@ -1,6 +1,8 @@
 """Regression tests for runtime selection and loop simulation."""
 from textwrap import dedent, indent
 
+import pytest
+
 from concurrency_guard.config import CGuardConfig
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
@@ -313,3 +315,8 @@ def test_choice_alias() -> None:
 def test_oversized_hex_range_retains_independent_checks() -> None:
     value = "0x" + "f" * 5000
     assert findings(f"for i in range({value}): pass\nasyncio.run(work())") == {"CG-037"}
+
+
+def test_oversized_dynamic_range_warns(caplog: pytest.LogCaptureFixture) -> None:
+    assert not findings("for i in range(16385):\n    if i==0: key='run'\ngetattr(asyncio,key)(work())")
+    assert "Partial dispatch analysis" in caplog.text
