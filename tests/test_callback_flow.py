@@ -451,3 +451,10 @@ def test_callback_kw() -> None:
         async def work(): pass
         asyncio.get_running_loop().call_soon(callback=work)
         """) == {'CG-040'}
+
+
+def test_invoke() -> None:
+    assert findings("""
+        def invoke(fn): fn(work())
+        invoke(asyncio.run)
+        """) == {'CG-037'}
