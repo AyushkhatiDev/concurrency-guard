@@ -444,3 +444,10 @@ def test_cb_alias() -> None:
         loop=asyncio.get_running_loop()
         loop.call_soon(alias)
         """) == {'CG-040'}
+
+
+def test_callback_kw() -> None:
+    assert findings("""
+        async def work(): pass
+        asyncio.get_running_loop().call_soon(callback=work)
+        """) == {'CG-040'}
