@@ -290,3 +290,11 @@ def test_unconfirmed_api() -> None:
         async def fn(): pass
         atexit.register(fn)
         """) == set()
+
+
+def test_async_aware_hooks() -> None:
+    assert findings("""
+        import httpx
+        async def fn(response): pass
+        httpx.AsyncClient(event_hooks={"response":[fn]})
+        """) == set()
