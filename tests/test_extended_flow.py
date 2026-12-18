@@ -339,3 +339,11 @@ def test_starred_handler() -> None:
         async def fn(a,b): pass
         listen(*args,fn)
         """) == set()
+
+
+def test_done_cb() -> None:
+    assert findings("""
+        async def done(f): pass
+        t=asyncio.create_task(work())
+        t.add_done_callback(done)
+        """) == {'CG-040'}
