@@ -182,3 +182,12 @@ def test_writer_setdefault_preexisting() -> None:
         install(d)
         d["go"](work())
         """) == set()
+
+
+def test_writer_pop() -> None:
+    assert findings("""
+        def install(routes): routes.pop("go")
+        d={"go":safe}
+        install(d)
+        d.get("go",asyncio.run)(work())
+        """) == {'CG-037'}
