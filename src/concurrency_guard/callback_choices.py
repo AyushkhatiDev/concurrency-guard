@@ -61,6 +61,12 @@ def possible_handler(
     value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
     prior: ast.stmt | None, current: ast.stmt, bindings: dict[str, str],
 ) -> ast.AsyncFunctionDef | None:
+    if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and prior is not None
+            and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
+            and current.value.args and current.value.args[0] is value and isinstance(value.slice, ast.Name)):
+        saved = assignment(prior, value.value.id)
+        if isinstance(saved, (ast.Dict, ast.Tuple, ast.List)):
+            value = ast.Subscript(value=saved, slice=value.slice, ctx=ast.Load())
     if isinstance(value, ast.Name) and prior is not None:
         if any(isinstance(n, ast.NamedExpr) for n in ast.walk(current)):
             return None

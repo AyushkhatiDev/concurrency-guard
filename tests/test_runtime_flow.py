@@ -214,3 +214,12 @@ def test_known_key() -> None:
         async def close(): pass
         atexit.register({"stay":safe}.get("stay",close))
         """, review=True) == set()
+
+
+def test_saved_registry() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        handlers={"a":close,"b":safe}
+        atexit.register(handlers[key])
+        """, review=True) == {'CG-042'}
