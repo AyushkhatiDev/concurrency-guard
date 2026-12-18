@@ -8,7 +8,7 @@ from typing import Union
 from concurrency_guard.async_scope import qualified
 from concurrency_guard.discarded import accepts_arguments, scoped_statements
 
-OFFSETS = {"asyncio.loop.call_soon": 0}
+OFFSETS = {"asyncio.loop.call_later": 1, "asyncio.loop.call_soon": 0}
 
 
 def invalid_callbacks(
