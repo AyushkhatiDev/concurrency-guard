@@ -81,3 +81,9 @@ def test_mutation_match(tmp_path: Path, line: int, expected: bool) -> None:
 def test_invalid_return_name(tmp_path: Path, name: object) -> None:
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, returns=[{"line": 3, "call": name, "values": ["run"]}]), tmp_path)
+
+
+def test_conflicting_return_examples(tmp_path: Path) -> None:
+    row = {"line": 3, "call": "vendor.select", "values": ["run"]}
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[row, row]), tmp_path)
