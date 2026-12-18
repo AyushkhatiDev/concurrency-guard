@@ -252,3 +252,11 @@ def test_mixed_hook() -> None:
         async def close(): pass
         atexit.register(close if flag else safe)
         """, review=True) == {'CG-042'}
+
+
+def test_list_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register([safe, close][key])
+        """, review=True) == {'CG-042'}

@@ -16,6 +16,10 @@ def candidates(value: ast.expr) -> list[ast.expr]:
                 pending.append(item.body if item.test.value else item.orelse)
             else:
                 pending.extend([item.orelse, item.body])
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
+              and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
+              and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
+            pending.extend(reversed(item.value.elts))
         else:
             choices.append(item)
     return []
