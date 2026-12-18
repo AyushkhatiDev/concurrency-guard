@@ -349,3 +349,10 @@ def test_call_soon_threadsafe() -> None:
         loop=asyncio.get_running_loop()
         loop.call_soon_threadsafe(work, 1)
         """) == {'CG-040'}
+
+
+def test_partial_cb() -> None:
+    assert findings("""
+        async def work(x): pass
+        asyncio.get_running_loop().call_soon(functools.partial(work, 3))
+        """) == {'CG-040'}

@@ -35,6 +35,10 @@ def invalid_callbacks(
                 continue
             callback = expr.args[offset]
             args = expr.args[offset + 1:]
+            if (isinstance(callback, ast.Call) and qualified(callback.func, scope) == "functools.partial"
+                    and callback.args and not callback.keywords):
+                args = [*callback.args[1:], *args]
+                callback = callback.args[0]
             if isinstance(callback, ast.Name) and callback in definitions:
                 fn = definitions[callback]
                 if accepts_arguments(ast.Call(func=callback, args=args, keywords=[]), fn):
