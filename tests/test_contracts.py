@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from concurrency_guard.config import CGuardConfig, parse_toml_config
+from concurrency_guard.sarif import findings_to_sarif
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -26,3 +27,11 @@ def test_invalid_selector(tmp_path: Path, setting: str) -> None:
     path.write_text(f'[tool.cguard.sync_callbacks]\n"vendor.bind" = {setting}\n')
     with pytest.raises(ValueError, match="sync_callbacks"):
         parse_toml_config(path)
+
+
+def test_hook_codeflow() -> None:
+    source = "import atexit\nasync def cleanup(): pass\natexit.register(cleanup)"
+    finding, = scan_source_code(source)
+    result, = findings_to_sarif([finding])["runs"][0]["results"]
+    assert result["ruleId"] == "CG-041"
+    assert len(result["codeFlows"][0]["threadFlows"][0]["locations"]) == 2
