@@ -896,6 +896,11 @@ class Analysis:
             if target is None:
                 return None
             _, path, name = target
+            if isinstance(call.func, ast.Attribute):
+                imports = self.graph.imports_by_file.get(Path(filename).resolve(), {})
+                if imports.get(root.id) != (path, "*"):
+                    return None
+                name = call.func.attr
             module = self.graph.module_trees.get(path)
             if module is None:
                 return None

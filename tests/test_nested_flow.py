@@ -234,3 +234,13 @@ def test_class_writer_is_not_module_writer() -> None:
         app.write_text('from handlers import Plugin as h\nasync def job():\n    d={}\n    h.install(d)\n    d["go"](work())\n')
         issues = scan_project_parallel([helper, app], roots=[root], jobs=1)
         assert not any(f.rule_id == "CG-037" for f in issues)
+
+
+def test_module_forwarder() -> None:
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        helper, app = root / "handlers.py", root / "app.py"
+        helper.write_text('import asyncio\ndef pick(): return asyncio.run\n')
+        app.write_text('import handlers as h\nasync def job():\n    h.pick()(work())\n')
+        issues = scan_project_parallel([helper, app], roots=[root], jobs=1)
+        assert any(f.rule_id == "CG-037" for f in issues)
