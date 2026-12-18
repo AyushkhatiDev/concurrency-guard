@@ -355,3 +355,11 @@ def test_before_future() -> None:
         t.add_done_callback(done)
         t=asyncio.Future()
         """) == set()
+
+
+def test_opaque_future() -> None:
+    assert findings("""
+        async def done(f): pass
+        t=provider.create_task(work())
+        t.add_done_callback(done)
+        """) == set()
