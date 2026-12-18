@@ -283,3 +283,10 @@ def test_dead_hook() -> None:
         async def fn(): pass
         False and atexit.register(fn)
         """) == set()
+
+
+def test_unconfirmed_api() -> None:
+    assert findings("""
+        async def fn(): pass
+        atexit.register(fn)
+        """) == set()

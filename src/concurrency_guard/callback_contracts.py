@@ -59,14 +59,15 @@ def sync_hooks(
             pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
                 continue
+            root = node.func
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if not isinstance(root, ast.Name) or not bindings.get(root.id):
+                continue
             api = qualified(node.func, bindings)
             selectors = CONTRACTS.get(api, ())
             if api in custom:
-                root = node.func
-                while isinstance(root, ast.Attribute):
-                    root = root.value
-                if isinstance(root, ast.Name) and bindings.get(root.id):
-                    selectors = (*selectors, custom[api])
+                selectors = (*selectors, custom[api])
             if api in REQUESTS:
                 hooks = argument(node, "hooks")
                 if isinstance(hooks, ast.Dict):
