@@ -516,3 +516,11 @@ def test_lambda_forward() -> None:
     assert findings("""
         (lambda fn: fn(work()))(asyncio.run)
         """) == {'CG-037'}
+
+
+def test_registration_pairs() -> None:
+    assert findings("""
+        routes={}
+        for key, fn in [("a",safe),("b",asyncio.run)]: routes[key]=fn
+        routes["b"](work())
+        """) == {'CG-037'}

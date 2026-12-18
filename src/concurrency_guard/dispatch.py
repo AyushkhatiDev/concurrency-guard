@@ -348,6 +348,27 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if (isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.List, ast.Tuple))
+                    and isinstance(stmt.iter, (ast.Tuple, ast.List)) and len(stmt.iter.elts) <= MAX_VALUES
+                    and all(isinstance(t, ast.Name) for t in stmt.target.elts)
+                    and not any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt))):
+                slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
+                rows = [[self.resolve(value, state) for value in row.elts] for row in stmt.iter.elts
+                        if isinstance(row, (ast.List, ast.Tuple)) and len(row.elts) == len(slots)]
+                if len(rows) == len(stmt.iter.elts):
+                    for row_values in rows:
+                        self.states += 1
+                        if self.states > MAX_STATES:
+                            self.limit()
+                            break
+                        for field_name, field_value in zip(slots, row_values):
+                            self.forget(state, field_name)
+                            state.values[field_name] = field_value
+                        state = self.block(stmt.body, state)
+                        if not state.reachable:
+                            break
+                    state = self.block(stmt.orelse, state)
+                    continue
             if (isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List))
                     and len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
                         and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
