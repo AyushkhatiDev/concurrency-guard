@@ -89,3 +89,11 @@ def test_after_unknown_call() -> None:
         external(d)
         d["go"](work())
         """) == set()
+
+
+def test_after_keyword_escape() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        external(routes=d)
+        d["go"](work())
+        """) == set()
