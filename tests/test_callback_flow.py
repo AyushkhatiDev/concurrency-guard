@@ -14,3 +14,9 @@ def test_empty_for() -> None:
     assert findings("""
         for item in []: asyncio.run(work())
         """) == set()
+
+
+def test_empty_nested() -> None:
+    assert findings("""
+        [asyncio.run(work()) for k in things for x in ()]
+        """) == set()
