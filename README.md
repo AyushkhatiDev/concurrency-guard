@@ -161,7 +161,22 @@ If the caller should wait for completion, replace the registration with *await r
 
 The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 4,096 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 4,096-iteration budget, counting both outer and inner steps. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
-### Check third-party callback contracts in v4.11.0
+### Review ambiguous callbacks in v4.12.0
+
+~~~python
+import atexit
+
+async def flush():
+    await client.flush()
+
+def register(use_remote):
+    callback = flush if use_remote else flush_local
+    atexit.register(callback)
+~~~
+
+Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It cannot determine every runtime choice or infer arbitrary third-party contracts.
+
+### Check third-party callback contracts
 
 CG-041 reports a known local coroutine function passed to a synchronous registration API. Built-in checks include SQLAlchemy event.listen, Requests response hooks, atexit.register, signal.signal, weakref.finalize, threading.Timer and threading.Thread. CG-040 also checks add_done_callback on recognized asyncio tasks and futures.
 
