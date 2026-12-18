@@ -191,3 +191,12 @@ def test_writer_pop() -> None:
         install(d)
         d.get("go",asyncio.run)(work())
         """) == {'CG-037'}
+
+
+def test_writer_delete() -> None:
+    assert findings("""
+        def setup(routes): del routes["stay"]
+        d={"go":asyncio.run,"stay":safe}
+        setup(d)
+        d[key](work())
+        """) == {'CG-037'}

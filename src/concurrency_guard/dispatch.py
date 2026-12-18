@@ -733,6 +733,16 @@ class Analysis:
                 if parameter not in temporary.tables or worker.limited:
                     return False
                 continue
+            if isinstance(stmt, ast.Delete):
+                for deleted in stmt.targets:
+                    if not (isinstance(deleted, ast.Subscript) and isinstance(deleted.value, ast.Name)
+                            and deleted.value.id == parameter):
+                        return False
+                    key = literal_key(deleted.slice, names)
+                    if key is None or PREFIX + key not in changes:
+                        return False
+                    del changes[PREFIX + key]
+                continue
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
                 return False
             slot = stmt.targets[0]
