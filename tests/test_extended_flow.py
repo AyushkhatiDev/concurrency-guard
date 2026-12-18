@@ -235,3 +235,11 @@ def test_finalizer() -> None:
         async def cleanup(): pass
         finalize(obj,cleanup)
         """) == {'CG-041'}
+
+
+def test_timer() -> None:
+    assert findings("""
+        import threading
+        async def tick(): pass
+        threading.Timer(1,function=tick)
+        """) == {'CG-041'}
