@@ -260,3 +260,11 @@ def test_list_choice() -> None:
         async def close(): pass
         atexit.register([safe, close][key])
         """, review=True) == {'CG-042'}
+
+
+def test_dict_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register({"a":close,"b":safe}[key])
+        """, review=True) == {'CG-042'}
