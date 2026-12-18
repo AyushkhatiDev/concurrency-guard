@@ -223,3 +223,10 @@ def test_literal_loop() -> None:
     assert findings("""
         for key in ["run"]: getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_last_value() -> None:
+    assert findings("""
+        for key in ["sleep","run"]: pass
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
