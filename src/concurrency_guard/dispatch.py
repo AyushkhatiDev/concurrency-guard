@@ -225,6 +225,11 @@ class Analysis:
     def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
         if isinstance(node, ast.Name):
             return state.tables.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left, right = self.table(node.left, state), self.table(node.right, state)
+            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_VALUES:
+                return {**left, **right}
+            return None
         if not isinstance(node, ast.Dict):
             return None
         if len(node.keys) > MAX_VALUES:

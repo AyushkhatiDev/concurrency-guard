@@ -204,3 +204,9 @@ def test_union_patch() -> None:
         d |= {"go":asyncio.run}
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_union_lookup() -> None:
+    assert findings("""
+        ({"go":safe} | {"go":asyncio.run})["go"](work())
+        """) == {'CG-037'}
