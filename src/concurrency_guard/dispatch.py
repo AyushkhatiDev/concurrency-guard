@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import static_range
+from concurrency_guard.iterations import integer, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -276,6 +276,22 @@ class Analysis:
         return frozenset().union(*matches) if matches else UNKNOWN
 
     def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
+        if isinstance(stmt.iter, ast.Call) and not stmt.iter.keywords and isinstance(stmt.iter.func, ast.Name):
+            source = stmt.iter
+            api = qualified(source.func, self.names)
+            if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
+                if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
+                    return None
+                if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
+                        and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
+                    left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
+                    if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
+                            and isinstance(source.args[0], (ast.Tuple, ast.List))
+                            and len(source.args[0].elts) <= MAX_ITERATIONS):
+                        start = integer(source.args[1]) if len(source.args) == 2 else 0
+                        if start is not None:
+                            return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
+                                    for i, v in enumerate(source.args[0].elts, start)]
         sequence = static_range(stmt.iter, self.names)
         if sequence is not None and isinstance(stmt.target, ast.Name):
             if sequence[MAX_ITERATIONS:] == range(0) and not any(

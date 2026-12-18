@@ -387,3 +387,10 @@ def test_inline_future() -> None:
         async def done(f): pass
         asyncio.get_running_loop().create_future().add_done_callback(done)
         """) == {'CG-040'}
+
+
+def test_enumerated() -> None:
+    assert findings("""
+        for i, fn in enumerate([safe,asyncio.run],5): pass
+        fn(work())
+        """) == {'CG-037'}
