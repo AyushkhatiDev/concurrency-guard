@@ -127,3 +127,11 @@ def test_unknown_branch_is_not_proof() -> None:
         if flag: opaque(d)
         d["go"](work())
         """) == set()
+
+
+def test_unreachable_escape() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        if False: opaque(d)
+        d["go"](work())
+        """) == {'CG-037'}
