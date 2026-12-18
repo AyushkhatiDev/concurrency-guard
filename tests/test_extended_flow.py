@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from textwrap import dedent, indent
 
 from concurrency_guard.config import CGuardConfig
-from concurrency_guard.engine import scan_project
+from concurrency_guard.engine import scan_project_parallel
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -135,7 +135,7 @@ def test_imported_writer() -> None:
         helper, app = root / "handlers.py", root / "app.py"
         helper.write_text('import asyncio\ndef install(routes): routes["go"]=asyncio.run\n')
         app.write_text('from handlers import install as setup\nasync def job():\n    d={}\n    setup(d)\n    d["go"](work())\n')
-        issues = scan_project([helper, app], roots=[root], jobs=1)
+        issues = scan_project_parallel([helper, app], roots=[root], jobs=1)
         assert any(f.rule_id == "CG-037" for f in issues)
 
 
