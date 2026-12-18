@@ -987,6 +987,8 @@ class Analysis:
         return result
 
     def example(self, expr: ast.expr) -> Values | None:
+        if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call):
+            return self.example(expr.value)
         if isinstance(expr, ast.Call) and self.examples.get("returns"):
             parts = []
             target = expr.func

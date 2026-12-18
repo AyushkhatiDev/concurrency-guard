@@ -107,3 +107,7 @@ def test_return_site_identity(tmp_path: Path) -> None:
     assert not return_rules(tmp_path, "vendor.select()", 4)
     assert not return_rules(tmp_path, "other.select()")
     assert not return_rules(tmp_path, "vendor().select()")
+
+
+def test_awaited_selector(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "await vendor.select()") == ["CG-039"]
