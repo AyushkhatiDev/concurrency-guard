@@ -10,6 +10,8 @@ from concurrency_guard.discarded import reachable_statements, scoped_statements
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 Selector = Union[str, int]
+REQUESTS = {f"requests.{prefix}{method}" for prefix in ("", "api.")
+            for method in ("request", "get", "post", "put", "patch", "delete", "head", "options")}
 CONTRACTS: dict[str, tuple[Selector, ...]] = {
     "signal.signal": (1, "handler"),
     "weakref.finalize": (1,),
@@ -56,6 +58,17 @@ def sync_hooks(
                     root = root.value
                 if isinstance(root, ast.Name) and bindings.get(root.id):
                     selectors = (*selectors, custom[api])
+            if api in REQUESTS:
+                hooks = argument(node, "hooks")
+                if isinstance(hooks, ast.Dict):
+                    for label, hook in reversed(list(zip(hooks.keys, hooks.values))):
+                        if not isinstance(label, ast.Constant):
+                            break
+                        if label.value != "response":
+                            continue
+                        if isinstance(hook, ast.Name) and hook in definitions:
+                            yield node, definitions[hook]
+                        break
             for selector in selectors:
                 value = argument(node, selector)
                 if isinstance(value, ast.Name) and value in definitions:

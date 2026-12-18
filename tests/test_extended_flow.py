@@ -251,3 +251,11 @@ def test_thread() -> None:
         async def tick(): pass
         Thread(target=tick)
         """) == {'CG-041'}
+
+
+def test_requests_response() -> None:
+    assert findings("""
+        import requests
+        async def fn(response,**kwargs): pass
+        requests.get(url,hooks={"response":fn})
+        """) == {'CG-041'}
