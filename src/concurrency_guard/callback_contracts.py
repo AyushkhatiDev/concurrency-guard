@@ -20,6 +20,8 @@ CONTRACTS: dict[str, tuple[Selector, ...]] = {
     "threading.Timer": (1, "function"),
     "threading.Thread": (1, "target"),
     "atexit.register": (0,),
+    "contextlib.ExitStack.callback": (1,),
+    "contextlib.AsyncExitStack.callback": (1,),
     "sqlalchemy.event.listen": (2, "fn"),
     "sqlalchemy.event.api.listen": (2, "fn"),
 }

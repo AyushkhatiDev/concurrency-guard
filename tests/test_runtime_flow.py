@@ -241,3 +241,11 @@ def test_random_choice() -> None:
         async def close(): pass
         atexit.register(random.choice([safe,close]))
         """, review=True) == {'CG-042'}
+
+
+def test_exit_stack() -> None:
+    assert findings("""
+        import contextlib
+        async def close(): pass
+        contextlib.AsyncExitStack.callback(stack,close)
+        """) == {'CG-041'}
