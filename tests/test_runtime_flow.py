@@ -36,3 +36,10 @@ def test_nested_late_guard() -> None:
                 if i==99 and j==99: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_discard_nested_prefix() -> None:
+    assert findings("""
+        for k in ["run","sleep"]:
+            for i in range(9000): getattr(asyncio,k)(work())
+        """) == set()

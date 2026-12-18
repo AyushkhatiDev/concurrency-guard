@@ -149,8 +149,10 @@ class Analysis:
 
     def limit(self) -> None:
         if not self.limited:
-            logging.getLogger(__name__).warning("Partial dispatch analysis at line %d: budget reached",
-                                                self.function.lineno)
+            logging.getLogger(__name__).warning(
+                "Partial dispatch analysis at line %d: budget reached in %s (%d iterations, %d steps)",
+                self.function.lineno, self.function.name, self.iterations, self.steps,
+            )
             self.limited = True
 
     def resolve(self, expr: ast.expr, state: State) -> Values:
