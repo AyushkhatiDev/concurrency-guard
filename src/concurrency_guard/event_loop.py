@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 from concurrency_guard.async_scope import qualified
 from concurrency_guard.discarded import empty_iterable, scoped_statements
+from concurrency_guard.iterations import empty_builtin
 
 
 def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Iterator[ast.Call]:
@@ -42,7 +43,7 @@ def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Itera
                 inner = scope
                 for generator in node.generators:
                     pending.append((generator.iter, inner))
-                    if empty_iterable(generator.iter):
+                    if empty_iterable(generator.iter) or empty_builtin(generator.iter, inner):
                         break
                     inner = inner.copy()
                     for target in ast.walk(generator.target):

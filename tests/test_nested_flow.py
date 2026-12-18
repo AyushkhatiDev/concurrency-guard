@@ -105,3 +105,9 @@ def test_shadowed_zip() -> None:
         zip=other
         for item in zip([],things): asyncio.run(work())
         """) == {'CG-037'}
+
+
+def test_empty_comp() -> None:
+    assert findings("""
+        [asyncio.run(work()) for k in range(0)]
+        """) == set()
