@@ -337,3 +337,11 @@ def test_inner_empty_range_preserves_previous_assignment() -> None:
             for j in range(0): key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_fixed_ranges_leave_final_indices() -> None:
+    assert findings("""
+        for i in range(1000000,-1,-1):
+            for j in range(1000000): pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
