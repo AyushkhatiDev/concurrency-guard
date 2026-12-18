@@ -528,6 +528,7 @@ for _id, _name, _title, _cwe in (
     ("CG-030", "AsyncSharedStateAcrossAwait", "Shared-state mutation across await", "cwe-362"),
     ("CG-031", "SharedAsyncSession", "Concurrent AsyncSession sharing", "cwe-362"),
     ("CG-032", "AsyncLockSelfDeadlock", "Non-reentrant async lock self-deadlock", "cwe-833"),
+    ("CG-040", "InvalidLoopCallback", "Incompatible synchronous event-loop callback", "cwe-664"),
     ("CG-038", "MixedDispatch", "Potentially unsafe dispatch target", "cwe-664"),
     ("CG-039", "ScenarioDispatch", "Possible unsafe operation under supplied inputs", "cwe-664"),
     ("CG-037", "NestedEventLoop", "Synchronous event loop entry inside async code", "cwe-664"),
