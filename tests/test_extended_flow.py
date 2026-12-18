@@ -52,3 +52,10 @@ def test_empty_negative_stride() -> None:
     assert findings("""
         for i in range(1,5,-1): asyncio.run(work())
         """) == set()
+
+
+def test_empty_range_else() -> None:
+    assert findings("""
+        for i in range(2,2): pass
+        else: asyncio.run(work())
+        """) == {'CG-037'}
