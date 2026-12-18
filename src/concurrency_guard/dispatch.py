@@ -351,6 +351,9 @@ class Analysis:
 
     def block(self, body: list[ast.stmt], state: State) -> State:
         for stmt in body:
+            self.steps += 1
+            if self.steps > MAX_DISPATCH_STEPS:
+                self.limit()
             if not state.reachable or self.limited:
                 break
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

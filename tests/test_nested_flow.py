@@ -25,3 +25,10 @@ def test_nested_final_safe() -> None:
             for j in range(64): key="sleep"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_empty_outer() -> None:
+    assert findings("""
+        for i in range(0):
+            for j in range(4000): asyncio.run(work())
+        """) == set()
