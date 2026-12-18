@@ -155,3 +155,11 @@ def test_existing_default() -> None:
         d.setdefault("go",asyncio.run)
         d["go"](work())
         """) == set()
+
+
+def test_opaque_update() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        d.update(external)
+        d["go"](work())
+        """) == set()
