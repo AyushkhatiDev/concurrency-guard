@@ -251,3 +251,11 @@ def test_loop_table() -> None:
         for fn in [safe,asyncio.run]: d["go"]=fn
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_pre_eval() -> None:
+    assert findings("""
+        key="run"
+        for key in ["sleep", key]: pass
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
