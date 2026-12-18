@@ -467,8 +467,14 @@ class Analysis:
         nodes = list(scope_nodes(self.function))
         definitions = [n for n in self.function.body if isinstance(n, ast.FunctionDef) and n.name == name]
         if not definitions:
+            if any((isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, (ast.Store, ast.Del)))
+                   or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name)
+                   for n in nodes):
+                return None
             nodes = list(scope_nodes(self.module))
             definitions = [n for n in self.module.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        elif definitions[0].lineno >= call.lineno:
+            return None
         if len(definitions) != 1:
             return None
         fn = definitions[0]
@@ -477,6 +483,9 @@ class Analysis:
                 or fn.args.posonlyargs or any(isinstance(a, ast.Starred) for a in call.args)):
             return None
         for node in nodes:
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and node.name == name and node is not fn):
+                return None
             if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
                 return None
             if isinstance(node, (ast.Import, ast.ImportFrom)) and any(

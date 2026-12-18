@@ -496,3 +496,10 @@ def test_local_replacement() -> None:
         def start(c): pass
         start(work())
         """) == set()
+
+
+def test_later_wrapper() -> None:
+    assert findings("""
+        invoke(asyncio.run)
+        def invoke(fn): return fn(work())
+        """) == set()
