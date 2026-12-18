@@ -16,6 +16,12 @@ def invalid_callbacks(
     names: dict[str, str],
     definitions: dict[ast.Name, ast.AsyncFunctionDef],
 ) -> Iterator[tuple[ast.Call, Union[ast.expr, ast.AsyncFunctionDef], str]]:
+    # Avoid a second statement walk for functions without callback registrars.
+    if (not any(value in OFFSETS for value in names.values())
+            and not any(isinstance(n, ast.Attribute) and "asyncio.loop." + n.attr in OFFSETS
+                        or isinstance(n, ast.Constant) and isinstance(n.value, str)
+                        and "asyncio.loop." + n.value in OFFSETS for n in ast.walk(function))):
+        return
     for stmt, scope in scoped_statements(function, names):
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue

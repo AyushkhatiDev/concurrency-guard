@@ -435,3 +435,12 @@ def test_async_generator() -> None:
         async def stream(): yield 1
         asyncio.get_running_loop().call_soon(stream)
         """) == set()
+
+
+def test_cb_alias() -> None:
+    assert findings("""
+        async def work(): pass
+        alias = work
+        loop=asyncio.get_running_loop()
+        loop.call_soon(alias)
+        """) == {'CG-040'}
