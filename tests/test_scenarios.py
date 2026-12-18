@@ -75,3 +75,9 @@ def test_mutation_match(tmp_path: Path, line: int, expected: bool) -> None:
         assert results[0].rule_id == "CG-039"
         assert results[0].confidence == "LOW"
         assert [step.line for step in results[0].evidence] == [2, 4, 5]
+
+
+@pytest.mark.parametrize("name", ["", "get()", "x..read", "x[0]", "a" * 129, None])
+def test_invalid_return_name(tmp_path: Path, name: object) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[{"line": 3, "call": name, "values": ["run"]}]), tmp_path)
