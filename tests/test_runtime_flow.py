@@ -20,3 +20,9 @@ def test_enumerate_empty() -> None:
     assert findings("""
         for i,x in enumerate([],3): asyncio.run(work())
         """) == set()
+
+
+def test_positive_step() -> None:
+    assert findings("""
+        for i in range(4,1,+1): asyncio.run(work())
+        """) == set()

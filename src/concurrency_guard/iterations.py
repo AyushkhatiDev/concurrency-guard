@@ -5,6 +5,9 @@ import ast
 
 
 def integer(node: ast.expr) -> int | None:
+    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd)
+            and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int):
+        return int(node.operand.value)
     if isinstance(node, ast.Constant) and type(node.value) is int:
         return int(node.value)
     if (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)
