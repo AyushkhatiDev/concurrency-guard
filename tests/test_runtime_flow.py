@@ -233,3 +233,11 @@ def test_mutated_registry() -> None:
         handlers.clear()
         atexit.register(handlers[key])
         """, review=True) == set()
+
+
+def test_random_choice() -> None:
+    assert findings("""
+        import atexit, random
+        async def close(): pass
+        atexit.register(random.choice([safe,close]))
+        """, review=True) == {'CG-042'}

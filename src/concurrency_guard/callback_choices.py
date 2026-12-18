@@ -24,6 +24,10 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
                 pending.append(item.body if item.test.value else item.orelse)
             else:
                 pending.extend([item.orelse, item.body])
+        elif (isinstance(item, ast.Call) and bindings is not None and qualified(item.func, bindings) == "random.choice"
+              and len(item.args) == 1 and not item.keywords and isinstance(item.args[0], (ast.List, ast.Tuple))
+              and len(item.args[0].elts) <= 32 and not any(isinstance(n, ast.Starred) for n in item.args[0].elts)):
+            pending.extend(reversed(item.args[0].elts))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
               and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
               and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
