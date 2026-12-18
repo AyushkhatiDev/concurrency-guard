@@ -200,3 +200,14 @@ def test_writer_delete() -> None:
         setup(d)
         d[key](work())
         """) == {'CG-037'}
+
+
+def test_unsupported_suffix_discards_snapshot() -> None:
+    assert findings("""
+        def setup(d):
+            d.update(go=asyncio.run)
+            opaque(d)
+        d={}
+        setup(d)
+        d["go"](work())
+        """) == set()
