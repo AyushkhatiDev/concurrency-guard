@@ -258,7 +258,7 @@ def test_requests_response() -> None:
         import requests
         async def fn(response,**kwargs): pass
         requests.get(url,hooks={"response":fn})
-        """) == {'CG-041'}
+        """) == {'CG-025', 'CG-041'}
 
 
 def test_requests_many() -> None:
@@ -266,7 +266,7 @@ def test_requests_many() -> None:
         from requests import post
         async def fn(response,**kwargs): pass
         post(url,hooks={"response":[safe,fn]})
-        """) == {'CG-041'}
+        """) == {'CG-025', 'CG-041'}
 
 
 def test_partial_hook() -> None:
