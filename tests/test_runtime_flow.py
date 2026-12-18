@@ -131,3 +131,12 @@ def test_chained_guard() -> None:
             if 5998 < i < 6000: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_enumerated_range() -> None:
+    assert findings("""
+        key="sleep"
+        for i,j in enumerate(range(5000),-1):
+            if i==4998 and j==4999: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

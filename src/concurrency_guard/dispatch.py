@@ -328,6 +328,12 @@ class Analysis:
                 if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
+                    if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
+                        span = static_range(source.args[0], self.names)
+                        start_index = integer(source.args[1]) if len(source.args) == 2 else 0
+                        if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
+                            return [{left: self.samples([i]), right: self.samples([x])}
+                                    for i, x in enumerate(span, start_index)]
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
