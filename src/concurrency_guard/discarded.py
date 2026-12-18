@@ -30,12 +30,23 @@ def _exits(body: list[ast.stmt]) -> bool:
     return False
 
 
+def empty_iterable(expr: ast.expr) -> bool:
+    return (isinstance(expr, (ast.Tuple, ast.List, ast.Set)) and not expr.elts
+            or isinstance(expr, ast.Dict) and not expr.keys
+            or isinstance(expr, ast.Constant) and expr.value in ("", b""))
+
+
 def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
     for stmt in body:
         yield stmt
         if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
             return
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(stmt, ast.For) and empty_iterable(stmt.iter):
+            yield from reachable_statements(stmt.orelse)
+            if _exits(stmt.orelse):
+                return
             continue
         if (isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant)
                 and (isinstance(stmt, ast.If) or not stmt.test.value)):
