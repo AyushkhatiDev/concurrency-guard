@@ -61,6 +61,18 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(left, ast.Name) and isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+        bound = integer(right)
+        old = state.values.get(left.id, UNKNOWN)
+        if bound is not None and old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+            keep = set()
+            for value in old:
+                number = int(value[7:])
+                matches = (number < bound if isinstance(op, ast.Lt) else number <= bound if isinstance(op, ast.LtE)
+                           else number > bound if isinstance(op, ast.Gt) else number >= bound)
+                if truth == matches:
+                    keep.add(value)
+            state.restrict(left.id, frozenset(keep), True)
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if isinstance(right, ast.Name):
             left, right = right, left

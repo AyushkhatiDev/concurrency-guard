@@ -71,3 +71,12 @@ def test_descending_negative() -> None:
             if i==-1: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_threshold() -> None:
+    assert findings("""
+        for i in range(301):
+            if i>=300: key="run"
+            else: key="sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
