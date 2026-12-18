@@ -249,3 +249,11 @@ def test_exit_stack() -> None:
         async def close(): pass
         contextlib.AsyncExitStack.callback(stack,close)
         """) == {'CG-041'}
+
+
+def test_async_exit_stack() -> None:
+    assert findings("""
+        import contextlib
+        async def close(): pass
+        contextlib.AsyncExitStack.push_async_callback(stack,close)
+        """) == set()
