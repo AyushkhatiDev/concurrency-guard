@@ -83,10 +83,16 @@ def sync_hooks(
                             break
                         if label.value != "response":
                             continue
+                        possible = None
                         for member in hook.elts if isinstance(hook, (ast.List, ast.Tuple)) else [hook]:
                             if isinstance(member, ast.Name) and member in definitions:
                                 yield node, definitions[member], False
                                 break
+                            if review and possible is None:
+                                possible = possible_handler(member, definitions)
+                        else:
+                            if possible:
+                                yield node, possible, True
                         break
             for selector in selectors:
                 value = argument(node, selector)
