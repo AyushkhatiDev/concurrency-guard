@@ -164,3 +164,12 @@ def test_writer_docstring() -> None:
         install(d)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_writer_setdefault() -> None:
+    assert findings("""
+        def install(routes): routes.setdefault("go",asyncio.run)
+        d={}
+        install(d)
+        d["go"](work())
+        """) == {'CG-037'}

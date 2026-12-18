@@ -723,7 +723,7 @@ class Analysis:
                 operation = stmt.value
                 method = operation.func
                 if not (isinstance(method, ast.Attribute) and isinstance(method.value, ast.Name)
-                        and method.value.id == parameter and method.attr in {"update", "clear"}):
+                        and method.value.id == parameter and method.attr in {"update", "clear", "setdefault", "pop"}):
                     return False
                 for arg in [*operation.args, *(kw.value for kw in operation.keywords)]:
                     if any(isinstance(n, (ast.Call, ast.Starred, ast.NamedExpr, ast.Lambda, ast.comprehension))
