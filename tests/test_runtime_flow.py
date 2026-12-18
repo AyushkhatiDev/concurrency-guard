@@ -104,3 +104,12 @@ def test_reversed_guard() -> None:
             if 5998 < i: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_index_set() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(5000):
+            if i in {4999,9999}: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
