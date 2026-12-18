@@ -95,3 +95,12 @@ def test_conjunction_safe_final() -> None:
                 if i==74 and j==74: key='sleep'
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_reversed_guard() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(6000):
+            if 5998 < i: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

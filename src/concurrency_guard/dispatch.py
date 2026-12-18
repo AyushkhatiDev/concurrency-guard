@@ -70,6 +70,10 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(right, ast.Name) and integer(left) is not None:
+        reverse = {ast.Lt: ast.Gt, ast.Gt: ast.Lt, ast.LtE: ast.GtE, ast.GtE: ast.LtE}
+        if type(op) in reverse:
+            left, right, op = right, left, reverse[type(op)]()
     if isinstance(left, ast.Name) and isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
         bound = integer(right)
         old = state.values.get(left.id, UNKNOWN)
