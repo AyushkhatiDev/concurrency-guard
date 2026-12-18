@@ -348,6 +348,9 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
+                state = self.block(stmt.orelse, state)
+                continue
             if (isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.List, ast.Tuple))
                     and isinstance(stmt.iter, (ast.Tuple, ast.List)) and len(stmt.iter.elts) <= MAX_VALUES
                     and all(isinstance(t, ast.Name) for t in stmt.target.elts)

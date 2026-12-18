@@ -537,3 +537,11 @@ def test_callback_reporting() -> None:
     assert sarif["runs"][0]["results"][0]["codeFlows"]
     diagnostic = diagnostic_to_dict(finding_to_diagnostic(result, source.splitlines(), "file:///service.py"))
     assert diagnostic["relatedInformation"]
+
+
+def test_empty_mapping() -> None:
+    assert findings("""
+        key="run"
+        for key in {}: pass
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
