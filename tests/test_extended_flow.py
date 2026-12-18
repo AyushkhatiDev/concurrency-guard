@@ -211,3 +211,11 @@ def test_sqlalchemy() -> None:
         async def handler(a,b): pass
         event.listen(engine,"connect",handler)
         """) == {'CG-041'}
+
+
+def test_exit_hook() -> None:
+    assert findings("""
+        from atexit import register as bind
+        async def handler(): pass
+        bind(handler)
+        """) == {'CG-041'}

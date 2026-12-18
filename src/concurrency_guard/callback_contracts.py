@@ -11,6 +11,7 @@ from concurrency_guard.discarded import reachable_statements, scoped_statements
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 Selector = Union[str, int]
 CONTRACTS: dict[str, tuple[Selector, ...]] = {
+    "atexit.register": (0,),
     "sqlalchemy.event.listen": (2, "fn"),
     "sqlalchemy.event.api.listen": (2, "fn"),
 }
