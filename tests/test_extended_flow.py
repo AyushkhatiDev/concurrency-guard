@@ -14,3 +14,8 @@ def test_long_iteration() -> None:
     for size in (33, 128, 256):
         keys = ["sleep"] * (size - 1) + ["run"]
         assert findings(f"for key in {keys!r}: pass\ngetattr(asyncio,key)(work())") == {"CG-037"}
+
+
+def test_nested_budget_discards_partial_proof() -> None:
+    body = f'for k in {["run", "sleep"]!r}:\n    for n in {list(range(150))}: getattr(asyncio,k)(work())'
+    assert not findings(body)

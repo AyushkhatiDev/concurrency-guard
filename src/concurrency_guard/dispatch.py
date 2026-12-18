@@ -300,6 +300,13 @@ class Analysis:
             state = self.block(stmt.body, state)
             if not state.reachable or self.limited:
                 break
+        if self.limited:
+            # A prefix of a loop cannot establish agreement across all iterations.
+            for site in ast.walk(stmt):
+                if isinstance(site, ast.Call):
+                    self.overrides.pop(f"@{id(site.func)}", None)
+                    self.candidates.pop(site, None)
+            return state
         return self.block(stmt.orelse, state)
 
     def block(self, body: list[ast.stmt], state: State) -> State:
