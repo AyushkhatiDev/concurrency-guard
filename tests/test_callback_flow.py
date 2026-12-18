@@ -289,3 +289,11 @@ def test_while_guard() -> None:
             getattr(asyncio,key)(work())
             break
         """) == {'CG-037'}
+
+
+def test_continue_guard() -> None:
+    assert findings("""
+        for key in items:
+            if key!="run": continue
+            getattr(asyncio,key)(work())
+        """) == {'CG-037'}
