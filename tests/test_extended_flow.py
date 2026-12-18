@@ -137,3 +137,12 @@ def test_imported_writer() -> None:
         app.write_text('from handlers import install as setup\nasync def job():\n    d={}\n    setup(d)\n    d["go"](work())\n')
         issues = scan_project([helper, app], roots=[root], jobs=1)
         assert any(f.rule_id == "CG-037" for f in issues)
+
+
+def test_keyword_writer() -> None:
+    assert findings("""
+        def install(routes): routes["go"]=asyncio.run
+        d={}
+        install(routes=d)
+        d["go"](work())
+        """) == {'CG-037'}

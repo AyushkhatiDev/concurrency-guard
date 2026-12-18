@@ -610,7 +610,8 @@ class Analysis:
                 state.tables.pop(child.value.id, None)
 
     def writer(self, call: ast.Call, state: State) -> tuple[ast.FunctionDef, ast.Module] | None:
-        if not isinstance(call.func, ast.Name) or len(call.args) != 1 or call.keywords:
+        if (not isinstance(call.func, ast.Name) or len(call.args) + len(call.keywords) != 1
+                or any(kw.arg is None for kw in call.keywords)):
             return None
         name = call.func.id
         args = self.function.args
@@ -654,6 +655,8 @@ class Analysis:
         fn, module = resolved
         names = stable_names(fn, stable_names(module, {"asyncio": "asyncio"}))
         parameter = fn.args.args[0].arg
+        if call.keywords and call.keywords[0].arg != parameter:
+            return False
         changes = state.tables[owner].copy()
         for stmt in fn.body:
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
