@@ -119,3 +119,11 @@ def test_branch_escape() -> None:
         if flag: opaque(d)
         d["go"](work())
         """, review=True) == {'CG-038'}
+
+
+def test_unknown_branch_is_not_proof() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        if flag: opaque(d)
+        d["go"](work())
+        """) == set()
