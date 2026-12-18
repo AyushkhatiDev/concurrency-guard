@@ -227,3 +227,11 @@ def test_signal_handler() -> None:
         async def handler(signum,frame): pass
         signal.signal(signal.SIGTERM,handler)
         """) == {'CG-041'}
+
+
+def test_finalizer() -> None:
+    assert findings("""
+        from weakref import finalize
+        async def cleanup(): pass
+        finalize(obj,cleanup)
+        """) == {'CG-041'}

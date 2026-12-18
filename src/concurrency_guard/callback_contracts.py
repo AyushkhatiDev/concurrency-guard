@@ -12,6 +12,7 @@ Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
 Selector = Union[str, int]
 CONTRACTS: dict[str, tuple[Selector, ...]] = {
     "signal.signal": (1, "handler"),
+    "weakref.finalize": (1,),
     "atexit.register": (0,),
     "sqlalchemy.event.listen": (2, "fn"),
     "sqlalchemy.event.api.listen": (2, "fn"),
