@@ -312,3 +312,9 @@ def test_bound_partial() -> None:
         start=functools.partial(asyncio.run,work())
         start()
         """) == {'CG-037'}
+
+
+def test_unused_partial() -> None:
+    assert findings("""
+        start=functools.partial(asyncio.run,work())
+        """) == set()
