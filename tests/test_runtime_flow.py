@@ -190,3 +190,11 @@ def test_foreign_partial() -> None:
         async def close(): pass
         atexit.register(unknown.partial(close) if flag else safe)
         """, review=True) == set()
+
+
+def test_dict_get() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register({"go":close}.get(key,safe))
+        """, review=True) == {'CG-042'}

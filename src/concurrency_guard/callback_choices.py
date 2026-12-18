@@ -28,6 +28,12 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
               and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
               and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
             pending.extend(reversed(item.value.elts))
+        elif (isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute)
+              and item.func.attr == "get" and isinstance(item.func.value, ast.Dict)
+              and len(item.args) in {1, 2} and isinstance(item.args[0], ast.Name)
+              and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
+            pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
+            pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
               and isinstance(item.slice, ast.Name) and len(item.value.keys) <= 32):
             entries: dict[str, ast.expr] = {}
