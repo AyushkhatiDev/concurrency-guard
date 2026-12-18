@@ -158,3 +158,10 @@ def test_paired_end() -> None:
             if j==3: key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_reverse_span() -> None:
+    assert findings("""
+        for i in reversed(range(6000)): pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
