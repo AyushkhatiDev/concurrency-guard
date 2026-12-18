@@ -139,3 +139,11 @@ def test_pop() -> None:
         d.pop("a")
         d[key](work())
         """) == {'CG-037'}
+
+
+def test_setdefault() -> None:
+    assert findings("""
+        d={}
+        d.setdefault("go",asyncio.run)
+        d["go"](work())
+        """) == {'CG-037'}

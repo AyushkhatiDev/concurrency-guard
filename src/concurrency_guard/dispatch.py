@@ -443,6 +443,11 @@ class Analysis:
             if key is not None and (key in table or len(call.args) == 2):
                 table.pop(key, None)
                 return
+        if method.attr == "setdefault" and len(call.args) in {1, 2} and not call.keywords:
+            key = self.label(call.args[0], state)
+            if key is not None and (key in table or len(table) < MAX_VALUES):
+                table.setdefault(key, self.resolve(call.args[1], state) if len(call.args) == 2 else UNKNOWN)
+                return
         state.tables.pop(name)
 
     def label(self, expr: ast.expr, state: State) -> str | None:
@@ -463,7 +468,7 @@ class Analysis:
                     ):
                         return False
                     continue
-                if isinstance(parent, ast.Attribute) and parent.attr in {"get", "clear", "update", "pop"}:
+                if isinstance(parent, ast.Attribute) and parent.attr in {"get", "clear", "update", "pop", "setdefault"}:
                     call = self.parents.get(parent)
                     if isinstance(call, ast.Call) and call.func is parent:
                         top = self.parents.get(call)
