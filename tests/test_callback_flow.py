@@ -305,3 +305,10 @@ def test_else_assign() -> None:
         else: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_bound_partial() -> None:
+    assert findings("""
+        start=functools.partial(asyncio.run,work())
+        start()
+        """) == {'CG-037'}

@@ -188,6 +188,11 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
+                    and not expr.keywords and not any(isinstance(arg, ast.Starred) for arg in expr.args)):
+                bound = self.resolve(expr.args[0], state)
+                if bound <= RUNNERS - {"asyncio.loop.run_forever"}:
+                    return bound
             if isinstance(expr.func, (ast.Name, ast.Attribute)):
                 forwarded = self.forward(expr, state)
                 if forwarded is not None:
