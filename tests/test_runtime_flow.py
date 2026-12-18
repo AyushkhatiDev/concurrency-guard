@@ -278,3 +278,9 @@ def test_trim_keys() -> None:
         for token in ["op_run_v2"]: key=token
         getattr(asyncio,key.removeprefix("op_").removesuffix("_v2"))(work())
         """) == {'CG-037'}
+
+
+def test_unknown_receiver_no_string_proof() -> None:
+    assert findings("""
+        getattr(asyncio,service.strip().lower())(work())
+        """) == set()
