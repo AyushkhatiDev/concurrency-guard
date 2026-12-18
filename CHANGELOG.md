@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.10.0
+
+- Add CG-040 for incompatible asyncio callbacks, with source and registration evidence and manual scheduling guidance.
+- Follow local dispatch table mutations, short registration loops, bound callbacks and simple forwarding helpers.
+- Avoid stale reports after pattern capture, opaque updates and empty iteration. Review conflicting loop and branch targets with --review-dispatch.
+
 ## 4.9.0
 
 - Resolve runtime selectors using guard conditions, early exits, match cases and simple return helpers across project files.
