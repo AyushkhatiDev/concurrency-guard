@@ -609,7 +609,64 @@ class Analysis:
             if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
                 state.tables.pop(child.value.id, None)
 
+    def writer(self, call: ast.Call, state: State) -> tuple[ast.FunctionDef, ast.Module] | None:
+        if not isinstance(call.func, ast.Name) or len(call.args) != 1 or call.keywords:
+            return None
+        name = call.func.id
+        args = self.function.args
+        if name in state.values or any(p and p.arg == name for p in [
+                *args.args, *args.kwonlyargs, *args.posonlyargs, args.vararg, args.kwarg]):
+            return None
+        module = self.module
+        scope: Union[Function, ast.Module] = self.function
+        definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if not definitions:
+            scope = module
+            definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        elif definitions[0].lineno >= call.lineno:
+            return None
+        if len(definitions) != 1:
+            return None
+        fn = definitions[0]
+        if (fn.decorator_list or len(fn.args.args) != 1 or fn.args.kwonlyargs or fn.args.posonlyargs
+                or fn.args.vararg or fn.args.kwarg or len(fn.body) > 32):
+            return None
+        for node in scope_nodes(scope):
+            if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+                return None
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                    (a.asname or a.name) == name for a in node.names):
+                return None
+        return fn, module
+
+    def apply_writer(self, call: ast.Call, owner: str, state: State) -> bool:
+        resolved = self.writer(call, state)
+        if resolved is None:
+            return False
+        fn, module = resolved
+        names = stable_names(fn, stable_names(module, {"asyncio": "asyncio"}))
+        parameter = fn.args.args[0].arg
+        changes = state.tables[owner].copy()
+        for stmt in fn.body:
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                return False
+            slot = stmt.targets[0]
+            if not (isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name)
+                    and slot.value.id == parameter and isinstance(stmt.value, (ast.Name, ast.Attribute))):
+                return False
+            label = literal_key(slot.slice, names)
+            if label is None or any(isinstance(n, ast.Name) and n.id == parameter for n in ast.walk(stmt.value)):
+                return False
+            target = qualified(stmt.value, names)
+            changes[PREFIX + label] = frozenset({target}) if target in _TRACKED else UNKNOWN
+        if len(changes) > MAX_ENTRIES:
+            return False
+        state.tables[owner] = changes
+        return True
+
     def external_mutation(self, call: ast.Call, owner: str, state: State) -> None:
+        if self.apply_writer(call, owner, state):
+            return
         if self.review:
             state.escaped.add(owner)
         else:

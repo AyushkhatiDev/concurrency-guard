@@ -114,3 +114,12 @@ def test_fresh_table_after_escape() -> None:
         d={"go":asyncio.run}
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_writer() -> None:
+    assert findings("""
+        def install(routes): routes["go"]=asyncio.run
+        d={}
+        install(d)
+        d["go"](work())
+        """) == {'CG-037'}
