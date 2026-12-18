@@ -180,3 +180,11 @@ def test_branch_targets() -> None:
         if flag: d["go"]=asyncio.run
         d["go"](work())
         """, review=True) == {'CG-038'}
+
+
+def test_branch_not_proof() -> None:
+    assert findings("""
+        d={"go":safe}
+        if flag: d["go"]=asyncio.run
+        d["go"](work())
+        """) == set()
