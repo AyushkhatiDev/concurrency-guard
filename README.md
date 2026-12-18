@@ -131,11 +131,14 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
     "config": {"worker.mode": ["run"]},
     "request": {"action": ["run"]},
     "cli": {"mode": ["run"]},
+    "returns": [{"call": "vendor.mode", "line": 39, "values": [" RUN ", "sleep"]}],
     "mutations": [{"name": "routes", "line": 40, "key": "go", "targets": ["asyncio.run"]}],
     "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
   }]
 }
 ~~~
+
+Use *returns* to model a selector such as \`mode = (await vendor.mode()).strip().lower()\`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Repeated calls with the same spelling on one line share the examples. Only review findings use these values.
 
 Use *mutations* when a call like \`configure(routes)\` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are \`asyncio.run\` and \`asyncio.create_task\`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
 
