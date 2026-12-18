@@ -7,9 +7,11 @@ import ast
 def candidates(value: ast.expr) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
-    for _ in range(64):
-        if not pending:
-            return choices
+    remaining = 64
+    while pending:
+        if len(pending) > remaining:
+            return []
+        remaining -= 1
         item = pending.pop()
         if isinstance(item, ast.IfExp):
             if isinstance(item.test, ast.Constant):
@@ -30,7 +32,7 @@ def candidates(value: ast.expr) -> list[ast.expr]:
             pending.extend(reversed(list(entries.values())))
         else:
             choices.append(item)
-    return []
+    return choices
 
 
 def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:

@@ -1,8 +1,10 @@
 """Controls for nested flow, external writes, and callback choice inference."""
+import ast
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import dedent, indent
 
+from concurrency_guard.callback_choices import candidates
 from concurrency_guard.config import CGuardConfig
 from concurrency_guard.engine import scan_project_parallel
 from concurrency_guard.scanner.ast_rules import scan_source_code
@@ -351,3 +353,14 @@ def test_typed_branch() -> None:
         else: cb=safe
         atexit.register(cb)
         """, review=True) == {'CG-042'}
+
+
+def test_callback_worklist_exact_limit() -> None:
+    # Outer selector + two lists + 61 leaves use exactly 64 visits.
+    def tree(size: int) -> ast.expr:
+        left = ",".join(["close"] * 32)
+        right = ",".join(["safe"] * size)
+        return ast.parse(f"[{left}][key] if flag else [{right}][key]", mode="eval").body
+
+    assert len(candidates(tree(29))) == 61
+    assert candidates(tree(30)) == []
