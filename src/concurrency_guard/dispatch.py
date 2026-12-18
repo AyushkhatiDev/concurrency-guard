@@ -67,6 +67,12 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
                 return
         state.reachable = False
         return
+    if (isinstance(test, ast.Compare) and 1 < len(test.ops) <= 8
+            and all(isinstance(n, ast.Name) or integer(n) is not None for n in [test.left, *test.comparators])):
+        terms = [ast.Compare(left=a, ops=[op], comparators=[b])
+                 for a, op, b in zip([test.left, *test.comparators[:-1]], test.ops, test.comparators)]
+        narrow(ast.BoolOp(op=ast.And(), values=terms), state, truth)
+        return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]

@@ -122,3 +122,12 @@ def test_negative_membership() -> None:
             if i not in (-2,-1,0,1): key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_chained_guard() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(6000):
+            if 5998 < i < 6000: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
