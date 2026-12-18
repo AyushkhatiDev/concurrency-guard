@@ -115,3 +115,11 @@ def test_clear() -> None:
         d.clear()
         d.get("a",asyncio.run)(work())
         """) == {'CG-037'}
+
+
+def test_update() -> None:
+    assert findings("""
+        d={"go":safe}
+        d.update({"go":asyncio.run})
+        d["go"](work())
+        """) == {'CG-037'}
