@@ -714,7 +714,25 @@ class Analysis:
         if call.keywords and call.keywords[0].arg != parameter:
             return False
         changes = state.tables[owner].copy()
+        worker = Analysis(fn, names, {}, self.filename, module)
+        temporary = State(tables={parameter: changes})
         for stmt in fn.body:
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                operation = stmt.value
+                method = operation.func
+                if not (isinstance(method, ast.Attribute) and isinstance(method.value, ast.Name)
+                        and method.value.id == parameter and method.attr in {"update", "clear"}):
+                    return False
+                for arg in [*operation.args, *(kw.value for kw in operation.keywords)]:
+                    if any(isinstance(n, (ast.Call, ast.Starred, ast.NamedExpr, ast.Lambda, ast.comprehension))
+                           or isinstance(n, ast.Name) and n.id == parameter for n in ast.walk(arg)):
+                        return False
+                worker.mutate(operation, temporary)
+                if parameter not in temporary.tables or worker.limited:
+                    return False
+                continue
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
                 return False
             slot = stmt.targets[0]

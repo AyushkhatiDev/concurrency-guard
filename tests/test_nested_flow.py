@@ -135,3 +135,12 @@ def test_unreachable_escape() -> None:
         if False: opaque(d)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_writer_update() -> None:
+    assert findings("""
+        def install(routes): routes.update(go=asyncio.run)
+        d={}
+        install(d)
+        d["go"](work())
+        """) == {'CG-037'}
