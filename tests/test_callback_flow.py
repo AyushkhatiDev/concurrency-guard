@@ -243,3 +243,11 @@ def test_mixed_iteration() -> None:
     assert findings("""
         for key in ("run","sleep"): getattr(asyncio,key)(work())
         """, review=True) == {'CG-038'}
+
+
+def test_loop_table() -> None:
+    assert findings("""
+        d={}
+        for fn in [safe,asyncio.run]: d["go"]=fn
+        d["go"](work())
+        """) == {'CG-037'}
