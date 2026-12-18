@@ -356,3 +356,9 @@ def test_partial_cb() -> None:
         async def work(x): pass
         asyncio.get_running_loop().call_soon(functools.partial(work, 3))
         """) == {'CG-040'}
+
+
+def test_runner_cb() -> None:
+    assert findings("""
+        asyncio.get_running_loop().call_soon(asyncio.run,work())
+        """) == {'CG-040'}

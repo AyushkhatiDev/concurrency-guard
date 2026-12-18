@@ -39,6 +39,10 @@ def invalid_callbacks(
                     and callback.args and not callback.keywords):
                 args = [*callback.args[1:], *args]
                 callback = callback.args[0]
+            runner = qualified(callback, scope)
+            if ((runner in {"asyncio.run", "asyncio.Runner.instance.run", "asyncio.loop.run_until_complete"}
+                 and len(args) == 1) or (runner == "asyncio.loop.run_forever" and not args)):
+                yield expr, callback, "This callback attempts to enter another event loop on the active loop thread."
             if isinstance(callback, ast.Name) and callback in definitions:
                 fn = definitions[callback]
                 if accepts_arguments(ast.Call(func=callback, args=args, keywords=[]), fn):
