@@ -59,3 +59,10 @@ def test_empty_range_else() -> None:
         for i in range(2,2): pass
         else: asyncio.run(work())
         """) == {'CG-037'}
+
+
+def test_range_excess_bound() -> None:
+    assert findings("""
+        for i in range(10**9): pass
+        [asyncio.run,safe][i](work())
+        """) == set()
