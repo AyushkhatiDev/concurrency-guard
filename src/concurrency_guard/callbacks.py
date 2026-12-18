@@ -1,0 +1,41 @@
+"""Validate synchronous event-loop callback registrations without invoking them."""
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from typing import Union
+
+from concurrency_guard.async_scope import qualified
+from concurrency_guard.discarded import accepts_arguments, scoped_statements
+
+OFFSETS = {"asyncio.loop.call_soon": 0}
+
+
+def invalid_callbacks(
+    function: Union[ast.FunctionDef, ast.AsyncFunctionDef],
+    names: dict[str, str],
+    definitions: dict[ast.Name, ast.AsyncFunctionDef],
+) -> Iterator[tuple[ast.Call, Union[ast.expr, ast.AsyncFunctionDef], str]]:
+    for stmt, scope in scoped_statements(function, names):
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        pending = list(ast.iter_child_nodes(stmt))
+        while pending:
+            expr = pending.pop()
+            if isinstance(expr, (ast.stmt, ast.Lambda, ast.comprehension, ast.GeneratorExp,
+                                 ast.ListComp, ast.DictComp, ast.SetComp)):
+                continue
+            pending.extend(ast.iter_child_nodes(expr))
+            if not isinstance(expr, ast.Call):
+                continue
+            offset = OFFSETS.get(qualified(expr.func, scope))
+            if offset is None or len(expr.args) <= offset or any(k.arg != "context" for k in expr.keywords):
+                continue
+            if any(isinstance(a, ast.Starred) for a in expr.args):
+                continue
+            callback = expr.args[offset]
+            args = expr.args[offset + 1:]
+            if isinstance(callback, ast.Name) and callback in definitions:
+                fn = definitions[callback]
+                if accepts_arguments(ast.Call(func=callback, args=args, keywords=[]), fn):
+                    yield expr, fn, "An async callback returns a coroutine that the event loop will not await."

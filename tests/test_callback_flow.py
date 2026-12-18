@@ -318,3 +318,10 @@ def test_unused_partial() -> None:
     assert findings("""
         start=functools.partial(asyncio.run,work())
         """) == set()
+
+
+def test_soon() -> None:
+    assert findings("""
+        async def work(): pass
+        asyncio.get_running_loop().call_soon(work)
+        """) == {'CG-040'}

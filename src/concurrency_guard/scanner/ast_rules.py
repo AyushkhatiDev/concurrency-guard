@@ -21,6 +21,7 @@ from concurrency_guard.async_rules import (
     swallowed_cancellation,
 )
 from concurrency_guard.async_scope import qualified, scope_nodes, stable_names
+from concurrency_guard.callbacks import invalid_callbacks
 from concurrency_guard.cfg import mutation_protection
 from concurrency_guard.coroutine_reuse import reused_coroutines
 from concurrency_guard.discarded import coroutine_scopes, discarded_in_scope, scoped_statements
@@ -708,6 +709,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
     ) -> None:
         self.module_tree = tree if isinstance(tree, ast.Module) else None
         self.dispatch_cache: dict[ast.AST, dict[str, str]] = {}
+        self.callback_defs: dict[ast.Name, ast.AsyncFunctionDef] = {}
         self.native_calls: set[ast.Call] = set()
         self.parents = {
             child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
@@ -882,7 +884,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         """Collect module shared state and thread entry points before functions."""
-        for scope, coroutine_calls in coroutine_scopes(node):
+        for scope, coroutine_calls in coroutine_scopes(node, self.callback_defs):
             self.native_calls.update(coroutine_calls)
             if not coroutine_calls:
                 continue
@@ -2704,7 +2706,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             isinstance(child, ast.Name) and child.id == "loop" and isinstance(child.ctx, (ast.Store, ast.Del))
             for child in scope_nodes(node)
         )
-        for stmt, names in scoped_statements(node, self._async_names(node)):
+        stable = self._async_names(node)
+        for site, source, reason in invalid_callbacks(node, stable, self.callback_defs):
+            self._add("CG-040", site, node.name, reason,
+                      "Schedule coroutine work on the active loop and retain the task until completion.",
+                      evidence=[EvidenceStep(self.filename, source.lineno, source.col_offset, "Callback source"),
+                                EvidenceStep(self.filename, site.lineno, site.col_offset, "Registration")])
+        for stmt, names in scoped_statements(node, stable):
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 resolved = qualified(call.func, names)
