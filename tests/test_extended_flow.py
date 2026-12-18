@@ -363,3 +363,11 @@ def test_opaque_future() -> None:
         t=provider.create_task(work())
         t.add_done_callback(done)
         """) == set()
+
+
+def test_wrong_completion_arity() -> None:
+    assert findings("""
+        async def done(): pass
+        t=asyncio.Future()
+        t.add_done_callback(done)
+        """) == set()
