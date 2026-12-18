@@ -32,3 +32,8 @@ def test_empty_outer() -> None:
         for i in range(0):
             for j in range(4000): asyncio.run(work())
         """) == set()
+
+
+def test_discard_over_budget_prefix() -> None:
+    body = 'for k in ["run","sleep"]:\n    for n in range(2500): getattr(asyncio,k)(work())'
+    assert not findings(body)
