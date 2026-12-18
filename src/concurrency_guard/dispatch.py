@@ -328,6 +328,9 @@ class Analysis:
                 return []
             return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
+            if sequence[MAX_ITERATIONS:] == range(0) and sequence[MAX_ITERATIONS - self.iterations:] != range(0):
+                self.limit()
+                return []
             if sequence[MAX_ITERATIONS:] == range(0) and not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):

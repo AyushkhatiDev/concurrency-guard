@@ -43,3 +43,12 @@ def test_discard_nested_prefix() -> None:
         for k in ["run","sleep"]:
             for i in range(9000): getattr(asyncio,k)(work())
         """) == set()
+
+
+def test_exact_range_budget() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(16384):
+            if i==16383: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
