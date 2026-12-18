@@ -264,3 +264,10 @@ def test_normalized_keys() -> None:
         for k in [" RUN ","run "]: key=k
         getattr(asyncio,key.strip().lower())(work())
         """) == {'CG-037'}
+
+
+def test_casefold_keys() -> None:
+    assert findings("""
+        key="RUN"
+        getattr(asyncio,key.casefold())(work())
+        """) == {'CG-037'}

@@ -237,7 +237,7 @@ class Analysis:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
-                    and expr.func.attr in {"strip", "lower"}):
+                    and expr.func.attr in {"strip", "lower", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
                 for text in inputs:
@@ -245,7 +245,7 @@ class Analysis:
                         normalized.add("")
                         continue
                     source_text = text[len(PREFIX):]
-                    cleaned = source_text.strip() if expr.func.attr == "strip" else source_text.lower()
+                    cleaned = {"strip": str.strip, "lower": str.lower, "casefold": str.casefold}[expr.func.attr](source_text)
                     normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
                 return frozenset(normalized)
             if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
