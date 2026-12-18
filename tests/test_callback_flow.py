@@ -83,3 +83,11 @@ def test_oversized() -> None:
         d["32"]=asyncio.run
         d["0"](work())
         """) == set()
+
+
+def test_unknown_write() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        d[key]=safe
+        d["go"](work())
+        """) == set()
