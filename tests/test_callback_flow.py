@@ -237,3 +237,9 @@ def test_last_safe() -> None:
         for key in ["run","sleep"]: pass
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_mixed_iteration() -> None:
+    assert findings("""
+        for key in ("run","sleep"): getattr(asyncio,key)(work())
+        """, review=True) == {'CG-038'}
