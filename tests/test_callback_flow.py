@@ -406,3 +406,11 @@ def test_mismatch() -> None:
         async def work(x): pass
         asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_shadow() -> None:
+    assert findings("""
+        async def work(): pass
+        work = safe
+        asyncio.get_running_loop().call_soon(work)
+        """) == set()
