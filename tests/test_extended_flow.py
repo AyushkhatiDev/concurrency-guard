@@ -409,3 +409,11 @@ def test_reversed_loop() -> None:
         for key in reversed(["run","sleep"]): pass
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_shadowed_reversed() -> None:
+    assert findings("""
+        reversed=other
+        for key in reversed(["run","sleep"]): pass
+        getattr(asyncio,key)(work())
+        """) == set()
