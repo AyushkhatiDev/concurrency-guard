@@ -39,3 +39,10 @@ def test_range_empty() -> None:
     assert findings("""
         for i in range(0): asyncio.run(work())
         """) == set()
+
+
+def test_range_shadow() -> None:
+    assert findings("""
+        range = provider
+        for i in range(0): asyncio.run(work())
+        """) == {'CG-037'}
