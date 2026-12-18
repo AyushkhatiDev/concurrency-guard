@@ -266,3 +266,11 @@ def test_unknown_guard() -> None:
         for key in items:
             if key=="run": getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_unknown_overwrite() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        for item in items: d["go"]=item
+        d["go"](work())
+        """) == set()
