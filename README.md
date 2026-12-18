@@ -164,7 +164,7 @@ If the caller should wait for completion, replace the registration with *await r
 
 The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 16,384 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 16,384-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. A loop with a conditional update still consumes the simulation budget. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
-### Review ambiguous callbacks in v4.12.0
+### Review ambiguous callbacks in v4.13.0
 
 ~~~python
 import atexit
@@ -177,7 +177,7 @@ def register(use_remote):
     atexit.register(callback)
 ~~~
 
-Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It cannot determine every runtime choice or infer arbitrary third-party contracts.
+Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It also follows choices through partial applications, inline dictionary lookups with defaults, and imported \`random.choice\` calls on literal sequences. It cannot determine every runtime choice or infer arbitrary third-party contracts.
 
 ### Check third-party callback contracts
 
