@@ -495,7 +495,8 @@ class Analysis:
         if not isinstance(body, (ast.Return, ast.Expr)) or not isinstance(body.value, ast.Call):
             return None
         invoked = body.value
-        if not isinstance(invoked.func, ast.Name) or len(invoked.args) != 1 or invoked.keywords:
+        if (not isinstance(invoked.func, ast.Name) or len(invoked.args) != 1 or invoked.keywords
+                or isinstance(invoked.args[0], ast.Starred)):
             return None
         for arg, supplied in zip(fn.args.args, call.args):
             if arg.arg == invoked.func.id:

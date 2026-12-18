@@ -503,3 +503,10 @@ def test_later_wrapper() -> None:
         invoke(asyncio.run)
         def invoke(fn): return fn(work())
         """) == set()
+
+
+def test_star_unresolved() -> None:
+    assert findings("""
+        def invoke(fn): return fn(*args)
+        invoke(asyncio.run)
+        """) == set()
