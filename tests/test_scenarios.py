@@ -75,3 +75,52 @@ def test_mutation_match(tmp_path: Path, line: int, expected: bool) -> None:
         assert results[0].rule_id == "CG-039"
         assert results[0].confidence == "LOW"
         assert [step.line for step in results[0].evidence] == [2, 4, 5]
+
+
+@pytest.mark.parametrize("name", ["", "get()", "x..read", "x[0]", "a" * 129, None])
+def test_invalid_return_name(tmp_path: Path, name: object) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[{"line": 3, "call": name, "values": ["run"]}]), tmp_path)
+
+
+def test_conflicting_return_examples(tmp_path: Path) -> None:
+    row = {"line": 3, "call": "vendor.select", "values": ["run"]}
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[row, row]), tmp_path)
+
+
+def return_rules(tmp_path: Path, expression: str, line: int = 3) -> list[str]:
+    entry = {"line": line, "call": "vendor.select", "values": ["run", "sensitive-marker"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[entry]), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n        getattr(asyncio,{expression})(work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert "sensitive-marker" not in repr(results)
+    return [f.rule_id for f in results]
+
+
+def test_opaque_selector(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "vendor.select()") == ["CG-039"]
+
+
+def test_return_site_identity(tmp_path: Path) -> None:
+    assert not return_rules(tmp_path, "vendor.select()", 4)
+    assert not return_rules(tmp_path, "other.select()")
+    assert not return_rules(tmp_path, "vendor().select()")
+
+
+def test_awaited_selector(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "await vendor.select()") == ["CG-039"]
+
+
+def test_normalized_return(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "vendor.select().strip().lower()") == ["CG-039"]
+
+
+def test_unrelated_returns_preserve_dispatch_attribution(tmp_path: Path) -> None:
+    entry = {"line": 8, "call": "other", "values": ["run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[entry]), tmp_path))
+    source = "class Worker:\n    async def run(self,i):\n        [asyncio.run,safe][i](work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == ["CG-038"]

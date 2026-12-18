@@ -131,17 +131,20 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
     "config": {"worker.mode": ["run"]},
     "request": {"action": ["run"]},
     "cli": {"mode": ["run"]},
+    "returns": [{"call": "vendor.mode", "line": 39, "values": [" RUN ", "sleep"]}],
     "mutations": [{"name": "routes", "line": 40, "key": "go", "targets": ["asyncio.run"]}],
     "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
   }]
 }
 ~~~
 
+Use *returns* to model a selector such as \`mode = (await vendor.mode()).strip().lower()\`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Repeated calls with the same spelling on one line share the examples. Only review findings use these values.
+
 Use *mutations* when a call like \`configure(routes)\` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are \`asyncio.run\` and \`asyncio.create_task\`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 32,768 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 131,072 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Check callbacks and registration loops in v4.10.0
 
@@ -159,9 +162,9 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 4,096 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 4,096-iteration budget, counting both outer and inner steps. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 16,384 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 16,384-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. A loop with a conditional update still consumes the simulation budget. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
-### Review ambiguous callbacks in v4.12.0
+### Review ambiguous callbacks in v4.13.0
 
 ~~~python
 import atexit
@@ -174,7 +177,7 @@ def register(use_remote):
     atexit.register(callback)
 ~~~
 
-Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It cannot determine every runtime choice or infer arbitrary third-party contracts.
+Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It also follows choices through partial applications, inline dictionary lookups with defaults, and imported \`random.choice\` calls on literal sequences. It cannot determine every runtime choice or infer arbitrary third-party contracts.
 
 ### Check third-party callback contracts
 

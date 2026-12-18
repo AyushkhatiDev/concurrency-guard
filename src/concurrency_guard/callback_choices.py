@@ -3,8 +3,17 @@ from __future__ import annotations
 
 import ast
 
+from concurrency_guard.async_scope import qualified
 
-def candidates(value: ast.expr) -> list[ast.expr]:
+
+def imported(expr: ast.expr, bindings: dict[str, str], expected: str) -> bool:
+    root = expr
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return isinstance(root, ast.Name) and bool(bindings.get(root.id)) and qualified(expr, bindings) == expected
+
+
+def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
     remaining = 64
@@ -13,15 +22,29 @@ def candidates(value: ast.expr) -> list[ast.expr]:
             return []
         remaining -= 1
         item = pending.pop()
-        if isinstance(item, ast.IfExp):
+        if (isinstance(item, ast.Call) and bindings is not None
+                and imported(item.func, bindings, "functools.partial") and item.args
+                and not isinstance(item.args[0], ast.Starred)):
+            pending.append(item.args[0])
+        elif isinstance(item, ast.IfExp):
             if isinstance(item.test, ast.Constant):
                 pending.append(item.body if item.test.value else item.orelse)
             else:
                 pending.extend([item.orelse, item.body])
+        elif (isinstance(item, ast.Call) and bindings is not None and imported(item.func, bindings, "random.choice")
+              and len(item.args) == 1 and not item.keywords and isinstance(item.args[0], (ast.List, ast.Tuple))
+              and len(item.args[0].elts) <= 32 and not any(isinstance(n, ast.Starred) for n in item.args[0].elts)):
+            pending.extend(reversed(item.args[0].elts))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
               and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
               and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
             pending.extend(reversed(item.value.elts))
+        elif (isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute)
+              and item.func.attr == "get" and isinstance(item.func.value, ast.Dict)
+              and len(item.args) in {1, 2} and isinstance(item.args[0], ast.Name)
+              and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
+            pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
+            pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
               and isinstance(item.slice, ast.Name) and len(item.value.keys) <= 32):
             entries: dict[str, ast.expr] = {}
@@ -47,8 +70,14 @@ def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:
 
 def possible_handler(
     value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
-    prior: ast.stmt | None, current: ast.stmt,
+    prior: ast.stmt | None, current: ast.stmt, bindings: dict[str, str],
 ) -> ast.AsyncFunctionDef | None:
+    if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and prior is not None
+            and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
+            and current.value.args and current.value.args[0] is value and isinstance(value.slice, ast.Name)):
+        saved = assignment(prior, value.value.id)
+        if isinstance(saved, (ast.Dict, ast.Tuple, ast.List)):
+            value = ast.Subscript(value=saved, slice=value.slice, ctx=ast.Load())
     if isinstance(value, ast.Name) and prior is not None:
         if any(isinstance(n, ast.NamedExpr) for n in ast.walk(current)):
             return None
@@ -60,7 +89,7 @@ def possible_handler(
             value = ast.IfExp(test=prior.test, body=left, orelse=right)
         else:
             value = assignment(prior, value.id) or value
-    options = candidates(value)
+    options = candidates(value, bindings)
     if len(options) < 2:
         return None
     return next((definitions[n] for n in options if isinstance(n, ast.Name) and n in definitions), None)

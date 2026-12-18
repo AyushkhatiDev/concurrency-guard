@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.13.0
+
+- Explore up to 16,384 shared loop iterations. Summarize nested constant writes, narrow compound integer guards and handle more range adapters.
+- Review callback choices through partial applications, local registries, dictionary defaults and random selection. Distinguish synchronous ExitStack registration from async cleanup.
+- Model third-party call returns offline with CG-039. Follow normalized strings and preserve the original attribution of unrelated review findings.
+- Skip more empty loops and protect scans against oversized integer conversions.
+
 ## 4.12.0
 
 - Add opt-in CG-042 for ambiguous coroutine callbacks on synchronous hooks and event-loop schedulers.

@@ -65,7 +65,7 @@ def compute_rules_hash(
             except (TypeError, ValueError):
                 pass
     hasher.update(bytes([ignore_pragma]))
-    hasher.update(b"builtin_rules_cache_v12")
+    hasher.update(b"builtin_rules_cache_v13")
     return hasher.hexdigest()
 
 

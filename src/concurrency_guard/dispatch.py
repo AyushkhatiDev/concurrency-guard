@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import empty_builtin, integer, static_range
+from concurrency_guard.iterations import empty_builtin, integer, repeats_fixed_writes, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 4096
-MAX_DISPATCH_STEPS = 32768
+MAX_ITERATIONS = 16384
+MAX_DISPATCH_STEPS = 131072
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -58,9 +58,28 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         for part in test.values:
             narrow(part, state, truth)
         return
+    if isinstance(test, ast.BoolOp):
+        # A disjunction of impossible alternatives cannot be taken.
+        for part in test.values:
+            branch = state.copy()
+            narrow(part, branch, truth)
+            if branch.reachable:
+                return
+        state.reachable = False
+        return
+    if (isinstance(test, ast.Compare) and 1 < len(test.ops) <= 8
+            and all(isinstance(n, ast.Name) or integer(n) is not None for n in [test.left, *test.comparators])):
+        terms: list[ast.expr] = [ast.Compare(left=a, ops=[op], comparators=[b])
+                 for a, op, b in zip([test.left, *test.comparators[:-1]], test.ops, test.comparators)]
+        narrow(ast.BoolOp(op=ast.And(), values=terms), state, truth)
+        return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(right, ast.Name) and integer(left) is not None:
+        reverse = {ast.Lt: ast.Gt, ast.Gt: ast.Lt, ast.LtE: ast.GtE, ast.GtE: ast.LtE}
+        if type(op) in reverse:
+            left, right, op = right, left, reverse[type(op)]()
     if isinstance(left, ast.Name) and isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
         bound = integer(right)
         old = state.values.get(left.id, UNKNOWN)
@@ -84,6 +103,11 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
             state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
     elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
           and isinstance(right, (ast.List, ast.Tuple, ast.Set)) and len(right.elts) <= MAX_VALUES):
+        old = state.values.get(left.id, UNKNOWN)
+        if (old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old)
+                and all(integer(e) is not None for e in right.elts)):
+            state.restrict(left.id, frozenset(f"scalar:{integer(e)}" for e in right.elts), truth == isinstance(op, ast.In))
+            return
         items = [PREFIX + e.value for e in right.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
         if len(items) == len(right.elts):
             state.restrict(left.id, frozenset(items), truth == isinstance(op, ast.In))
@@ -149,8 +173,10 @@ class Analysis:
 
     def limit(self) -> None:
         if not self.limited:
-            logging.getLogger(__name__).warning("Partial dispatch analysis at line %d: budget reached",
-                                                self.function.lineno)
+            logging.getLogger(__name__).warning(
+                "Partial dispatch analysis at line %d: budget reached in %s (%d iterations, %d steps)",
+                self.function.lineno, self.function.name, self.iterations, self.steps,
+            )
             self.limited = True
 
     def resolve(self, expr: ast.expr, state: State) -> Values:
@@ -185,6 +211,8 @@ class Analysis:
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
+            if isinstance(expr.value, int) and expr.value.bit_length() > 512:
+                return UNKNOWN
             return frozenset({"scalar:" + repr(expr.value)}) if isinstance(expr.value, (int, float, bool, type(None))) else UNKNOWN
         if isinstance(expr, ast.IfExp):
             yes, no = state.copy(), state.copy()
@@ -210,6 +238,30 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and len(expr.args) == 1 and not expr.keywords
+                    and expr.func.attr in {"removeprefix", "removesuffix"}):
+                fragment = literal_key(expr.args[0], self.names)
+                if fragment is not None:
+                    trim = str.removeprefix if expr.func.attr == "removeprefix" else str.removesuffix
+                    return frozenset(PREFIX + trim(text[len(PREFIX):], fragment) if text.startswith(PREFIX) else ""
+                                     for text in self.resolve(expr.func.value, state))
+            if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
+                    and expr.func.attr in {"strip", "lower", "casefold"}):
+                inputs = self.resolve(expr.func.value, state)
+                normalized: set[str] = set()
+                for raw_text in inputs:
+                    if not raw_text.startswith(PREFIX):
+                        normalized.add("")
+                        continue
+                    source_text = raw_text[len(PREFIX):]
+                    if expr.func.attr == "strip":
+                        cleaned = source_text.strip()
+                    elif expr.func.attr == "lower":
+                        cleaned = source_text.lower()
+                    else:
+                        cleaned = source_text.casefold()
+                    normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
+                return frozenset(normalized)
             if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
                     and not expr.keywords and not any(isinstance(arg, ast.Starred) for arg in expr.args)):
                 bound = self.resolve(expr.args[0], state)
@@ -302,6 +354,12 @@ class Analysis:
                 if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
+                    if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
+                        span = static_range(source.args[0], self.names)
+                        start_index = integer(source.args[1]) if len(source.args) == 2 else 0
+                        if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
+                            return [{left: self.samples([i]), right: self.samples([x])}
+                                    for i, x in enumerate(span, start_index)]
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
@@ -309,6 +367,13 @@ class Analysis:
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
                                     for i, v in enumerate(source.args[0].elts, start)]
+                    if api in {"zip", "builtins.zip"} and len(source.args) == 2:
+                        first = static_range(source.args[0], self.names)
+                        second = static_range(source.args[1], self.names)
+                        if first is not None and second is not None and (
+                            first[MAX_ITERATIONS:] == range(0) or second[MAX_ITERATIONS:] == range(0)
+                        ):
+                            return [{left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second)]
                     if (api in {"zip", "builtins.zip"} and len(source.args) == 2
                             and isinstance(source.args[0], (ast.List, ast.Tuple))
                             and isinstance(source.args[1], (ast.List, ast.Tuple))
@@ -316,17 +381,25 @@ class Analysis:
                         return [{left: self.resolve(a, state), right: self.resolve(b, state)}
                                 for a, b in zip(source.args[0].elts, source.args[1].elts)]
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
+                        and isinstance(stmt.target, ast.Name)):
+                    reverse_span = static_range(source.args[0], self.names)
+                    if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
+                        return [{stmt.target.id: self.samples([i])} for i in reversed(reverse_span)]
+                if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = static_range(stmt.iter, self.names)
         if (sequence is not None and isinstance(stmt.target, ast.Name)
-                and all(isinstance(s, ast.Pass) for s in stmt.body)):
+                and repeats_fixed_writes(stmt.body, self.names)):
             if sequence == range(0):
                 return []
             return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
-            if sequence[MAX_ITERATIONS:] == range(0) and not any(
+            if sequence[MAX_ITERATIONS - self.iterations:] != range(0):
+                self.limit()
+                return []
+            if not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):
                 return [{stmt.target.id: frozenset({f"scalar:{i}"})} for i in sequence]
@@ -937,6 +1010,19 @@ class Analysis:
         return result
 
     def example(self, expr: ast.expr) -> Values | None:
+        if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call) and self.examples.get("returns"):
+            expr = expr.value
+        if isinstance(expr, ast.Call) and self.examples.get("returns"):
+            parts: list[str] = []
+            target = expr.func
+            while isinstance(target, ast.Attribute) and len(parts) < 64:
+                parts.append(target.attr)
+                target = target.value
+            if isinstance(target, ast.Name):
+                name = ".".join([target.id, *reversed(parts)])
+                for result in self.examples["returns"]:
+                    if result["line"] == expr.lineno and result["call"] == name:
+                        return self.samples(result["values"])
         if isinstance(expr, ast.Name):
             for item in self.examples.get("locals", []):
                 if item["line"] == expr.lineno and item["name"] == expr.id:

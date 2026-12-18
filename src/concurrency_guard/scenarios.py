@@ -42,7 +42,7 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             raise ValueError(INVALID)
         result: dict[str, dict[str, Any]] = {}
         for entry in obj["inputs"]:
-            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals", "mutations"}:
+            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals", "mutations", "returns"}:
                 raise ValueError(INVALID)
             file, function = entry["file"], entry["function"]
             if (not isinstance(file, str) or not file or Path(file).is_absolute()
@@ -74,6 +74,21 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
                     raise ValueError(INVALID)
                 _values(item["values"])
                 seen.add((item["line"], item["name"]))
+            returns = entry.get("returns", [])
+            if not isinstance(returns, list) or len(returns) > 128:
+                raise ValueError(INVALID)
+            calls = set()
+            for result_item in returns:
+                if (not isinstance(result_item, dict) or set(result_item) != {"call", "line", "values"}
+                        or type(result_item["line"]) is not int or result_item["line"] < 1
+                        or not isinstance(result_item["call"], str) or len(result_item["call"]) > 128
+                        or not all(part.isidentifier() for part in result_item["call"].split("."))):
+                    raise ValueError(INVALID)
+                call_id = (result_item["line"], result_item["call"])
+                if call_id in calls:
+                    raise ValueError(INVALID)
+                calls.add(call_id)
+                _values(result_item["values"])
             mutations = entry.get("mutations", [])
             if not isinstance(mutations, list) or len(mutations) > 128:
                 raise ValueError(INVALID)
