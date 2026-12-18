@@ -223,3 +223,13 @@ def test_saved_registry() -> None:
         handlers={"a":close,"b":safe}
         atexit.register(handlers[key])
         """, review=True) == {'CG-042'}
+
+
+def test_mutated_registry() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        handlers={"a":close,"b":safe}
+        handlers.clear()
+        atexit.register(handlers[key])
+        """, review=True) == set()
