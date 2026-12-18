@@ -144,3 +144,12 @@ def test_writer_update() -> None:
         install(d)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_writer_clear() -> None:
+    assert findings("""
+        def install(routes): routes.clear()
+        d={"go":safe}
+        install(d)
+        d.get("go",asyncio.run)(work())
+        """) == {'CG-037'}
