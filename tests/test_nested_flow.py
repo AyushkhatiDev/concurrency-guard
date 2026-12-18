@@ -98,3 +98,10 @@ def test_empty_reversed() -> None:
     assert findings("""
         for k in reversed(range(0)): asyncio.run(work())
         """) == set()
+
+
+def test_shadowed_zip() -> None:
+    assert findings("""
+        zip=other
+        for item in zip([],things): asyncio.run(work())
+        """) == {'CG-037'}
