@@ -6,6 +6,8 @@ from concurrency_guard.sarif import RULE_REGISTRY
 
 # Snippets assume the enclosing application supplies the named clients and helpers.
 EXAMPLES = {
+    "CG-042": ("async def close(): pass\natexit.register(close if flag else sync_close)",
+               "atexit.register(sync_close)"),
     "CG-041": ("async def close(): pass\natexit.register(close)", "def close(): pass\natexit.register(close)"),
     "CG-040": ("async def job():\n    asyncio.get_running_loop().call_soon(job)",
                "async def main():\n    await job()"),
@@ -53,6 +55,7 @@ EXAMPLES = {
 }
 
 IMPACT = {
+    "CG-042": "A runtime choice may pass an async handler to a synchronous API. Review each branch.",
     "CG-041": "A synchronous hook can discard a coroutine without running its body. Review the API contract.",
     "CG-040": "The loop invokes callbacks synchronously. It cannot await a coroutine return or start another loop.",
     "CG-038": "A selector can start a nested loop or discard a task. Use --review-dispatch to inspect alternatives.",
