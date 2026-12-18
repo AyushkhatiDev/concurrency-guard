@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from concurrency_guard.config import CGuardConfig
+from concurrency_guard.scanner.ast_rules import scan_source_code
 from concurrency_guard.scenarios import load_examples
 
 
@@ -60,3 +61,17 @@ def test_bad_mutation(tmp_path: Path, targets: object) -> None:
     entry = {"name": "d", "line": 3, "key": "go", "targets": targets}
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, mutations=[entry]), tmp_path)
+
+
+@pytest.mark.parametrize(("line", "expected"), [(4, True), (2, False)])
+def test_mutation_match(tmp_path: Path, line: int, expected: bool) -> None:
+    item = {"name": "d", "line": line, "key": "go", "targets": ["asyncio.run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, mutations=[item]), tmp_path))
+    source = 'class Worker:\n    async def run(self):\n        d={}\n        configure(d)\n        d["go"](work())'
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert bool(results) == expected
+    if expected:
+        assert results[0].rule_id == "CG-039"
+        assert results[0].confidence == "LOW"
+        assert [step.line for step in results[0].evidence] == [2, 4, 5]
