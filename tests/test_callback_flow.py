@@ -188,3 +188,11 @@ def test_branch_not_proof() -> None:
         if flag: d["go"]=asyncio.run
         d["go"](work())
         """) == set()
+
+
+def test_preserved_entry() -> None:
+    assert findings("""
+        d={"go":asyncio.run,"stay":safe}
+        if flag: d["stay"]=asyncio.run
+        d["go"](work())
+        """) == {'CG-037'}
