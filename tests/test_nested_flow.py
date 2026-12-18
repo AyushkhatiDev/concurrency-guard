@@ -53,3 +53,12 @@ def test_late_guard() -> None:
             if i==499: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_late_guard_absent() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(500):
+            if i==500: key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
