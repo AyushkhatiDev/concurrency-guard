@@ -16,3 +16,12 @@ def test_nested_final() -> None:
             for j in range(64): key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_nested_final_safe() -> None:
+    assert findings("""
+        key="run"
+        for i in range(32):
+            for j in range(64): key="sleep"
+        getattr(asyncio,key)(work())
+        """) == set()
