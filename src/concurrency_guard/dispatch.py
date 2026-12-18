@@ -96,6 +96,7 @@ class Analysis:
     examples: dict[str, Any] = field(default_factory=dict)
     overrides: dict[str, str] = field(default_factory=dict)
     candidates: dict[ast.Call, Values] = field(default_factory=dict)
+    observations: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
     limited: bool = False
     depth: int = 0
@@ -422,7 +423,13 @@ class Analysis:
             return
         if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
             return
-        options = self.resolve(target, state)
+        options = self.resolve(target, state) | self.observations.get(call, frozenset())
+        self.observations[call] = options
+        if len(options) > MAX_VALUES:
+            self.limit()
+            self.overrides[f"@{id(target)}"] = ""
+            self.candidates.pop(call, None)
+            return
         lookup = (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
                   and target.func.attr == "get" and isinstance(target.func.value, ast.Dict))
         if options == UNKNOWN and not (lookup or isinstance(target, ast.Subscript)):
