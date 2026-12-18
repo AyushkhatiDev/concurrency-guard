@@ -314,3 +314,12 @@ def test_custom_method_name() -> None:
         async def fn(): pass
         other.listen(obj,"go",fn)
         """) == set()
+
+
+def test_decorated_handler() -> None:
+    assert findings("""
+        import atexit
+        @syncify
+        async def fn(): pass
+        atexit.register(fn)
+        """) == set()
