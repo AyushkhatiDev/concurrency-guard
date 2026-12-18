@@ -153,3 +153,14 @@ def test_writer_clear() -> None:
         install(d)
         d.get("go",asyncio.run)(work())
         """) == {'CG-037'}
+
+
+def test_writer_docstring() -> None:
+    assert findings("""
+        def install(routes):
+            "Registration."
+            routes.update({"go":asyncio.run})
+        d={}
+        install(d)
+        d["go"](work())
+        """) == {'CG-037'}
