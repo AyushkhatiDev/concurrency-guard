@@ -311,3 +311,13 @@ def test_typed_choice() -> None:
         cb: Handler = close if flag else safe
         atexit.register(cb)
         """, review=True) == {'CG-042'}
+
+
+def test_branch_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        if flag: cb=close
+        else: cb=safe
+        atexit.register(cb)
+        """, review=True) == {'CG-042'}

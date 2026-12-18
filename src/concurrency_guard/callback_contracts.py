@@ -53,6 +53,19 @@ def sync_hooks(
                   and isinstance(prior.target, ast.Name) and prior.target.id == expr.id
                   and prior.value is not None and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
                 expr = prior.value
+            elif (isinstance(expr, ast.Name) and isinstance(prior, ast.If)
+                  and not isinstance(prior.test, ast.Constant)
+                  and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
+                arms = []
+                for block in (prior.body, prior.orelse):
+                    if len(block) != 1 or not isinstance(block[0], ast.Assign):
+                        return None
+                    assign = block[0]
+                    if (len(assign.targets) != 1 or not isinstance(assign.targets[0], ast.Name)
+                            or assign.targets[0].id != expr.id):
+                        return None
+                    arms.append(assign.value)
+                expr = ast.IfExp(test=prior.test, body=arms[0], orelse=arms[1])
             return possible_handler(expr, definitions)
 
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
