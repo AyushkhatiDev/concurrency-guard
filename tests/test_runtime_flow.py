@@ -198,3 +198,11 @@ def test_dict_get() -> None:
         async def close(): pass
         atexit.register({"go":close}.get(key,safe))
         """, review=True) == {'CG-042'}
+
+
+def test_dict_default() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register({"stay":safe}.get(key,close))
+        """, review=True) == {'CG-042'}
