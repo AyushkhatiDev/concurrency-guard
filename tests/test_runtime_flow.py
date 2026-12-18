@@ -149,3 +149,12 @@ def test_paired_ranges() -> None:
             if i==4999 and j==4999: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_paired_end() -> None:
+    assert findings("""
+        key="sleep"
+        for i,j in zip(range(3),range(99)):
+            if j==3: key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
