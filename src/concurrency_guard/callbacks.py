@@ -17,7 +17,7 @@ def invalid_callbacks(
     names: dict[str, str],
     definitions: dict[ast.Name, ast.AsyncFunctionDef],
 ) -> Iterator[tuple[ast.Call, Union[ast.expr, ast.AsyncFunctionDef], str]]:
-    future_names: set[str] = set()
+    future_names: dict[str, int] = {}
     if any(isinstance(n, ast.Attribute) and n.attr == "add_done_callback" for n in scope_nodes(function)):
         nodes = list(scope_nodes(function))
         for stmt in function.body:
@@ -26,7 +26,7 @@ def invalid_callbacks(
                 var = stmt.targets[0].id
                 if sum(isinstance(n, ast.Name) and n.id == var and isinstance(n.ctx, (ast.Store, ast.Del))
                        for n in nodes) == 1:
-                    future_names.add(var)
+                    future_names[var] = stmt.end_lineno or stmt.lineno
     # Avoid a second statement walk for functions without callback registrars.
     if (not future_names and not any(value in OFFSETS for value in names.values())
             and not any(isinstance(n, ast.Attribute) and "asyncio.loop." + n.attr in OFFSETS
@@ -56,6 +56,7 @@ def invalid_callbacks(
                 continue
             if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "add_done_callback"
                     and isinstance(expr.func.value, ast.Name) and expr.func.value.id in future_names
+                    and expr.lineno > future_names[expr.func.value.id]
                     and len(expr.args) == 1 and isinstance(expr.args[0], ast.Name)
                     and all(kw.arg == "context" for kw in expr.keywords)):
                 handler = definitions.get(expr.args[0])

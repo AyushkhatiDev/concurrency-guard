@@ -347,3 +347,11 @@ def test_done_cb() -> None:
         t=asyncio.create_task(work())
         t.add_done_callback(done)
         """) == {'CG-040'}
+
+
+def test_before_future() -> None:
+    assert findings("""
+        async def done(f): pass
+        t.add_done_callback(done)
+        t=asyncio.Future()
+        """) == set()
