@@ -33,7 +33,31 @@ def candidates(value: ast.expr) -> list[ast.expr]:
     return []
 
 
-def possible_handler(value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef]) -> ast.AsyncFunctionDef | None:
+def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+        target = stmt.targets[0]
+    elif isinstance(stmt, ast.AnnAssign):
+        target = stmt.target
+    else:
+        return None
+    return stmt.value if isinstance(target, ast.Name) and target.id == name else None
+
+
+def possible_handler(
+    value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
+    prior: ast.stmt | None, current: ast.stmt,
+) -> ast.AsyncFunctionDef | None:
+    if isinstance(value, ast.Name) and prior is not None:
+        if any(isinstance(n, ast.NamedExpr) for n in ast.walk(current)):
+            return None
+        if isinstance(prior, ast.If) and len(prior.body) == len(prior.orelse) == 1:
+            left = assignment(prior.body[0], value.id)
+            right = assignment(prior.orelse[0], value.id)
+            if left is None or right is None:
+                return None
+            value = ast.IfExp(test=prior.test, body=left, orelse=right)
+        else:
+            value = assignment(prior, value.id) or value
     options = candidates(value)
     if len(options) < 2:
         return None

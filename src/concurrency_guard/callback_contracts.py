@@ -43,31 +43,6 @@ def sync_hooks(
                   if isinstance(scope, ast.Module) else scoped_statements(scope, names))
     previous = {after: before for before, after in zip(scope.body, scope.body[1:])} if review else {}
     for stmt, bindings in statements:
-        def choice(expr: ast.expr, prior: ast.stmt | None = previous.get(stmt), current: ast.stmt = stmt) -> ast.AsyncFunctionDef | None:
-            if (isinstance(expr, ast.Name) and isinstance(prior, ast.Assign)
-                    and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
-                    and prior.targets[0].id == expr.id
-                    and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
-                expr = prior.value
-            elif (isinstance(expr, ast.Name) and isinstance(prior, ast.AnnAssign)
-                  and isinstance(prior.target, ast.Name) and prior.target.id == expr.id
-                  and prior.value is not None and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
-                expr = prior.value
-            elif (isinstance(expr, ast.Name) and isinstance(prior, ast.If)
-                  and not isinstance(prior.test, ast.Constant)
-                  and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(current))):
-                arms = []
-                for block in (prior.body, prior.orelse):
-                    if len(block) != 1 or not isinstance(block[0], ast.Assign):
-                        return None
-                    assign = block[0]
-                    if (len(assign.targets) != 1 or not isinstance(assign.targets[0], ast.Name)
-                            or assign.targets[0].id != expr.id):
-                        return None
-                    arms.append(assign.value)
-                expr = ast.IfExp(test=prior.test, body=arms[0], orelse=arms[1])
-            return possible_handler(expr, definitions)
-
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         pending = list(ast.iter_child_nodes(stmt))
@@ -89,7 +64,7 @@ def sync_hooks(
                 continue
             if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
                 callback = argument(node, offset)
-                if callback is not None and (handler := choice(callback)):
+                if callback is not None and (handler := possible_handler(callback, definitions, previous.get(stmt), stmt)):
                     yield node, handler, True
                 continue
             root = node.func
@@ -115,7 +90,7 @@ def sync_hooks(
                                 yield node, definitions[member], False
                                 break
                             if review and possible is None:
-                                possible = choice(member)
+                                possible = possible_handler(member, definitions, previous.get(stmt), stmt)
                         else:
                             if possible:
                                 yield node, possible, True
@@ -128,6 +103,6 @@ def sync_hooks(
                 if isinstance(value, ast.Name) and value in definitions:
                     yield node, definitions[value], False
                     break
-                if review and value is not None and (handler := choice(value)):
+                if review and value is not None and (handler := possible_handler(value, definitions, previous.get(stmt), stmt)):
                     yield node, handler, True
                     break

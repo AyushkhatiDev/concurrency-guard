@@ -341,3 +341,13 @@ def test_safe_choice() -> None:
         atexit.register(close if False else safe)
         atexit.register({"a":close,**hooks}[key])
         """, review=True) == set()
+
+
+def test_typed_branch() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        if flag: cb: Handler=close
+        else: cb=safe
+        atexit.register(cb)
+        """, review=True) == {'CG-042'}
