@@ -328,3 +328,12 @@ def test_trillion_fixed_writes() -> None:
             for j in range(1000000): key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_inner_empty_range_preserves_previous_assignment() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(0): key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
