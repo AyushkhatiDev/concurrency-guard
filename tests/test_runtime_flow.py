@@ -182,3 +182,11 @@ def test_partial_branch() -> None:
         async def close(): pass
         atexit.register(functools.partial(close) if flag else safe)
         """, review=True) == {'CG-042'}
+
+
+def test_foreign_partial() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(unknown.partial(close) if flag else safe)
+        """, review=True) == set()
