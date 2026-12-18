@@ -257,3 +257,10 @@ def test_async_exit_stack() -> None:
         async def close(): pass
         contextlib.AsyncExitStack.push_async_callback(stack,close)
         """) == set()
+
+
+def test_normalized_keys() -> None:
+    assert findings("""
+        for k in [" RUN ","run "]: key=k
+        getattr(asyncio,key.strip().lower())(work())
+        """) == {'CG-037'}

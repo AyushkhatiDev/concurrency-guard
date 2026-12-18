@@ -236,6 +236,18 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
+                    and expr.func.attr in {"strip", "lower"}):
+                inputs = self.resolve(expr.func.value, state)
+                normalized: set[str] = set()
+                for text in inputs:
+                    if not text.startswith(PREFIX):
+                        normalized.add("")
+                        continue
+                    source_text = text[len(PREFIX):]
+                    cleaned = source_text.strip() if expr.func.attr == "strip" else source_text.lower()
+                    normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
+                return frozenset(normalized)
             if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
                     and not expr.keywords and not any(isinstance(arg, ast.Starred) for arg in expr.args)):
                 bound = self.resolve(expr.args[0], state)
@@ -987,8 +999,8 @@ class Analysis:
         return result
 
     def example(self, expr: ast.expr) -> Values | None:
-        if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call):
-            return self.example(expr.value)
+        if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call) and self.examples.get("returns"):
+            expr = expr.value
         if isinstance(expr, ast.Call) and self.examples.get("returns"):
             parts = []
             target = expr.func
