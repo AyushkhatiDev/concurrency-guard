@@ -2,6 +2,8 @@
 from textwrap import dedent, indent
 
 from concurrency_guard.config import CGuardConfig
+from concurrency_guard.lsp import diagnostic_to_dict, finding_to_diagnostic
+from concurrency_guard.sarif import findings_to_sarif
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -524,3 +526,14 @@ def test_registration_pairs() -> None:
         for key, fn in [("a",safe),("b",asyncio.run)]: routes[key]=fn
         routes["b"](work())
         """) == {'CG-037'}
+
+
+def test_callback_reporting() -> None:
+    source = "import asyncio\nasync def work(): pass\ndef register(): asyncio.get_event_loop().call_soon(work)"
+    result, = scan_source_code(source, filename="service.py")
+    assert result.rule_id == "CG-040"
+    assert [step.line for step in result.evidence] == [2, 3]
+    sarif = findings_to_sarif([result])
+    assert sarif["runs"][0]["results"][0]["codeFlows"]
+    diagnostic = diagnostic_to_dict(finding_to_diagnostic(result, source.splitlines(), "file:///service.py"))
+    assert diagnostic["relatedInformation"]
