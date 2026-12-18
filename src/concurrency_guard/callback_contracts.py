@@ -41,7 +41,18 @@ def sync_hooks(
         return
     statements = (((s, names) for s in reachable_statements(scope.body, names))
                   if isinstance(scope, ast.Module) else scoped_statements(scope, names))
+    previous = {after: before for before, after in zip(scope.body, scope.body[1:])} if review else {}
     for stmt, bindings in statements:
+        prior = previous.get(stmt)
+
+        def choice(expr: ast.expr) -> ast.AsyncFunctionDef | None:
+            if (isinstance(expr, ast.Name) and isinstance(prior, ast.Assign)
+                    and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
+                    and prior.targets[0].id == expr.id
+                    and not any(isinstance(n, ast.NamedExpr) for n in ast.walk(stmt))):
+                expr = prior.value
+            return possible_handler(expr, definitions)
+
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         pending = list(ast.iter_child_nodes(stmt))
@@ -63,7 +74,7 @@ def sync_hooks(
                 continue
             if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
                 callback = argument(node, offset)
-                if callback is not None and (handler := possible_handler(callback, definitions)):
+                if callback is not None and (handler := choice(callback)):
                     yield node, handler, True
                 continue
             root = node.func
@@ -89,7 +100,7 @@ def sync_hooks(
                                 yield node, definitions[member], False
                                 break
                             if review and possible is None:
-                                possible = possible_handler(member, definitions)
+                                possible = choice(member)
                         else:
                             if possible:
                                 yield node, possible, True
@@ -102,6 +113,6 @@ def sync_hooks(
                 if isinstance(value, ast.Name) and value in definitions:
                     yield node, definitions[value], False
                     break
-                if review and value is not None and (handler := possible_handler(value, definitions)):
+                if review and value is not None and (handler := choice(value)):
                     yield node, handler, True
                     break

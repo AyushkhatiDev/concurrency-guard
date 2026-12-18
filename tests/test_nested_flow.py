@@ -293,3 +293,12 @@ def test_response_choice() -> None:
         import requests
         requests.get(url,hooks={"response":[safe,close if flag else safe]})
         """, review=True) == {'CG-042'}
+
+
+def test_saved_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        cb=close if flag else safe
+        asyncio.get_running_loop().call_soon(cb)
+        """, review=True) == {'CG-042'}
