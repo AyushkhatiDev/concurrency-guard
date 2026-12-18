@@ -86,3 +86,9 @@ def test_empty_zip() -> None:
     assert findings("""
         for item in zip([],things): asyncio.run(work())
         """) == set()
+
+
+def test_empty_enumerate() -> None:
+    assert findings("""
+        for i,k in enumerate([]): asyncio.create_task(work())
+        """) == set()
