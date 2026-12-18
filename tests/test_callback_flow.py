@@ -230,3 +230,10 @@ def test_last_value() -> None:
         for key in ["sleep","run"]: pass
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_last_safe() -> None:
+    assert findings("""
+        for key in ["run","sleep"]: pass
+        getattr(asyncio,key)(work())
+        """) == set()
