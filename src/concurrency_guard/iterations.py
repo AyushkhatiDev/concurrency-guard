@@ -31,7 +31,8 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
     if name == "range":
         return static_range(expr, names) == range(0)
-    if name in {"enumerate", "reversed"} and len(expr.args) == 1:
+    if (name in {"enumerate", "reversed"} and len(expr.args) == 1
+            or name == "enumerate" and len(expr.args) == 2 and integer(expr.args[1]) is not None):
         arg = expr.args[0]
         return isinstance(arg, (ast.Tuple, ast.List)) and not arg.elts or static_range(arg, names) == range(0)
     if name == "zip":

@@ -14,3 +14,9 @@ def test_empty_zip_range() -> None:
     assert findings("""
         for i in zip(range(0),range(2)): asyncio.run(work())
         """) == set()
+
+
+def test_enumerate_empty() -> None:
+    assert findings("""
+        for i,x in enumerate([],3): asyncio.run(work())
+        """) == set()
