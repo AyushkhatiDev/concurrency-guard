@@ -1,0 +1,52 @@
+"""Synchronous registration APIs recognized by import identity."""
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from typing import Union
+
+from concurrency_guard.async_scope import qualified
+from concurrency_guard.discarded import reachable_statements, scoped_statements
+
+Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
+Selector = Union[str, int]
+CONTRACTS: dict[str, tuple[Selector, ...]] = {
+    "sqlalchemy.event.listen": (2, "fn"),
+    "sqlalchemy.event.api.listen": (2, "fn"),
+}
+
+
+def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
+    if isinstance(selector, int):
+        if len(call.args) <= selector or any(isinstance(a, ast.Starred) for a in call.args[:selector + 1]):
+            return None
+        return call.args[selector]
+    return next((kw.value for kw in call.keywords if kw.arg == selector), None)
+
+
+def sync_hooks(
+    scope: Scope, names: dict[str, str], definitions: dict[ast.Name, ast.AsyncFunctionDef],
+    custom: dict[str, Selector],
+) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    if not definitions:
+        return
+    statements = (((s, names) for s in reachable_statements(scope.body, names))
+                  if isinstance(scope, ast.Module) else scoped_statements(scope, names))
+    for stmt, bindings in statements:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        pending = list(ast.iter_child_nodes(stmt))
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.stmt, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.SetComp, ast.DictComp)):
+                continue
+            pending.extend(ast.iter_child_nodes(node))
+            if not isinstance(node, ast.Call):
+                continue
+            api = qualified(node.func, bindings)
+            selectors = CONTRACTS.get(api, ())
+            for selector in selectors:
+                value = argument(node, selector)
+                if isinstance(value, ast.Name) and value in definitions:
+                    yield node, definitions[value]
+                    break

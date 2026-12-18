@@ -203,3 +203,11 @@ def test_opaque_review_no_risky_target() -> None:
         external(d)
         d["go"](work())
         """) == set()
+
+
+def test_sqlalchemy() -> None:
+    assert findings("""
+        from sqlalchemy import event
+        async def handler(a,b): pass
+        event.listen(engine,"connect",handler)
+        """) == {'CG-041'}
