@@ -115,3 +115,12 @@ def test_awaited_selector(tmp_path: Path) -> None:
 
 def test_normalized_return(tmp_path: Path) -> None:
     assert return_rules(tmp_path, "vendor.select().strip().lower()") == ["CG-039"]
+
+
+def test_unrelated_returns_preserve_dispatch_attribution(tmp_path: Path) -> None:
+    entry = {"line": 8, "call": "other", "values": ["run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[entry]), tmp_path))
+    source = "class Worker:\n    async def run(self,i):\n        [asyncio.run,safe][i](work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == ["CG-038"]
