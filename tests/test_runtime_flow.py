@@ -320,3 +320,11 @@ def test_oversized_hex_range_retains_independent_checks() -> None:
 def test_oversized_dynamic_range_warns(caplog: pytest.LogCaptureFixture) -> None:
     assert not findings("for i in range(16385):\n    if i==0: key='run'\ngetattr(asyncio,key)(work())")
     assert "Partial dispatch analysis" in caplog.text
+
+
+def test_trillion_fixed_writes() -> None:
+    assert findings("""
+        for i in range(1000000):
+            for j in range(1000000): key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import empty_builtin, integer, static_range
+from concurrency_guard.iterations import empty_builtin, integer, repeats_fixed_writes, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -391,10 +391,7 @@ class Analysis:
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = static_range(stmt.iter, self.names)
         if (sequence is not None and isinstance(stmt.target, ast.Name)
-                and all(isinstance(s, ast.Pass) or (
-                    isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
-                    and isinstance(s.value, ast.Constant)
-                ) for s in stmt.body)):
+                and repeats_fixed_writes(stmt.body, self.names)):
             if sequence == range(0):
                 return []
             return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]

@@ -46,3 +46,20 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
         return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts
                                     or static_range(arg, names) == range(0) for arg in expr.args)
     return False
+
+
+def repeats_fixed_writes(body: list[ast.stmt], names: dict[str, str], depth: int = 0) -> bool:
+    """One pass suffices when every write is independent of earlier iterations."""
+    if depth > 12:
+        return False
+    for stmt in body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Constant)):
+            continue
+        if (isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name) and not stmt.orelse
+                and static_range(stmt.iter, names) is not None and repeats_fixed_writes(stmt.body, names, depth + 1)):
+            continue
+        return False
+    return True
