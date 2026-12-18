@@ -341,3 +341,11 @@ def test_call_at() -> None:
         loop=asyncio.get_running_loop()
         loop.call_at(deadline, work, 1)
         """) == {'CG-040'}
+
+
+def test_call_soon_threadsafe() -> None:
+    assert findings("""
+        async def work(x): pass
+        loop=asyncio.get_running_loop()
+        loop.call_soon_threadsafe(work, 1)
+        """) == {'CG-040'}
