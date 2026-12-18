@@ -323,3 +323,11 @@ def test_decorated_handler() -> None:
         async def fn(): pass
         atexit.register(fn)
         """) == set()
+
+
+def test_keyword_sqlalchemy() -> None:
+    assert findings("""
+        from sqlalchemy.event import listen as bind
+        async def fn(a,b): pass
+        bind(target=engine,identifier="connect",fn=fn)
+        """) == {'CG-041'}
