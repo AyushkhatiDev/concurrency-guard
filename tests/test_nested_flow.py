@@ -92,3 +92,9 @@ def test_empty_enumerate() -> None:
     assert findings("""
         for i,k in enumerate([]): asyncio.create_task(work())
         """) == set()
+
+
+def test_empty_reversed() -> None:
+    assert findings("""
+        for k in reversed(range(0)): asyncio.run(work())
+        """) == set()
