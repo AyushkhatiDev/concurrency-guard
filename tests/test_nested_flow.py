@@ -1,0 +1,18 @@
+"""Controls for nested flow, external writes, and callback choice inference."""
+from textwrap import dedent, indent
+
+from concurrency_guard.config import CGuardConfig
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def findings(body: str, review: bool = False) -> set[str]:
+    code = "import asyncio, functools\nasync def job(flag, key):\n" + indent(dedent(body), "    ")
+    return {f.rule_id for f in scan_source_code(code, config=CGuardConfig(review_dispatch=review))}
+
+
+def test_nested_final() -> None:
+    assert findings("""
+        for i in range(32):
+            for j in range(64): key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

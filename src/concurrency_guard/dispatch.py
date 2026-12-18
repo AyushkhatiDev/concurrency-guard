@@ -12,7 +12,8 @@ from concurrency_guard.iterations import integer, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 256
+MAX_ITERATIONS = 4096
+MAX_DISPATCH_STEPS = 32768
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -140,7 +141,7 @@ class Analysis:
         if self.limited or not state.reachable:
             return UNKNOWN
         self.steps += 1
-        if self.steps > 4096:
+        if self.steps > MAX_DISPATCH_STEPS:
             self.limit()
             return UNKNOWN
         result = self._resolve(expr, state)
