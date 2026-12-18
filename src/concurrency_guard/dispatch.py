@@ -236,6 +236,13 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and len(expr.args) == 1 and not expr.keywords
+                    and expr.func.attr in {"removeprefix", "removesuffix"}):
+                fragment = literal_key(expr.args[0], self.names)
+                if fragment is not None:
+                    trim = str.removeprefix if expr.func.attr == "removeprefix" else str.removesuffix
+                    return frozenset(PREFIX + trim(text[len(PREFIX):], fragment) if text.startswith(PREFIX) else ""
+                                     for text in self.resolve(expr.func.value, state))
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
                     and expr.func.attr in {"strip", "lower", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)

@@ -271,3 +271,10 @@ def test_casefold_keys() -> None:
         key="RUN"
         getattr(asyncio,key.casefold())(work())
         """) == {'CG-037'}
+
+
+def test_trim_keys() -> None:
+    assert findings("""
+        for token in ["op_run_v2"]: key=token
+        getattr(asyncio,key.removeprefix("op_").removesuffix("_v2"))(work())
+        """) == {'CG-037'}
