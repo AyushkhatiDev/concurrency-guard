@@ -281,3 +281,11 @@ def test_async_for() -> None:
         async for key in items:
             if key=="run": getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_while_guard() -> None:
+    assert findings("""
+        while key=="run":
+            getattr(asyncio,key)(work())
+            break
+        """) == {'CG-037'}
