@@ -243,3 +243,11 @@ def test_timer() -> None:
         async def tick(): pass
         threading.Timer(1,function=tick)
         """) == {'CG-041'}
+
+
+def test_thread() -> None:
+    assert findings("""
+        from threading import Thread
+        async def tick(): pass
+        Thread(target=tick)
+        """) == {'CG-041'}

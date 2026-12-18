@@ -14,6 +14,7 @@ CONTRACTS: dict[str, tuple[Selector, ...]] = {
     "signal.signal": (1, "handler"),
     "weakref.finalize": (1,),
     "threading.Timer": (1, "function"),
+    "threading.Thread": (1, "target"),
     "atexit.register": (0,),
     "sqlalchemy.event.listen": (2, "fn"),
     "sqlalchemy.event.api.listen": (2, "fn"),
