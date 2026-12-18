@@ -44,3 +44,12 @@ def test_large_range() -> None:
         for i in range(1000000000,-1,-1): pass
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_late_guard() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(500):
+            if i==499: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -64,6 +64,10 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if isinstance(right, ast.Name):
             left, right = right, left
+        if isinstance(left, ast.Name) and integer(right) is not None:
+            old = state.values.get(left.id, UNKNOWN)
+            if old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+                state.restrict(left.id, frozenset({f"scalar:{integer(right)}"}), truth == isinstance(op, ast.Eq))
         if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
             state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
     elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
@@ -403,14 +407,15 @@ class Analysis:
                 state = merge(combined, remaining)
                 continue
             if isinstance(stmt, ast.If):
-                self.states += 2
-                if self.states > MAX_STATES:
-                    self.limit()
-                    break
                 self.inspect(stmt.test, state)
                 yes, no = state.copy(), state.copy()
                 narrow(stmt.test, yes, True)
                 narrow(stmt.test, no, False)
+                if yes.reachable and no.reachable:
+                    self.states += 2
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
                 state = merge(self.block(stmt.body, yes), self.block(stmt.orelse, no))
                 if any(len(v) > MAX_VALUES for v in state.values.values()):
                     self.limit()
