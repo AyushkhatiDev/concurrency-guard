@@ -6,6 +6,8 @@ from concurrency_guard.sarif import RULE_REGISTRY
 
 # Snippets assume the enclosing application supplies the named clients and helpers.
 EXAMPLES = {
+    "CG-040": ("async def job():\n    asyncio.get_running_loop().call_soon(job)",
+               "async def main():\n    await job()"),
     "CG-038": ("async def job(key):\n    return {'a': asyncio.run, 'b': safe}[key](work())",
                "async def job(key):\n    return await work()"),
     "CG-039": ("async def job(key):\n    getattr(asyncio, key)(work())",
@@ -50,6 +52,7 @@ EXAMPLES = {
 }
 
 IMPACT = {
+    "CG-040": "The loop invokes callbacks synchronously. It cannot await a coroutine return or start another loop.",
     "CG-038": "A selector can start a nested loop or discard a task. Use --review-dispatch to inspect alternatives.",
     "CG-039": "An offline example suggests a scheduling hazard. Review --runtime-inputs examples before changing code.",
     "CG-028": "A branch can reach a write without locking the row, losing another transaction's update.",
