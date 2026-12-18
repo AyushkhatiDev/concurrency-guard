@@ -472,3 +472,11 @@ def test_worker_thread() -> None:
         def invoke(fn): return executor.submit(fn,work())
         invoke(asyncio.run)
         """) == set()
+
+
+def test_mapping_capture() -> None:
+    assert findings("""
+        start=asyncio.run
+        match options:
+            case {"handler": start}: start(work())
+        """) == set()

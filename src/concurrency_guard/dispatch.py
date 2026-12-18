@@ -284,6 +284,10 @@ class Analysis:
                         self.limit()
                         break
                     arm = remaining.copy()
+                    for pattern in ast.walk(clause.pattern):
+                        capture = getattr(pattern, "name", None) or getattr(pattern, "rest", None)
+                        if capture:
+                            self.forget(arm, capture)
                     patterns = getattr(clause.pattern, "patterns", [clause.pattern])
                     labels = [PREFIX + pat.value.value for pat in patterns
                               if type(pat).__name__ == "MatchValue" and isinstance(pat.value, ast.Constant)
