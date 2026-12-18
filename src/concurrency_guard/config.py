@@ -271,6 +271,14 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     jobs = int(jobs_val) if jobs_val is not None else None
 
     custom_locks = strings("custom_lock_names")
+    contracts = raw.get("sync_callbacks", {})
+    if not isinstance(contracts, dict) or len(contracts) > 256:
+        raise ValueError("sync_callbacks must be a table with at most 256 entries")
+    for api, selector in contracts.items():
+        if "." not in api or not all(part.isidentifier() for part in api.split(".")):
+            raise ValueError("sync_callbacks keys must be dotted import paths")
+        if not (type(selector) is int and 0 <= selector < 64 or isinstance(selector, str) and selector.isidentifier()):
+            raise ValueError("sync_callbacks requires a zero-based position (0-63) or keyword name")
 
     per_file_raw = raw.get("per_file_ignores", {})
     per_file_ignores: dict[str, list[str]] = {}
@@ -308,6 +316,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         confidence=confidence,
         jobs=jobs,
         custom_lock_names=custom_locks,
+        sync_callbacks=contracts,
         per_file_ignores=per_file_ignores,
         rules_file=rules_file,
         cache=cache,
