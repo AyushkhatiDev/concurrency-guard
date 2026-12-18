@@ -480,3 +480,11 @@ def test_mapping_capture() -> None:
         match options:
             case {"handler": start}: start(work())
         """) == set()
+
+
+def test_import_alias() -> None:
+    assert findings("""
+        start=asyncio.run
+        from framework import start
+        start(work())
+        """) == set()

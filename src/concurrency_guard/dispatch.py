@@ -272,6 +272,14 @@ class Analysis:
             if not state.reachable or self.limited:
                 break
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if stmt.name in state.values:
+                    self.forget(state, stmt.name)
+                continue
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for imported in stmt.names:
+                    local = imported.asname or imported.name.partition(".")[0]
+                    if local in state.values:
+                        self.forget(state, local)
                 continue
             if isinstance(stmt, getattr(ast, "Match", ())):
                 match = cast(Any, stmt)
