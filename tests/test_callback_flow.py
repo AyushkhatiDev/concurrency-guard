@@ -421,3 +421,10 @@ def test_owned() -> None:
         async def work(): pass
         framework.call_soon(work)
         """) == set()
+
+
+def test_lambda_delay() -> None:
+    assert findings("""
+        async def work(): pass
+        later = lambda: asyncio.get_running_loop().call_soon(work)
+        """) == set()
