@@ -131,3 +131,11 @@ def test_update_kw() -> None:
         d.update({"go":safe},go=asyncio.run)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_pop() -> None:
+    assert findings("""
+        d={"a":safe,"b":asyncio.run}
+        d.pop("a")
+        d[key](work())
+        """) == {'CG-037'}
