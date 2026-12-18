@@ -59,3 +59,11 @@ def test_huge_constant() -> None:
         for i in range(10_000_000): key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_empty_constant_preserves_input() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(3,1): key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
