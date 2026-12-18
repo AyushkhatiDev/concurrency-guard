@@ -147,3 +147,11 @@ def test_setdefault() -> None:
         d.setdefault("go",asyncio.run)
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_existing_default() -> None:
+    assert findings("""
+        d={"go":safe}
+        d.setdefault("go",asyncio.run)
+        d["go"](work())
+        """) == set()
