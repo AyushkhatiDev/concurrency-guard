@@ -399,3 +399,10 @@ def test_decorated() -> None:
         async def work(): pass
         asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_mismatch() -> None:
+    assert findings("""
+        async def work(x): pass
+        asyncio.get_running_loop().call_soon(work)
+        """) == set()
