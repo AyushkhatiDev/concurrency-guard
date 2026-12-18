@@ -235,10 +235,10 @@ class Analysis:
 
     def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
         if isinstance(node, ast.Name):
-            entries = state.tables.get(node.id)
-            if entries is not None and node.id in state.escaped:
-                return {key: values | UNKNOWN for key, values in entries.items()}
-            return entries
+            saved = state.tables.get(node.id)
+            if saved is not None and node.id in state.escaped:
+                return {key: values | UNKNOWN for key, values in saved.items()}
+            return saved
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left, right = self.table(node.left, state), self.table(node.right, state)
             if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
