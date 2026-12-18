@@ -268,3 +268,11 @@ def test_dict_choice() -> None:
         async def close(): pass
         atexit.register({"a":close,"b":safe}[key])
         """, review=True) == {'CG-042'}
+
+
+def test_overwritten_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register({"a":close,"a":safe,"b":other}[key])
+        """, review=True) == set()
