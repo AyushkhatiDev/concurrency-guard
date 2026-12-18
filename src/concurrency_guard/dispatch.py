@@ -341,6 +341,13 @@ class Analysis:
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
                                     for i, v in enumerate(source.args[0].elts, start)]
+                    if api in {"zip", "builtins.zip"} and len(source.args) == 2:
+                        first = static_range(source.args[0], self.names)
+                        second = static_range(source.args[1], self.names)
+                        if first is not None and second is not None and (
+                            first[MAX_ITERATIONS:] == range(0) or second[MAX_ITERATIONS:] == range(0)
+                        ):
+                            return [{left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second)]
                     if (api in {"zip", "builtins.zip"} and len(source.args) == 2
                             and isinstance(source.args[0], (ast.List, ast.Tuple))
                             and isinstance(source.args[1], (ast.List, ast.Tuple))

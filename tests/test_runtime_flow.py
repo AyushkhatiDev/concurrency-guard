@@ -140,3 +140,12 @@ def test_enumerated_range() -> None:
             if i==4998 and j==4999: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_paired_ranges() -> None:
+    assert findings("""
+        key="sleep"
+        for i,j in zip(range(5000),range(999999999)):
+            if i==4999 and j==4999: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
