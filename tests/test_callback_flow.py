@@ -196,3 +196,11 @@ def test_preserved_entry() -> None:
         if flag: d["stay"]=asyncio.run
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_union_patch() -> None:
+    assert findings("""
+        d={"go":safe}
+        d |= {"go":asyncio.run}
+        d["go"](work())
+        """) == {'CG-037'}

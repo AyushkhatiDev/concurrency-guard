@@ -337,6 +337,15 @@ class Analysis:
                                 state.tables.pop(owner)
                             else:
                                 del state.tables[owner][label]
+            if (isinstance(stmt, ast.AugAssign) and isinstance(stmt.op, ast.BitOr)
+                    and isinstance(stmt.target, ast.Name) and stmt.target.id in state.tables):
+                name = stmt.target.id
+                patch = self.table(stmt.value, state)
+                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_VALUES:
+                    state.tables[name].update(patch)
+                else:
+                    self.forget(state, name)
+                continue
             if isinstance(stmt, (ast.AugAssign, ast.Delete)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
