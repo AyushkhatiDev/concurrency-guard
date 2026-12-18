@@ -26,3 +26,13 @@ def test_positive_step() -> None:
     assert findings("""
         for i in range(4,1,+1): asyncio.run(work())
         """) == set()
+
+
+def test_nested_late_guard() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(100):
+            for j in range(100):
+                if i==99 and j==99: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
