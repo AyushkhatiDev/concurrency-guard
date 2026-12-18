@@ -81,3 +81,11 @@ def test_before_escape() -> None:
         d["go"](work())
         external(d)
         """) == {'CG-037'}
+
+
+def test_after_unknown_call() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        external(d)
+        d["go"](work())
+        """) == set()
