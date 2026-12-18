@@ -2699,7 +2699,16 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
     def _check_hooks(self, scope: Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef],
                      names: dict[str, str]) -> None:
         caller = "<module>" if isinstance(scope, ast.Module) else scope.name
-        for site, fn in sync_hooks(scope, names, self.callback_defs, getattr(self.config, "sync_callbacks", {})):
+        review = getattr(self.config, "review_dispatch", False)
+        custom = getattr(self.config, "sync_callbacks", {})
+        for site, fn, ambiguous in sync_hooks(scope, names, self.callback_defs, custom, review):
+            if ambiguous:
+                self._add("CG-042", site, caller, "A synchronous callback choice may select a coroutine function.",
+                          "Review the selector and use a synchronous callback for every alternative.",
+                          confidence="LOW",
+                          evidence=[EvidenceStep(self.filename, fn.lineno, fn.col_offset, "Possible coroutine"),
+                                    EvidenceStep(self.filename, site.lineno, site.col_offset, "Callback selection")])
+                continue
             self._add("CG-041", site, caller, "A synchronous hook receives a native coroutine function.",
                       "Use a synchronous handler or an API that awaits async callbacks.",
                       evidence=[EvidenceStep(self.filename, fn.lineno, fn.col_offset, "Coroutine definition"),

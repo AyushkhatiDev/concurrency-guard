@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Union
 
 from concurrency_guard.async_scope import qualified
+from concurrency_guard.callback_choices import possible_handler
 from concurrency_guard.discarded import reachable_statements, scoped_statements
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -33,8 +34,8 @@ def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
 
 def sync_hooks(
     scope: Scope, names: dict[str, str], definitions: dict[ast.Name, ast.AsyncFunctionDef],
-    custom: dict[str, Selector],
-) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    custom: dict[str, Selector], review: bool = False,
+) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, bool]]:
     if not definitions:
         return
     statements = (((s, names) for s in reachable_statements(scope.body, names))
@@ -78,7 +79,7 @@ def sync_hooks(
                             continue
                         for member in hook.elts if isinstance(hook, (ast.List, ast.Tuple)) else [hook]:
                             if isinstance(member, ast.Name) and member in definitions:
-                                yield node, definitions[member]
+                                yield node, definitions[member], False
                                 break
                         break
             for selector in selectors:
@@ -87,5 +88,8 @@ def sync_hooks(
                         and value.args):
                     value = value.args[0]
                 if isinstance(value, ast.Name) and value in definitions:
-                    yield node, definitions[value]
+                    yield node, definitions[value], False
+                    break
+                if review and value is not None and (handler := possible_handler(value, definitions)):
+                    yield node, handler, True
                     break

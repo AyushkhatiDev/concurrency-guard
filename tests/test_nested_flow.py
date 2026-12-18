@@ -244,3 +244,11 @@ def test_module_forwarder() -> None:
         app.write_text('import handlers as h\nasync def job():\n    h.pick()(work())\n')
         issues = scan_project_parallel([helper, app], roots=[root], jobs=1)
         assert any(f.rule_id == "CG-037" for f in issues)
+
+
+def test_mixed_hook() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(close if flag else safe)
+        """, review=True) == {'CG-042'}
