@@ -7,6 +7,7 @@ from typing import Union
 
 from concurrency_guard.async_scope import qualified
 from concurrency_guard.callback_choices import possible_handler
+from concurrency_guard.callbacks import OFFSETS
 from concurrency_guard.discarded import reachable_statements, scoped_statements
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -59,6 +60,11 @@ def sync_hooks(
                 continue
             pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
+                continue
+            if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
+                callback = argument(node, offset)
+                if callback is not None and (handler := possible_handler(callback, definitions)):
+                    yield node, handler, True
                 continue
             root = node.func
             while isinstance(root, ast.Attribute):

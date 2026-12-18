@@ -276,3 +276,11 @@ def test_overwritten_choice() -> None:
         async def close(): pass
         atexit.register({"a":close,"a":safe,"b":other}[key])
         """, review=True) == set()
+
+
+def test_timed_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        asyncio.get_running_loop().call_later(1,close if flag else safe)
+        """, review=True) == {'CG-042'}
