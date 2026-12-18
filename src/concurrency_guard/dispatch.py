@@ -427,11 +427,17 @@ class Analysis:
         if method.attr == "clear" and not call.args and not call.keywords:
             table.clear()
             return
-        if method.attr == "update" and len(call.args) == 1 and not call.keywords:
-            update = self.table(call.args[0], state)
-            if update is not None and len(table.keys() | update.keys()) <= MAX_VALUES:
-                table.update(update)
-                return
+        if method.attr == "update" and len(call.args) <= 1:
+            update = self.table(call.args[0], state) if call.args else {}
+            if update is not None and all(kw.arg for kw in call.keywords):
+                changes = dict(update)
+                for kw in call.keywords:
+                    if kw.arg:
+                        changes[PREFIX + kw.arg] = self.resolve(kw.value, state)
+                if len(table.keys() | changes.keys()) <= MAX_VALUES:
+                    table.update(changes)
+                    return
+                self.limit()
         state.tables.pop(name)
 
     def label(self, expr: ast.expr, state: State) -> str | None:
