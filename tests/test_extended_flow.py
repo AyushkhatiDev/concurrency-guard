@@ -275,3 +275,11 @@ def test_partial_hook() -> None:
         async def cleanup(obj): pass
         atexit.register(functools.partial(cleanup,obj))
         """) == {'CG-041'}
+
+
+def test_dead_hook() -> None:
+    assert findings("""
+        import atexit
+        async def fn(): pass
+        False and atexit.register(fn)
+        """) == set()

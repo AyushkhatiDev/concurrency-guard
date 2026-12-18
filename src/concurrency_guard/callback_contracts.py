@@ -47,6 +47,15 @@ def sync_hooks(
             node = pending.pop()
             if isinstance(node, (ast.stmt, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.SetComp, ast.DictComp)):
                 continue
+            if isinstance(node, ast.BoolOp):
+                for operand in node.values:
+                    pending.append(operand)
+                    if isinstance(operand, ast.Constant) and bool(operand.value) == isinstance(node.op, ast.Or):
+                        break
+                continue
+            if isinstance(node, ast.IfExp) and isinstance(node.test, ast.Constant):
+                pending.append(node.body if node.test.value else node.orelse)
+                continue
             pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
                 continue
