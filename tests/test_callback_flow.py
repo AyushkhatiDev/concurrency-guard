@@ -210,3 +210,10 @@ def test_union_lookup() -> None:
     assert findings("""
         ({"go":safe} | {"go":asyncio.run})["go"](work())
         """) == {'CG-037'}
+
+
+def test_expanded_literal() -> None:
+    assert findings("""
+        d={"go":safe, **{"go":asyncio.run}}
+        d["go"](work())
+        """) == {'CG-037'}

@@ -238,11 +238,18 @@ class Analysis:
         entries = {}
         for key, value in zip(node.keys, node.values):
             if key is None:
-                return None
+                expansion = self.table(value, state)
+                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_VALUES:
+                    return None
+                entries.update(expansion)
+                continue
             labels = self.resolve(key, state)
             if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
                 return None
             entries[next(iter(labels))] = self.resolve(value, state)
+            if len(entries) > MAX_VALUES:
+                self.limit()
+                return None
         return entries
 
     def lookup(self, entries: dict[str, Values], key: ast.expr, state: State,
