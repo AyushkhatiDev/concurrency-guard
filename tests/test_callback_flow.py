@@ -217,3 +217,9 @@ def test_expanded_literal() -> None:
         d={"go":safe, **{"go":asyncio.run}}
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_literal_loop() -> None:
+    assert findings("""
+        for key in ["run"]: getattr(asyncio,key)(work())
+        """) == {'CG-037'}

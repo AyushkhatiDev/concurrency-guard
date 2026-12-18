@@ -2952,6 +2952,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         review = getattr(self.config, "review_dispatch", False)
         dynamic = any(
                 isinstance(n, ast.Call) and isinstance(n.func, (ast.Call, ast.Subscript, ast.IfExp))
+                or isinstance(n, (ast.For, ast.AsyncFor, ast.While))
                 or isinstance(n, ast.Attribute) and n.attr == "get"
                 or isinstance(n, ast.Name) and n.id == "getattr"
                 or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)

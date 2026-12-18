@@ -333,6 +333,23 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List)):
+                if (len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
+                        and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
+                        and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+                    items = [self.resolve(v, state) for v in stmt.iter.elts]
+                    for item in items:
+                        self.states += 1
+                        if self.states > MAX_STATES:
+                            self.limit()
+                            break
+                        self.forget(state, stmt.target.id)
+                        state.values[stmt.target.id] = item
+                        state = self.block(stmt.body, state)
+                        if not state.reachable:
+                            break
+                    state = self.block(stmt.orelse, state)
+                    continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
