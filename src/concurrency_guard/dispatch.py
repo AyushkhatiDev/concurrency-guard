@@ -28,7 +28,7 @@ class State:
     reachable: bool = True
 
     def copy(self) -> State:
-        return State(self.values.copy(), self.excluded.copy(), self.tables.copy(), self.reachable)
+        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable)
 
     def restrict(self, key: str, choices: Values, positive: bool) -> None:
         old = self.values.get(key, UNKNOWN)
@@ -339,10 +339,19 @@ class Analysis:
                         self.sources[slot.id] = stmt
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
-                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.read_only(slot.id):
+                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table
+                    elif isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name):
+                        owner = slot.value.id
+                        if owner in state.tables:
+                            key = self.label(slot.slice, state)
+                            if key is None:
+                                state.tables.pop(owner)
+                            else:
+                                state.tables[owner][key] = result
+                                self.sources[owner] = stmt
             if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                 state.reachable = False
         return state
@@ -392,11 +401,22 @@ class Analysis:
                     self.evidence[call] = self.sources[part.id]
                     break
 
-    def read_only(self, name: str) -> bool:
+    def label(self, expr: ast.expr, state: State) -> str | None:
+        keys = self.resolve(expr, state)
+        if len(keys) == 1 and next(iter(keys)).startswith(PREFIX):
+            return next(iter(keys))
+        return None
+
+    def local_table(self, name: str) -> bool:
         for n in ast.walk(self.function):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
                 parent = self.parents.get(n)
-                if isinstance(parent, ast.Subscript) and parent.value is n and isinstance(parent.ctx, ast.Load):
+                if isinstance(parent, ast.Subscript) and parent.value is n:
+                    container = self.parents.get(parent)
+                    if not isinstance(parent.ctx, ast.Load) and not (
+                        isinstance(container, ast.Assign) and len(container.targets) == 1
+                    ):
+                        return False
                     continue
                 if isinstance(parent, ast.Attribute) and parent.attr == "get":
                     call = self.parents.get(parent)

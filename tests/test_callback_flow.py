@@ -35,3 +35,11 @@ def test_empty_exit() -> None:
         else: return
         asyncio.create_task(work())
         """) == set()
+
+
+def test_insert() -> None:
+    assert findings("""
+        d={}
+        d["go"]=asyncio.run
+        d["go"](work())
+        """) == {'CG-037'}
