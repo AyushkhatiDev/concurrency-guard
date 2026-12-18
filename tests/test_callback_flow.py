@@ -488,3 +488,11 @@ def test_import_alias() -> None:
         from framework import start
         start(work())
         """) == set()
+
+
+def test_local_replacement() -> None:
+    assert findings("""
+        start=asyncio.run
+        def start(c): pass
+        start(work())
+        """) == set()
