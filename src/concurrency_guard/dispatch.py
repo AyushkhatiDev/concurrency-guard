@@ -322,6 +322,16 @@ class Analysis:
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)
                 continue
+            if isinstance(stmt, ast.Delete):
+                for deleted in stmt.targets:
+                    if isinstance(deleted, ast.Subscript) and isinstance(deleted.value, ast.Name):
+                        owner = deleted.value.id
+                        if owner in state.tables:
+                            label = self.label(deleted.slice, state)
+                            if label is None or label not in state.tables[owner]:
+                                state.tables.pop(owner)
+                            else:
+                                del state.tables[owner][label]
             if isinstance(stmt, (ast.AugAssign, ast.Delete)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
@@ -417,7 +427,8 @@ class Analysis:
                 if isinstance(parent, ast.Subscript) and parent.value is n:
                     container = self.parents.get(parent)
                     if not isinstance(parent.ctx, ast.Load) and not (
-                        isinstance(container, ast.Assign) and len(container.targets) == 1
+                        (isinstance(container, ast.Assign) and len(container.targets) == 1)
+                        or isinstance(container, ast.Delete)
                     ):
                         return False
                     continue

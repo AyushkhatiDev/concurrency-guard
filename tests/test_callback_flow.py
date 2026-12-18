@@ -99,3 +99,11 @@ def test_prior_launch() -> None:
         d["a"](work())
         d["a"]=safe
         """) == {'CG-026'}
+
+
+def test_deletion() -> None:
+    assert findings("""
+        d={"go":safe}
+        del d["go"]
+        d.get("go",asyncio.run)(work())
+        """) == {'CG-037'}
