@@ -73,6 +73,9 @@ def sync_hooks(
                         break
             for selector in selectors:
                 value = argument(node, selector)
+                if (isinstance(value, ast.Call) and qualified(value.func, bindings) == "functools.partial"
+                        and value.args):
+                    value = value.args[0]
                 if isinstance(value, ast.Name) and value in definitions:
                     yield node, definitions[value]
                     break

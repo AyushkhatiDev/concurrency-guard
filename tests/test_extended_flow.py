@@ -267,3 +267,11 @@ def test_requests_many() -> None:
         async def fn(response,**kwargs): pass
         post(url,hooks={"response":[safe,fn]})
         """) == {'CG-041'}
+
+
+def test_partial_hook() -> None:
+    assert findings("""
+        import atexit
+        async def cleanup(obj): pass
+        atexit.register(functools.partial(cleanup,obj))
+        """) == {'CG-041'}
