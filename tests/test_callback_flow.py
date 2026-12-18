@@ -414,3 +414,10 @@ def test_shadow() -> None:
         work = safe
         asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_owned() -> None:
+    assert findings("""
+        async def work(): pass
+        framework.call_soon(work)
+        """) == set()
