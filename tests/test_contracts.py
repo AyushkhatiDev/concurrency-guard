@@ -1,0 +1,20 @@
+"""Project-specific third-party registration APIs."""
+from pathlib import Path
+
+import pytest
+
+from concurrency_guard.config import CGuardConfig, parse_toml_config
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+@pytest.mark.parametrize(("position", "call"), [(1, 'sdk.bind("go", fn)'), ("handler", "sdk.bind(handler=fn)")])
+def test_custom_contract(tmp_path: Path, position: object, call: str) -> None:
+    file = tmp_path / "pyproject.toml"
+    file.write_text(f'[tool.cguard.sync_callbacks]\n"vendor.bind" = {position!r}\n')
+    cfg = parse_toml_config(file)
+    source = f"import vendor as sdk\nasync def fn(): pass\n{call}"
+    assert not scan_source_code(source)
+    finding, = scan_source_code(source, config=cfg)
+    assert finding.rule_id == "CG-041"
+    assert [step.line for step in finding.evidence] == [2, 3]
+    assert cfg.deterministic_hash() != CGuardConfig().deterministic_hash()

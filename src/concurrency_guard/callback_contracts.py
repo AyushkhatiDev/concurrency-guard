@@ -45,6 +45,12 @@ def sync_hooks(
                 continue
             api = qualified(node.func, bindings)
             selectors = CONTRACTS.get(api, ())
+            if api in custom:
+                root = node.func
+                while isinstance(root, ast.Attribute):
+                    root = root.value
+                if isinstance(root, ast.Name) and bindings.get(root.id):
+                    selectors = (*selectors, custom[api])
             for selector in selectors:
                 value = argument(node, selector)
                 if isinstance(value, ast.Name) and value in definitions:
