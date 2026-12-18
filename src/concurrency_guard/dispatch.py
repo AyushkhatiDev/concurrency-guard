@@ -347,7 +347,10 @@ class Analysis:
                         owner = slot.value.id
                         if owner in state.tables:
                             key = self.label(slot.slice, state)
-                            if key is None:
+                            if len(state.tables[owner]) >= MAX_VALUES and key not in state.tables[owner]:
+                                self.limit()
+                                state.tables.pop(owner)
+                            elif key is None:
                                 state.tables.pop(owner)
                             else:
                                 state.tables[owner][key] = result

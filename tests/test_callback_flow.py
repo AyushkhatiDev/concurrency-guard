@@ -43,3 +43,43 @@ def test_insert() -> None:
         d["go"]=asyncio.run
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_oversized() -> None:
+    assert findings("""
+        d={}
+        d["0"]=asyncio.run
+        d["1"]=asyncio.run
+        d["2"]=asyncio.run
+        d["3"]=asyncio.run
+        d["4"]=asyncio.run
+        d["5"]=asyncio.run
+        d["6"]=asyncio.run
+        d["7"]=asyncio.run
+        d["8"]=asyncio.run
+        d["9"]=asyncio.run
+        d["10"]=asyncio.run
+        d["11"]=asyncio.run
+        d["12"]=asyncio.run
+        d["13"]=asyncio.run
+        d["14"]=asyncio.run
+        d["15"]=asyncio.run
+        d["16"]=asyncio.run
+        d["17"]=asyncio.run
+        d["18"]=asyncio.run
+        d["19"]=asyncio.run
+        d["20"]=asyncio.run
+        d["21"]=asyncio.run
+        d["22"]=asyncio.run
+        d["23"]=asyncio.run
+        d["24"]=asyncio.run
+        d["25"]=asyncio.run
+        d["26"]=asyncio.run
+        d["27"]=asyncio.run
+        d["28"]=asyncio.run
+        d["29"]=asyncio.run
+        d["30"]=asyncio.run
+        d["31"]=asyncio.run
+        d["32"]=asyncio.run
+        d["0"](work())
+        """) == set()
