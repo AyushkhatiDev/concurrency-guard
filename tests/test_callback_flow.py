@@ -428,3 +428,10 @@ def test_lambda_delay() -> None:
         async def work(): pass
         later = lambda: asyncio.get_running_loop().call_soon(work)
         """) == set()
+
+
+def test_async_generator() -> None:
+    assert findings("""
+        async def stream(): yield 1
+        asyncio.get_running_loop().call_soon(stream)
+        """) == set()
