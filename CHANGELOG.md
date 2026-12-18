@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.12.0
+
+- Add opt-in CG-042 for ambiguous coroutine callbacks on synchronous hooks and event-loop schedulers.
+- Follow more dictionary updates through local and imported helpers. Accept offline mutation examples for advisory CG-039 findings.
+- Explore up to 4,096 shared loop iterations, narrow integer guards and discard partial dispatch proofs when budgets run out.
+
 ## 4.11.0
 
 - Add CG-041 for synchronous third-party hooks and configurable callback positions. Extend CG-040 to recognized task and future completion callbacks.

@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from typing import Union
 
 from concurrency_guard.async_scope import qualified
+from concurrency_guard.callback_choices import possible_handler
+from concurrency_guard.callbacks import OFFSETS
 from concurrency_guard.discarded import reachable_statements, scoped_statements
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -33,12 +35,13 @@ def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
 
 def sync_hooks(
     scope: Scope, names: dict[str, str], definitions: dict[ast.Name, ast.AsyncFunctionDef],
-    custom: dict[str, Selector],
-) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef]]:
+    custom: dict[str, Selector], review: bool = False,
+) -> Iterator[tuple[ast.Call, ast.AsyncFunctionDef, bool]]:
     if not definitions:
         return
     statements = (((s, names) for s in reachable_statements(scope.body, names))
                   if isinstance(scope, ast.Module) else scoped_statements(scope, names))
+    previous = {after: before for before, after in zip(scope.body, scope.body[1:])} if review else {}
     for stmt, bindings in statements:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
@@ -59,6 +62,11 @@ def sync_hooks(
             pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
                 continue
+            if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
+                callback = argument(node, offset)
+                if callback is not None and (handler := possible_handler(callback, definitions, previous.get(stmt), stmt)):
+                    yield node, handler, True
+                continue
             root = node.func
             while isinstance(root, ast.Attribute):
                 root = root.value
@@ -76,10 +84,16 @@ def sync_hooks(
                             break
                         if label.value != "response":
                             continue
+                        possible = None
                         for member in hook.elts if isinstance(hook, (ast.List, ast.Tuple)) else [hook]:
                             if isinstance(member, ast.Name) and member in definitions:
-                                yield node, definitions[member]
+                                yield node, definitions[member], False
                                 break
+                            if review and possible is None:
+                                possible = possible_handler(member, definitions, previous.get(stmt), stmt)
+                        else:
+                            if possible:
+                                yield node, possible, True
                         break
             for selector in selectors:
                 value = argument(node, selector)
@@ -87,5 +101,8 @@ def sync_hooks(
                         and value.args):
                     value = value.args[0]
                 if isinstance(value, ast.Name) and value in definitions:
-                    yield node, definitions[value]
+                    yield node, definitions[value], False
+                    break
+                if review and value is not None and (handler := possible_handler(value, definitions, previous.get(stmt), stmt)):
+                    yield node, handler, True
                     break

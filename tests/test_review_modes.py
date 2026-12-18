@@ -137,3 +137,19 @@ def test_targeted_review_suppression(tmp_path: Path) -> None:
     path.write_text(MIXED.rstrip() + "  # cguard: ignore[CG-038]\n")
     result = CliRunner().invoke(app, ["scan", str(path), "--no-cache", "--review-dispatch", "--format", "json"])
     assert json.loads(result.stdout)["findings"] == []
+
+
+@pytest.mark.parametrize("fmt", ["table", "json", "sarif"])
+@pytest.mark.parametrize("selected", [False, True])
+def test_callback_review_exit(tmp_path: Path, fmt: str, selected: bool) -> None:
+    source = tmp_path / "app.py"
+    source.write_text("import atexit\nasync def close(): pass\natexit.register(close if flag else safe)\n")
+    args = ["scan", str(source), "--no-cache", "--format", fmt]
+    flags = ["--select-rule", "CG-042"] if selected else ["--review-dispatch"]
+    res = CliRunner().invoke(app, [*args, *flags])
+    assert res.exit_code == int(selected), res.output
+    if fmt == "sarif":
+        finding, = json.loads(res.stdout)["runs"][0]["results"]
+        assert finding["level"] == "note" and finding["codeFlows"]
+    elif fmt == "json":
+        assert json.loads(res.stdout)["findings"][0]["rule_id"] == "CG-042"

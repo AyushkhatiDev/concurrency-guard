@@ -42,7 +42,7 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             raise ValueError(INVALID)
         result: dict[str, dict[str, Any]] = {}
         for entry in obj["inputs"]:
-            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals"}:
+            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals", "mutations"}:
                 raise ValueError(INVALID)
             file, function = entry["file"], entry["function"]
             if (not isinstance(file, str) or not file or Path(file).is_absolute()
@@ -74,6 +74,24 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
                     raise ValueError(INVALID)
                 _values(item["values"])
                 seen.add((item["line"], item["name"]))
+            mutations = entry.get("mutations", [])
+            if not isinstance(mutations, list) or len(mutations) > 128:
+                raise ValueError(INVALID)
+            writes = set()
+            for update in mutations:
+                if (not isinstance(update, dict) or set(update) != {"line", "name", "key", "targets"}
+                        or type(update["line"]) is not int or update["line"] < 1
+                        or not isinstance(update["name"], str) or not update["name"].isidentifier()
+                        or not isinstance(update["key"], str) or len(update["key"]) > 128):
+                    raise ValueError(INVALID)
+                targets = update["targets"]
+                _values(targets)
+                if not all(isinstance(v, str) and v in {"asyncio.run", "asyncio.create_task"} for v in targets):
+                    raise ValueError(INVALID)
+                identity = (update["line"], update["name"], update["key"])
+                if identity in writes:
+                    raise ValueError(INVALID)
+                writes.add(identity)
             functions[function] = entry
         return result
     except (KeyError, OSError, ValueError, TypeError, OverflowError, RuntimeError):

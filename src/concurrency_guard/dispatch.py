@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import integer, static_range
+from concurrency_guard.iterations import empty_builtin, integer, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 256
+MAX_ITERATIONS = 4096
+MAX_DISPATCH_STEPS = 32768
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -60,9 +61,25 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
+    if isinstance(left, ast.Name) and isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+        bound = integer(right)
+        old = state.values.get(left.id, UNKNOWN)
+        if bound is not None and old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+            keep = set()
+            for value in old:
+                number = int(value[7:])
+                matches = (number < bound if isinstance(op, ast.Lt) else number <= bound if isinstance(op, ast.LtE)
+                           else number > bound if isinstance(op, ast.Gt) else number >= bound)
+                if truth == matches:
+                    keep.add(value)
+            state.restrict(left.id, frozenset(keep), True)
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if isinstance(right, ast.Name):
             left, right = right, left
+        if isinstance(left, ast.Name) and integer(right) is not None:
+            old = state.values.get(left.id, UNKNOWN)
+            if old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+                state.restrict(left.id, frozenset({f"scalar:{integer(right)}"}), truth == isinstance(op, ast.Eq))
         if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
             state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
     elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
@@ -140,7 +157,7 @@ class Analysis:
         if self.limited or not state.reachable:
             return UNKNOWN
         self.steps += 1
-        if self.steps > 4096:
+        if self.steps > MAX_DISPATCH_STEPS:
             self.limit()
             return UNKNOWN
         result = self._resolve(expr, state)
@@ -303,6 +320,11 @@ class Analysis:
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = static_range(stmt.iter, self.names)
+        if (sequence is not None and isinstance(stmt.target, ast.Name)
+                and all(isinstance(s, ast.Pass) for s in stmt.body)):
+            if sequence == range(0):
+                return []
+            return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
             if sequence[MAX_ITERATIONS:] == range(0) and not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
@@ -350,6 +372,9 @@ class Analysis:
 
     def block(self, body: list[ast.stmt], state: State) -> State:
         for stmt in body:
+            self.steps += 1
+            if self.steps > MAX_DISPATCH_STEPS:
+                self.limit()
             if not state.reachable or self.limited:
                 break
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -394,14 +419,15 @@ class Analysis:
                 state = merge(combined, remaining)
                 continue
             if isinstance(stmt, ast.If):
-                self.states += 2
-                if self.states > MAX_STATES:
-                    self.limit()
-                    break
                 self.inspect(stmt.test, state)
                 yes, no = state.copy(), state.copy()
                 narrow(stmt.test, yes, True)
                 narrow(stmt.test, no, False)
+                if yes.reachable and no.reachable:
+                    self.states += 2
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
                 state = merge(self.block(stmt.body, yes), self.block(stmt.orelse, no))
                 if any(len(v) > MAX_VALUES for v in state.values.values()):
                     self.limit()
@@ -429,7 +455,8 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
-            if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
+            if isinstance(stmt, ast.For) and (empty_builtin(stmt.iter, self.names) or (
+                    isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys)):
                 state = self.block(stmt.orelse, state)
                 continue
             if isinstance(stmt, ast.For):
@@ -636,10 +663,16 @@ class Analysis:
                 state.tables.pop(child.value.id, None)
 
     def writer(self, call: ast.Call, state: State) -> tuple[ast.FunctionDef, ast.Module] | None:
-        if (not isinstance(call.func, ast.Name) or len(call.args) + len(call.keywords) != 1
+        if (not isinstance(call.func, (ast.Name, ast.Attribute)) or len(call.args) + len(call.keywords) != 1
                 or any(kw.arg is None for kw in call.keywords)):
             return None
-        name = call.func.id
+        if isinstance(call.func, ast.Attribute):
+            if (not isinstance(call.func.value, ast.Name) or self.graph is None
+                    or not self.names.get(call.func.value.id)):
+                return None
+            name = call.func.value.id
+        else:
+            name = call.func.id
         args = self.function.args
         if name in state.values or any(p and p.arg == name for p in [
                 *args.args, *args.kwonlyargs, *args.posonlyargs, args.vararg, args.kwarg]):
@@ -647,12 +680,19 @@ class Analysis:
         module = self.module
         scope: Union[Function, ast.Module] = self.function
         definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if definitions and isinstance(call.func, ast.Attribute):
+            return None
         if not definitions:
             if self.graph and self.names.get(name):
                 imported = self.graph.resolve_call(Path(self.filename), call)
                 if imported is None:
                     return None
                 _, path, name = imported
+                if isinstance(call.func, ast.Attribute):
+                    imports = self.graph.imports_by_file.get(Path(self.filename).resolve(), {})
+                    if imports.get(name.split(".")[0]) != (path, "*"):
+                        return None
+                    name = call.func.attr
                 if path not in self.graph.module_trees:
                     return None
                 module = self.graph.module_trees[path]
@@ -687,7 +727,35 @@ class Analysis:
         if call.keywords and call.keywords[0].arg != parameter:
             return False
         changes = state.tables[owner].copy()
+        worker = Analysis(fn, names, {}, self.filename, module)
+        temporary = State(tables={parameter: changes})
         for stmt in fn.body:
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                operation = stmt.value
+                method = operation.func
+                if not (isinstance(method, ast.Attribute) and isinstance(method.value, ast.Name)
+                        and method.value.id == parameter and method.attr in {"update", "clear", "setdefault", "pop"}):
+                    return False
+                for arg in [*operation.args, *(kw.value for kw in operation.keywords)]:
+                    if any(isinstance(n, (ast.Call, ast.Starred, ast.NamedExpr, ast.Lambda, ast.comprehension))
+                           or isinstance(n, ast.Name) and n.id == parameter for n in ast.walk(arg)):
+                        return False
+                worker.mutate(operation, temporary)
+                if parameter not in temporary.tables or worker.limited:
+                    return False
+                continue
+            if isinstance(stmt, ast.Delete):
+                for deleted in stmt.targets:
+                    if not (isinstance(deleted, ast.Subscript) and isinstance(deleted.value, ast.Name)
+                            and deleted.value.id == parameter):
+                        return False
+                    key = literal_key(deleted.slice, names)
+                    if key is None or PREFIX + key not in changes:
+                        return False
+                    del changes[PREFIX + key]
+                continue
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
                 return False
             slot = stmt.targets[0]
@@ -709,6 +777,15 @@ class Analysis:
             return
         if self.review:
             state.escaped.add(owner)
+            for change in self.examples.get("mutations", []):
+                if change["line"] == call.lineno and change["name"] == owner:
+                    slot = PREFIX + change["key"]
+                    table = state.tables[owner]
+                    if slot in table or len(table) < MAX_ENTRIES:
+                        table[slot] = table.get(slot, UNKNOWN) | frozenset(change["targets"])
+                        parent = self.parents.get(call)
+                        if isinstance(parent, ast.stmt):
+                            self.sources[owner] = parent
         else:
             state.tables.pop(owner, None)
 
@@ -763,8 +840,12 @@ class Analysis:
             parent = self.parents.get(parent)
         if isinstance(parent, ast.Call) and parent.func is not node:
             statement = self.parents.get(parent)
-            if isinstance(statement, ast.Expr) and self.parents.get(statement) is self.function:
-                return parent
+            if isinstance(statement, ast.Expr):
+                container = self.parents.get(statement)
+                while isinstance(container, (ast.If, ast.With, ast.AsyncWith)):
+                    container = self.parents.get(container)
+                if container is self.function:
+                    return parent
         return None
 
     def local_table(self, name: str) -> bool:
@@ -815,6 +896,11 @@ class Analysis:
             if target is None:
                 return None
             _, path, name = target
+            if isinstance(call.func, ast.Attribute):
+                imports = self.graph.imports_by_file.get(Path(filename).resolve(), {})
+                if imports.get(root.id) != (path, "*"):
+                    return None
+                name = call.func.attr
             module = self.graph.module_trees.get(path)
             if module is None:
                 return None

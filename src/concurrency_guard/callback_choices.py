@@ -1,0 +1,66 @@
+"""Bounded callback alternatives for advisory diagnostics only."""
+from __future__ import annotations
+
+import ast
+
+
+def candidates(value: ast.expr) -> list[ast.expr]:
+    pending = [value]
+    choices: list[ast.expr] = []
+    remaining = 64
+    while pending:
+        if len(pending) > remaining:
+            return []
+        remaining -= 1
+        item = pending.pop()
+        if isinstance(item, ast.IfExp):
+            if isinstance(item.test, ast.Constant):
+                pending.append(item.body if item.test.value else item.orelse)
+            else:
+                pending.extend([item.orelse, item.body])
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
+              and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
+              and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
+            pending.extend(reversed(item.value.elts))
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
+              and isinstance(item.slice, ast.Name) and len(item.value.keys) <= 32):
+            entries: dict[str, ast.expr] = {}
+            for key, callback in zip(item.value.keys, item.value.values):
+                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                    return []
+                entries[key.value] = callback
+            pending.extend(reversed(list(entries.values())))
+        else:
+            choices.append(item)
+    return choices
+
+
+def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+        target = stmt.targets[0]
+    elif isinstance(stmt, ast.AnnAssign):
+        target = stmt.target
+    else:
+        return None
+    return stmt.value if isinstance(target, ast.Name) and target.id == name else None
+
+
+def possible_handler(
+    value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
+    prior: ast.stmt | None, current: ast.stmt,
+) -> ast.AsyncFunctionDef | None:
+    if isinstance(value, ast.Name) and prior is not None:
+        if any(isinstance(n, ast.NamedExpr) for n in ast.walk(current)):
+            return None
+        if isinstance(prior, ast.If) and len(prior.body) == len(prior.orelse) == 1:
+            left = assignment(prior.body[0], value.id)
+            right = assignment(prior.orelse[0], value.id)
+            if left is None or right is None:
+                return None
+            value = ast.IfExp(test=prior.test, body=left, orelse=right)
+        else:
+            value = assignment(prior, value.id) or value
+    options = candidates(value)
+    if len(options) < 2:
+        return None
+    return next((definitions[n] for n in options if isinstance(n, ast.Name) and n in definitions), None)

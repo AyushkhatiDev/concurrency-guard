@@ -131,14 +131,17 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
     "config": {"worker.mode": ["run"]},
     "request": {"action": ["run"]},
     "cli": {"mode": ["run"]},
+    "mutations": [{"name": "routes", "line": 40, "key": "go", "targets": ["asyncio.run"]}],
     "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
   }]
 }
 ~~~
 
+Use *mutations* when a call like \`configure(routes)\` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are \`asyncio.run\` and \`asyncio.create_task\`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
+
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,096 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 32,768 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Check callbacks and registration loops in v4.10.0
 
@@ -156,9 +159,24 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 256 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 256-iteration budget. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 4,096 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 4,096-iteration budget, counting both outer and inner steps. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
-### Check third-party callback contracts in v4.11.0
+### Review ambiguous callbacks in v4.12.0
+
+~~~python
+import atexit
+
+async def flush():
+    await client.flush()
+
+def register(use_remote):
+    callback = flush if use_remote else flush_local
+    atexit.register(callback)
+~~~
+
+Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It cannot determine every runtime choice or infer arbitrary third-party contracts.
+
+### Check third-party callback contracts
 
 CG-041 reports a known local coroutine function passed to a synchronous registration API. Built-in checks include SQLAlchemy event.listen, Requests response hooks, atexit.register, signal.signal, weakref.finalize, threading.Timer and threading.Thread. CG-040 also checks add_done_callback on recognized asyncio tasks and futures.
 

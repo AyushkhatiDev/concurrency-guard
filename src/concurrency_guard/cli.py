@@ -274,7 +274,7 @@ def scan(
             raise typer.BadParameter(str(exc), param_hint="--runtime-inputs") from exc
     # CLI flag precedence overrides config file settings
     cli_selected = _parse_cli_rules(select_rules)
-    review_rules = {"CG-038", "CG-039"}
+    review_rules = {"CG-038", "CG-039", "CG-042"}
     config.review_dispatch = review_dispatch or runtime_inputs is not None or bool(review_rules.intersection(cli_selected))
     if cli_selected:
         config.select = cli_selected

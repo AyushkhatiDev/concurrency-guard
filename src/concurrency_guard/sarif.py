@@ -528,6 +528,7 @@ for _id, _name, _title, _cwe in (
     ("CG-030", "AsyncSharedStateAcrossAwait", "Shared-state mutation across await", "cwe-362"),
     ("CG-031", "SharedAsyncSession", "Concurrent AsyncSession sharing", "cwe-362"),
     ("CG-032", "AsyncLockSelfDeadlock", "Non-reentrant async lock self-deadlock", "cwe-833"),
+    ("CG-042", "AmbiguousCallback", "Possible coroutine callback on a synchronous API", "cwe-664"),
     ("CG-041", "AsyncSynchronousHook", "Coroutine registered as synchronous hook", "cwe-664"),
     ("CG-040", "InvalidLoopCallback", "Incompatible synchronous event-loop callback", "cwe-664"),
     ("CG-038", "MixedDispatch", "Potentially unsafe dispatch target", "cwe-664"),
@@ -546,7 +547,7 @@ for _id, _name, _title, _cwe in (
     }
 
 
-for _review in ("CG-038", "CG-039"):
+for _review in ("CG-038", "CG-039", "CG-042"):
     RULE_REGISTRY[_review]["defaultConfiguration"]["level"] = "note"
     RULE_REGISTRY[_review]["properties"]["precision"] = "low"
 
