@@ -274,3 +274,10 @@ def test_unknown_overwrite() -> None:
         for item in items: d["go"]=item
         d["go"](work())
         """) == set()
+
+
+def test_async_for() -> None:
+    assert findings("""
+        async for key in items:
+            if key=="run": getattr(asyncio,key)(work())
+        """) == {'CG-037'}
