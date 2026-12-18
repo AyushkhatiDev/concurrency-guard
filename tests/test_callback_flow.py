@@ -27,3 +27,11 @@ def test_empty_else() -> None:
         for item in {}: pass
         else: asyncio.run(work())
         """) == {'CG-037'}
+
+
+def test_empty_exit() -> None:
+    assert findings("""
+        for item in "": pass
+        else: return
+        asyncio.create_task(work())
+        """) == set()
