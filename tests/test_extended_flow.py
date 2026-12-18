@@ -307,3 +307,10 @@ def test_shadowed_listener() -> None:
         event=provider
         event.listen(obj,"go",fn)
         """) == set()
+
+
+def test_custom_method_name() -> None:
+    assert findings("""
+        async def fn(): pass
+        other.listen(obj,"go",fn)
+        """) == set()
