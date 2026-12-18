@@ -67,3 +67,12 @@ def test_empty_constant_preserves_input() -> None:
         for i in range(3,1): key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_nested_million_final_safe() -> None:
+    assert findings("""
+        key="run"
+        for i in range(1000):
+            for j in range(1000): key="sleep"
+        getattr(asyncio,key)(work())
+        """) == set()
