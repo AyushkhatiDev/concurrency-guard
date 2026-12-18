@@ -11,6 +11,7 @@ from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_no
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
+MAX_ITERATIONS = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
 Values = frozenset[str]
@@ -98,6 +99,7 @@ class Analysis:
     candidates: dict[ast.Call, Values] = field(default_factory=dict)
     observations: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
+    iterations: int = 0
     limited: bool = False
     depth: int = 0
     steps: int = 0
@@ -267,6 +269,39 @@ class Analysis:
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
 
+    def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
+        if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
+            return None
+        if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
+            return None
+        if isinstance(stmt.target, ast.Name):
+            return [{stmt.target.id: self.resolve(item, state)} for item in stmt.iter.elts]
+        if not isinstance(stmt.target, (ast.List, ast.Tuple)):
+            return None
+        slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
+        if len(slots) != len(stmt.target.elts):
+            return None
+        rows = []
+        for row in stmt.iter.elts:
+            if not isinstance(row, (ast.List, ast.Tuple)) or len(row.elts) != len(slots):
+                return None
+            rows.append({name: self.resolve(value, state) for name, value in zip(slots, row.elts)})
+        return rows
+
+    def iterate(self, stmt: ast.For, rows: list[dict[str, Values]], state: State) -> State:
+        if self.iterations + len(rows) > MAX_ITERATIONS:
+            self.limit()
+            return state
+        self.iterations += len(rows)
+        for row in rows:
+            for key, value in row.items():
+                self.forget(state, key)
+                state.values[key] = value
+            state = self.block(stmt.body, state)
+            if not state.reachable or self.limited:
+                break
+        return self.block(stmt.orelse, state)
+
     def block(self, body: list[ast.stmt], state: State) -> State:
         for stmt in body:
             if not state.reachable or self.limited:
@@ -351,44 +386,11 @@ class Analysis:
             if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
                 state = self.block(stmt.orelse, state)
                 continue
-            if (isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.List, ast.Tuple))
-                    and isinstance(stmt.iter, (ast.Tuple, ast.List)) and len(stmt.iter.elts) <= MAX_VALUES
-                    and all(isinstance(t, ast.Name) for t in stmt.target.elts)
-                    and not any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt))):
-                slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
-                rows = [[self.resolve(value, state) for value in row.elts] for row in stmt.iter.elts
-                        if isinstance(row, (ast.List, ast.Tuple)) and len(row.elts) == len(slots)]
-                if len(rows) == len(stmt.iter.elts):
-                    for row_values in rows:
-                        self.states += 1
-                        if self.states > MAX_STATES:
-                            self.limit()
-                            break
-                        for field_name, field_value in zip(slots, row_values):
-                            self.forget(state, field_name)
-                            state.values[field_name] = field_value
-                        state = self.block(stmt.body, state)
-                        if not state.reachable:
-                            break
-                    state = self.block(stmt.orelse, state)
+            if isinstance(stmt, ast.For):
+                rows = self.rows(stmt, state)
+                if rows is not None:
+                    state = self.iterate(stmt, rows, state)
                     continue
-            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List))
-                    and len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
-                        and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
-                        and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
-                items = [self.resolve(v, state) for v in stmt.iter.elts]
-                for iteration in items:
-                    self.states += 1
-                    if self.states > MAX_STATES:
-                        self.limit()
-                        break
-                    self.forget(state, stmt.target.id)
-                    state.values[stmt.target.id] = iteration
-                    state = self.block(stmt.body, state)
-                    if not state.reachable:
-                        break
-                state = self.block(stmt.orelse, state)
-                continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 if isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                     state = self.block(stmt.orelse, state)
