@@ -247,12 +247,17 @@ class Analysis:
                     and expr.func.attr in {"strip", "lower", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
-                for text in inputs:
-                    if not text.startswith(PREFIX):
+                for raw_text in inputs:
+                    if not raw_text.startswith(PREFIX):
                         normalized.add("")
                         continue
-                    source_text = text[len(PREFIX):]
-                    cleaned = {"strip": str.strip, "lower": str.lower, "casefold": str.casefold}[expr.func.attr](source_text)
+                    source_text = raw_text[len(PREFIX):]
+                    if expr.func.attr == "strip":
+                        cleaned = source_text.strip()
+                    elif expr.func.attr == "lower":
+                        cleaned = source_text.lower()
+                    else:
+                        cleaned = source_text.casefold()
                     normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
                 return frozenset(normalized)
             if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
@@ -1009,7 +1014,7 @@ class Analysis:
         if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call) and self.examples.get("returns"):
             expr = expr.value
         if isinstance(expr, ast.Call) and self.examples.get("returns"):
-            parts = []
+            parts: list[str] = []
             target = expr.func
             while isinstance(target, ast.Attribute) and len(parts) < 64:
                 parts.append(target.attr)
