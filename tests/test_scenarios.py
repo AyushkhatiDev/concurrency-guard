@@ -101,3 +101,9 @@ def return_rules(tmp_path: Path, expression: str, line: int = 3) -> list[str]:
 
 def test_opaque_selector(tmp_path: Path) -> None:
     assert return_rules(tmp_path, "vendor.select()") == ["CG-039"]
+
+
+def test_return_site_identity(tmp_path: Path) -> None:
+    assert not return_rules(tmp_path, "vendor.select()", 4)
+    assert not return_rules(tmp_path, "other.select()")
+    assert not return_rules(tmp_path, "vendor().select()")
