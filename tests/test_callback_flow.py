@@ -163,3 +163,12 @@ def test_opaque_update() -> None:
         d.update(external)
         d["go"](work())
         """) == set()
+
+
+def test_escape() -> None:
+    assert findings("""
+        d={}
+        d["go"]=asyncio.run
+        configure(d)
+        d["go"](work())
+        """) == set()
