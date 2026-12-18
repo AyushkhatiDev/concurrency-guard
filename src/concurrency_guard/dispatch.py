@@ -604,7 +604,15 @@ class Analysis:
             if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
                 state.tables.pop(child.value.id, None)
 
+    def external_mutation(self, call: ast.Call, owner: str, state: State) -> None:
+        state.tables.pop(owner, None)
+
     def mutate(self, call: ast.Call, state: State) -> None:
+        if state.tables:
+            arguments = [*call.args, *(k.value for k in call.keywords)]
+            for arg in arguments:
+                if isinstance(arg, ast.Name) and arg.id in state.tables and self.external_call(arg) is call:
+                    self.external_mutation(call, arg.id, state)
         method = call.func
         if not isinstance(method, ast.Attribute) or not isinstance(method.value, ast.Name):
             return
@@ -644,10 +652,22 @@ class Analysis:
             return next(iter(keys))
         return None
 
+    def external_call(self, node: ast.Name) -> ast.Call | None:
+        parent = self.parents.get(node)
+        if isinstance(parent, ast.keyword) and parent.arg:
+            parent = self.parents.get(parent)
+        if isinstance(parent, ast.Call) and parent.func is not node:
+            statement = self.parents.get(parent)
+            if isinstance(statement, ast.Expr) and self.parents.get(statement) is self.function:
+                return parent
+        return None
+
     def local_table(self, name: str) -> bool:
         for n in ast.walk(self.function):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
                 parent = self.parents.get(n)
+                if self.external_call(n) is not None:
+                    continue
                 if isinstance(parent, ast.Subscript) and parent.value is n:
                     container = self.parents.get(parent)
                     if not isinstance(parent.ctx, ast.Load) and not (

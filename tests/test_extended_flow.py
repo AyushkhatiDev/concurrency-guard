@@ -73,3 +73,11 @@ def test_range_zero_step() -> None:
         for i in range(0,2,0): pass
         [asyncio.run,safe][i](work())
         """) == set()
+
+
+def test_before_escape() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        d["go"](work())
+        external(d)
+        """) == {'CG-037'}
