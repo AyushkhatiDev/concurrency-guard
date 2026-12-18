@@ -292,7 +292,7 @@ def test_response_choice() -> None:
         async def close(): pass
         import requests
         requests.get(url,hooks={"response":[safe,close if flag else safe]})
-        """, review=True) == {'CG-042'}
+        """, review=True) == {"CG-025", "CG-042"}
 
 
 def test_saved_choice() -> None:
