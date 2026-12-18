@@ -219,3 +219,11 @@ def test_exit_hook() -> None:
         async def handler(): pass
         bind(handler)
         """) == {'CG-041'}
+
+
+def test_signal_handler() -> None:
+    assert findings("""
+        import signal
+        async def handler(signum,frame): pass
+        signal.signal(signal.SIGTERM,handler)
+        """) == {'CG-041'}
