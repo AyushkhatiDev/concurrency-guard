@@ -465,3 +465,10 @@ def test_only_return() -> None:
         def store(fn): return fn
         store(asyncio.run)
         """) == set()
+
+
+def test_worker_thread() -> None:
+    assert findings("""
+        def invoke(fn): return executor.submit(fn,work())
+        invoke(asyncio.run)
+        """) == set()
