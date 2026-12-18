@@ -12,6 +12,7 @@ from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
 MAX_ITERATIONS = 256
+MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
 Values = frozenset[str]
@@ -235,19 +236,19 @@ class Analysis:
             return state.tables.get(node.id)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left, right = self.table(node.left, state), self.table(node.right, state)
-            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_VALUES:
+            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
                 return {**left, **right}
             return None
         if not isinstance(node, ast.Dict):
             return None
-        if len(node.keys) > MAX_VALUES:
+        if len(node.keys) > MAX_ENTRIES:
             self.limit()
             return None
         entries: dict[str, Values] = {}
         for key, value in zip(node.keys, node.values):
             if key is None:
                 expansion = self.table(value, state)
-                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_VALUES:
+                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_ENTRIES:
                     return None
                 entries.update(expansion)
                 continue
@@ -255,7 +256,7 @@ class Analysis:
             if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
                 return None
             entries[next(iter(labels))] = self.resolve(value, state)
-            if len(entries) > MAX_VALUES:
+            if len(entries) > MAX_ENTRIES:
                 self.limit()
                 return None
         return entries
@@ -425,7 +426,7 @@ class Analysis:
                     and isinstance(stmt.target, ast.Name) and stmt.target.id in state.tables):
                 name = stmt.target.id
                 patch = self.table(stmt.value, state)
-                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_VALUES:
+                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_ENTRIES:
                     state.tables[name].update(patch)
                 else:
                     self.forget(state, name)
@@ -455,7 +456,7 @@ class Analysis:
                         owner = slot.value.id
                         if owner in state.tables:
                             key = self.label(slot.slice, state)
-                            if len(state.tables[owner]) >= MAX_VALUES and key not in state.tables[owner]:
+                            if len(state.tables[owner]) >= MAX_ENTRIES and key not in state.tables[owner]:
                                 self.limit()
                                 state.tables.pop(owner)
                             elif key is None:
@@ -613,7 +614,7 @@ class Analysis:
                 for kw in call.keywords:
                     if kw.arg:
                         changes[PREFIX + kw.arg] = self.resolve(kw.value, state)
-                if len(table.keys() | changes.keys()) <= MAX_VALUES:
+                if len(table.keys() | changes.keys()) <= MAX_ENTRIES:
                     table.update(changes)
                     return
                 self.limit()
@@ -624,7 +625,7 @@ class Analysis:
                 return
         if method.attr == "setdefault" and len(call.args) in {1, 2} and not call.keywords:
             key = self.label(call.args[0], state)
-            if key is not None and (key in table or len(table) < MAX_VALUES):
+            if key is not None and (key in table or len(table) < MAX_ENTRIES):
                 table.setdefault(key, self.resolve(call.args[1], state) if len(call.args) == 2 else UNKNOWN)
                 return
         state.tables.pop(name)

@@ -19,3 +19,10 @@ def test_long_iteration() -> None:
 def test_nested_budget_discards_partial_proof() -> None:
     body = f'for k in {["run", "sleep"]!r}:\n    for n in {list(range(150))}: getattr(asyncio,k)(work())'
     assert not findings(body)
+
+
+def test_registration_matrix() -> None:
+    rows = [(str(i), "safe") for i in range(255)] + [("go", "asyncio.run")]
+    literal = ", ".join(f'("{k}", {v})' for k, v in rows)
+    body = f'd={{}}\nfor key, fn in [{literal}]: d[key]=fn\nd["go"](work())'
+    assert findings(body) == {"CG-037"}
