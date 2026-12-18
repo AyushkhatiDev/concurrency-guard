@@ -52,3 +52,10 @@ def test_exact_range_budget() -> None:
             if i==16383: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_huge_constant() -> None:
+    assert findings("""
+        for i in range(10_000_000): key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
