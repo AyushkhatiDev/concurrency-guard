@@ -417,3 +417,11 @@ def test_shadowed_reversed() -> None:
         for key in reversed(["run","sleep"]): pass
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_shadowed_zip() -> None:
+    assert findings("""
+        zip=other
+        for k,fn in zip(["go"], [asyncio.run]): pass
+        fn(work())
+        """) == set()
