@@ -174,3 +174,11 @@ def test_exclusive_chain() -> None:
             if 2 < i < 5: key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_partial_branch() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(functools.partial(close) if flag else safe)
+        """, review=True) == {'CG-042'}

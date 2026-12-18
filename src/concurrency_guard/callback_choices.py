@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import ast
 
+from concurrency_guard.async_scope import qualified
 
-def candidates(value: ast.expr) -> list[ast.expr]:
+
+def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
     remaining = 64
@@ -13,7 +15,11 @@ def candidates(value: ast.expr) -> list[ast.expr]:
             return []
         remaining -= 1
         item = pending.pop()
-        if isinstance(item, ast.IfExp):
+        if (isinstance(item, ast.Call) and bindings is not None
+                and qualified(item.func, bindings) == "functools.partial" and item.args
+                and not isinstance(item.args[0], ast.Starred)):
+            pending.append(item.args[0])
+        elif isinstance(item, ast.IfExp):
             if isinstance(item.test, ast.Constant):
                 pending.append(item.body if item.test.value else item.orelse)
             else:
@@ -47,7 +53,7 @@ def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:
 
 def possible_handler(
     value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
-    prior: ast.stmt | None, current: ast.stmt,
+    prior: ast.stmt | None, current: ast.stmt, bindings: dict[str, str],
 ) -> ast.AsyncFunctionDef | None:
     if isinstance(value, ast.Name) and prior is not None:
         if any(isinstance(n, ast.NamedExpr) for n in ast.walk(current)):
@@ -60,7 +66,7 @@ def possible_handler(
             value = ast.IfExp(test=prior.test, body=left, orelse=right)
         else:
             value = assignment(prior, value.id) or value
-    options = candidates(value)
+    options = candidates(value, bindings)
     if len(options) < 2:
         return None
     return next((definitions[n] for n in options if isinstance(n, ast.Name) and n in definitions), None)

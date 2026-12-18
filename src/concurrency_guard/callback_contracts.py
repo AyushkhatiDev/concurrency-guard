@@ -64,7 +64,7 @@ def sync_hooks(
                 continue
             if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
                 callback = argument(node, offset)
-                if callback is not None and (handler := possible_handler(callback, definitions, previous.get(stmt), stmt)):
+                if callback is not None and (handler := possible_handler(callback, definitions, previous.get(stmt), stmt, bindings)):
                     yield node, handler, True
                 continue
             root = node.func
@@ -90,7 +90,7 @@ def sync_hooks(
                                 yield node, definitions[member], False
                                 break
                             if review and possible is None:
-                                possible = possible_handler(member, definitions, previous.get(stmt), stmt)
+                                possible = possible_handler(member, definitions, previous.get(stmt), stmt, bindings)
                         else:
                             if possible:
                                 yield node, possible, True
@@ -103,6 +103,6 @@ def sync_hooks(
                 if isinstance(value, ast.Name) and value in definitions:
                     yield node, definitions[value], False
                     break
-                if review and value is not None and (handler := possible_handler(value, definitions, previous.get(stmt), stmt)):
+                if review and value is not None and (handler := possible_handler(value, definitions, previous.get(stmt), stmt, bindings)):
                     yield node, handler, True
                     break
