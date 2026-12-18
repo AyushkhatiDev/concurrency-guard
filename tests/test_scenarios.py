@@ -53,3 +53,10 @@ def test_cache_partition(tmp_path: Path) -> None:
     cfg.runtime_examples = load_examples(sample(tmp_path, cli={"key": ["private"]}), tmp_path)
     assert "private" not in repr(cfg)
     assert len({standard, review, cfg.deterministic_hash()}) == 3
+
+
+@pytest.mark.parametrize("targets", [[], ["unknown.call"], [False], ["asyncio.run"] * 33])
+def test_bad_mutation(tmp_path: Path, targets: object) -> None:
+    entry = {"name": "d", "line": 3, "key": "go", "targets": targets}
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, mutations=[entry]), tmp_path)
