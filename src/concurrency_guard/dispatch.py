@@ -663,10 +663,16 @@ class Analysis:
                 state.tables.pop(child.value.id, None)
 
     def writer(self, call: ast.Call, state: State) -> tuple[ast.FunctionDef, ast.Module] | None:
-        if (not isinstance(call.func, ast.Name) or len(call.args) + len(call.keywords) != 1
+        if (not isinstance(call.func, (ast.Name, ast.Attribute)) or len(call.args) + len(call.keywords) != 1
                 or any(kw.arg is None for kw in call.keywords)):
             return None
-        name = call.func.id
+        if isinstance(call.func, ast.Attribute):
+            if (not isinstance(call.func.value, ast.Name) or self.graph is None
+                    or not self.names.get(call.func.value.id)):
+                return None
+            name = call.func.value.id
+        else:
+            name = call.func.id
         args = self.function.args
         if name in state.values or any(p and p.arg == name for p in [
                 *args.args, *args.kwonlyargs, *args.posonlyargs, args.vararg, args.kwarg]):
@@ -674,6 +680,8 @@ class Analysis:
         module = self.module
         scope: Union[Function, ast.Module] = self.function
         definitions = [n for n in scope.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if definitions and isinstance(call.func, ast.Attribute):
+            return None
         if not definitions:
             if self.graph and self.names.get(name):
                 imported = self.graph.resolve_call(Path(self.filename), call)

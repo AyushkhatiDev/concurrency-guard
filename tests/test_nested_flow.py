@@ -1,7 +1,10 @@
 """Controls for nested flow, external writes, and callback choice inference."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from textwrap import dedent, indent
 
 from concurrency_guard.config import CGuardConfig
+from concurrency_guard.engine import scan_project_parallel
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -211,3 +214,15 @@ def test_unsupported_suffix_discards_snapshot() -> None:
         setup(d)
         d["go"](work())
         """) == set()
+
+
+def test_module_writer() -> None:
+
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        helper, app = root / "handlers.py", root / "app.py"
+        helper.write_text('import asyncio\ndef install(routes): routes.update(go=asyncio.run)\n')
+        app.write_text('import handlers as h\nasync def job():\n    d={}\n    h.install(d)\n    d["go"](work())\n')
+        issues = scan_project_parallel([helper, app], roots=[root], jobs=1)
+        assert any(f.rule_id == "CG-037" for f in issues)
+
