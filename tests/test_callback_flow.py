@@ -20,3 +20,10 @@ def test_empty_nested() -> None:
     assert findings("""
         [asyncio.run(work()) for k in things for x in ()]
         """) == set()
+
+
+def test_empty_else() -> None:
+    assert findings("""
+        for item in {}: pass
+        else: asyncio.run(work())
+        """) == {'CG-037'}
