@@ -384,3 +384,10 @@ def test_opaque_partial() -> None:
         async def work(): pass
         asyncio.get_running_loop().call_soon(functools.partial(work,*args))
         """) == set()
+
+
+def test_sync_callback() -> None:
+    assert findings("""
+        def work(): pass
+        asyncio.get_running_loop().call_soon(work)
+        """) == set()
