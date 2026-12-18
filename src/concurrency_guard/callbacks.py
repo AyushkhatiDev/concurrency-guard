@@ -8,7 +8,7 @@ from typing import Union
 from concurrency_guard.async_scope import qualified, scope_nodes
 from concurrency_guard.discarded import accepts_arguments, scoped_statements
 
-FUTURE_FACTORIES = {"asyncio.create_task", "asyncio.loop.create_task", "asyncio.Future", "asyncio.loop.create_future"}
+FUTURE_FACTORIES = {"asyncio.ensure_future", "asyncio.create_task", "asyncio.loop.create_task", "asyncio.Future", "asyncio.loop.create_future"}
 OFFSETS = {"asyncio.loop.call_soon_threadsafe": 0, "asyncio.loop.call_at": 1, "asyncio.loop.call_later": 1, "asyncio.loop.call_soon": 0}
 
 

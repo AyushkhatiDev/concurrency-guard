@@ -425,3 +425,11 @@ def test_shadowed_zip() -> None:
         for k,fn in zip(["go"], [asyncio.run]): pass
         fn(work())
         """) == set()
+
+
+def test_ensure_future() -> None:
+    assert findings("""
+        async def finish(f): pass
+        t=asyncio.ensure_future(work())
+        t.add_done_callback(finish)
+        """) == {'CG-040'}
