@@ -111,3 +111,11 @@ def test_empty_comp() -> None:
     assert findings("""
         [asyncio.run(work()) for k in range(0)]
         """) == set()
+
+
+def test_branch_escape() -> None:
+    assert findings("""
+        d={"go":asyncio.run}
+        if flag: opaque(d)
+        d["go"](work())
+        """, review=True) == {'CG-038'}

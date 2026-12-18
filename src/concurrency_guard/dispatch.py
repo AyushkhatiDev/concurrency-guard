@@ -790,8 +790,12 @@ class Analysis:
             parent = self.parents.get(parent)
         if isinstance(parent, ast.Call) and parent.func is not node:
             statement = self.parents.get(parent)
-            if isinstance(statement, ast.Expr) and self.parents.get(statement) is self.function:
-                return parent
+            if isinstance(statement, ast.Expr):
+                container = self.parents.get(statement)
+                while isinstance(container, (ast.If, ast.With, ast.AsyncWith)):
+                    container = self.parents.get(container)
+                if container is self.function:
+                    return parent
         return None
 
     def local_table(self, name: str) -> bool:
