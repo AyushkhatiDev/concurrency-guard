@@ -18,3 +18,11 @@ def test_custom_contract(tmp_path: Path, position: object, call: str) -> None:
     assert finding.rule_id == "CG-041"
     assert [step.line for step in finding.evidence] == [2, 3]
     assert cfg.deterministic_hash() != CGuardConfig().deterministic_hash()
+
+
+@pytest.mark.parametrize("setting", ["true", "-1", "64", '""', '"bad.name"', "[]"])
+def test_invalid_selector(tmp_path: Path, setting: str) -> None:
+    path = tmp_path / "pyproject.toml"
+    path.write_text(f'[tool.cguard.sync_callbacks]\n"vendor.bind" = {setting}\n')
+    with pytest.raises(ValueError, match="sync_callbacks"):
+        parse_toml_config(path)
