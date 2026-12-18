@@ -333,3 +333,11 @@ def test_call_later() -> None:
         loop=asyncio.get_running_loop()
         loop.call_later(1, work, 1)
         """) == {'CG-040'}
+
+
+def test_call_at() -> None:
+    assert findings("""
+        async def work(x): pass
+        loop=asyncio.get_running_loop()
+        loop.call_at(deadline, work, 1)
+        """) == {'CG-040'}
