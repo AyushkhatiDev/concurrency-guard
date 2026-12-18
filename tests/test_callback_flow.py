@@ -458,3 +458,10 @@ def test_invoke() -> None:
         def invoke(fn): fn(work())
         invoke(asyncio.run)
         """) == {'CG-037'}
+
+
+def test_only_return() -> None:
+    assert findings("""
+        def store(fn): return fn
+        store(asyncio.run)
+        """) == set()
