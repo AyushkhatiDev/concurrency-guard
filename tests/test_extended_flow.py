@@ -402,3 +402,10 @@ def test_zip_registration() -> None:
         for k, fn in zip(["go","stay"], [asyncio.run]): d[k]=fn
         d["go"](work())
         """) == {'CG-037'}
+
+
+def test_reversed_loop() -> None:
+    assert findings("""
+        for key in reversed(["run","sleep"]): pass
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

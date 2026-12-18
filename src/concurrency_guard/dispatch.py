@@ -298,6 +298,10 @@ class Analysis:
                             and max(len(source.args[0].elts), len(source.args[1].elts)) <= MAX_ITERATIONS):
                         return [{left: self.resolve(a, state), right: self.resolve(b, state)}
                                 for a, b in zip(source.args[0].elts, source.args[1].elts)]
+                if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
+                        and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
+                        and len(source.args[0].elts) <= MAX_ITERATIONS):
+                    return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = static_range(stmt.iter, self.names)
         if sequence is not None and isinstance(stmt.target, ast.Name):
             if sequence[MAX_ITERATIONS:] == range(0) and not any(
