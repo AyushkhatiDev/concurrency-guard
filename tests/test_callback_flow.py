@@ -510,3 +510,9 @@ def test_star_unresolved() -> None:
         def invoke(fn): return fn(*args)
         invoke(asyncio.run)
         """) == set()
+
+
+def test_lambda_forward() -> None:
+    assert findings("""
+        (lambda fn: fn(work()))(asyncio.run)
+        """) == {'CG-037'}

@@ -507,10 +507,20 @@ class Analysis:
 
     def record(self, call: ast.Call, state: State) -> None:
         target = call.func
+        if isinstance(target, ast.Lambda) and len(target.args.args) == len(call.args) == 1:
+            body = target.body
+            if (isinstance(body, ast.Call) and isinstance(body.func, ast.Name)
+                    and body.func.id == target.args.args[0].arg and len(body.args) == 1
+                    and not body.keywords and not call.keywords and not target.args.posonlyargs
+                    and not target.args.kwonlyargs and not isinstance(body.args[0], ast.Starred)):
+                targets = self.resolve(call.args[0], state)
+                if len(targets) == 1 and targets <= RUNNERS - {"asyncio.loop.run_forever"}:
+                    self.overrides[f"@{id(target)}"] = next(iter(targets))
+            return
         if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
             return
         forwarded = None
-        if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
+        if isinstance(target, ast.Name) and target.id not in state.values:
             if not call.args or not any(isinstance(arg, (ast.Name, ast.Attribute)) for arg in call.args):
                 return
             if not any(self.resolve(arg, state) & RUNNERS for arg in call.args):
