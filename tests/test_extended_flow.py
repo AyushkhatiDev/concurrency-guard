@@ -165,3 +165,13 @@ def test_helper_replaces_unsafe() -> None:
         install(d)
         d["go"](work())
         """) == set()
+
+
+def test_decorated_writer() -> None:
+    assert findings("""
+        @wrap
+        def install(routes): routes["go"]=asyncio.run
+        d={}
+        install(d)
+        d["go"](work())
+        """) == set()
