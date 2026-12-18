@@ -87,3 +87,17 @@ def test_conflicting_return_examples(tmp_path: Path) -> None:
     row = {"line": 3, "call": "vendor.select", "values": ["run"]}
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, returns=[row, row]), tmp_path)
+
+
+def return_rules(tmp_path: Path, expression: str, line: int = 3) -> list[str]:
+    entry = {"line": line, "call": "vendor.select", "values": ["run", "sensitive-marker"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[entry]), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n        getattr(asyncio,{expression})(work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert "sensitive-marker" not in repr(results)
+    return [f.rule_id for f in results]
+
+
+def test_opaque_selector(tmp_path: Path) -> None:
+    assert return_rules(tmp_path, "vendor.select()") == ["CG-039"]

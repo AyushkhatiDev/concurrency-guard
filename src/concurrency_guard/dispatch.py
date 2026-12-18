@@ -987,6 +987,17 @@ class Analysis:
         return result
 
     def example(self, expr: ast.expr) -> Values | None:
+        if isinstance(expr, ast.Call) and self.examples.get("returns"):
+            parts = []
+            target = expr.func
+            while isinstance(target, ast.Attribute) and len(parts) < 64:
+                parts.append(target.attr)
+                target = target.value
+            if isinstance(target, ast.Name):
+                name = ".".join([target.id, *reversed(parts)])
+                for result in self.examples["returns"]:
+                    if result["line"] == expr.lineno and result["call"] == name:
+                        return self.samples(result["values"])
         if isinstance(expr, ast.Name):
             for item in self.examples.get("locals", []):
                 if item["line"] == expr.lineno and item["name"] == expr.id:
