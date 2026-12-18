@@ -30,12 +30,23 @@ def _exits(body: list[ast.stmt]) -> bool:
     return False
 
 
+def empty_iterable(expr: ast.expr) -> bool:
+    return (isinstance(expr, (ast.Tuple, ast.List, ast.Set)) and not expr.elts
+            or isinstance(expr, ast.Dict) and not expr.keys
+            or isinstance(expr, ast.Constant) and expr.value in ("", b""))
+
+
 def reachable_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
     for stmt in body:
         yield stmt
         if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
             return
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(stmt, ast.For) and empty_iterable(stmt.iter):
+            yield from reachable_statements(stmt.orelse)
+            if _exits(stmt.orelse):
+                return
             continue
         if (isinstance(stmt, (ast.If, ast.While)) and isinstance(stmt.test, ast.Constant)
                 and (isinstance(stmt, ast.If) or not stmt.test.value)):
@@ -153,7 +164,7 @@ def accepts_arguments(call: ast.Call, fn: ast.AsyncFunctionDef) -> bool:
     return required <= supplied
 
 
-def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
+def coroutine_scopes(module: ast.Module, callbacks: dict[ast.Name, ast.AsyncFunctionDef] | None = None) -> Iterator[tuple[Scope, dict[ast.Call, ast.AsyncFunctionDef]]]:
     if not any(isinstance(node, ast.AsyncFunctionDef) and not node.decorator_list for node in ast.walk(module)):
         return
     externally_bound = {name for node in ast.walk(module) if isinstance(node, (ast.Global, ast.Nonlocal))
@@ -201,6 +212,9 @@ def coroutine_scopes(module: ast.Module) -> Iterator[tuple[Scope, dict[ast.Call,
                             available_after[target_name.id] = stmt.lineno
         calls = {}
         for expr in local:
+            if (callbacks is not None and isinstance(expr, ast.Name) and isinstance(expr.ctx, ast.Load)
+                    and expr.id in visible and available_after.get(expr.id, 0) < expr.lineno):
+                callbacks[expr] = visible[expr.id]
             if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
                 target = visible.get(expr.func.id)
                 if target and available_after.get(expr.func.id, 0) < expr.lineno and accepts_arguments(expr, target):

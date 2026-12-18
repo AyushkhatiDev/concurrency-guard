@@ -24,6 +24,10 @@ def scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> I
 
 
 _TRACKED = {
+    "asyncio.loop.call_soon",
+    "asyncio.loop.call_later",
+    "asyncio.loop.call_at",
+    "asyncio.loop.call_soon_threadsafe",
     "asyncio.Runner.instance",
     "asyncio.TaskGroup",
     "asyncio.create_task",

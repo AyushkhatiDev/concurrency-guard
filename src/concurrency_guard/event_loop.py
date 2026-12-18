@@ -5,7 +5,7 @@ import ast
 from collections.abc import Iterator
 
 from concurrency_guard.async_scope import qualified
-from concurrency_guard.discarded import scoped_statements
+from concurrency_guard.discarded import empty_iterable, scoped_statements
 
 
 def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Iterator[ast.Call]:
@@ -42,9 +42,7 @@ def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Itera
                 inner = scope
                 for generator in node.generators:
                     pending.append((generator.iter, inner))
-                    if (isinstance(generator.iter, (ast.List, ast.Tuple, ast.Set)) and not generator.iter.elts
-                            or isinstance(generator.iter, ast.Dict) and not generator.iter.keys
-                            or isinstance(generator.iter, ast.Constant) and generator.iter.value in ("", b"")):
+                    if empty_iterable(generator.iter):
                         break
                     inner = inner.copy()
                     for target in ast.walk(generator.target):

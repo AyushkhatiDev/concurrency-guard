@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union, cast
 
-from concurrency_guard.async_scope import _TRACKED, _member, qualified, stable_names
+from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -28,7 +28,7 @@ class State:
     reachable: bool = True
 
     def copy(self) -> State:
-        return State(self.values.copy(), self.excluded.copy(), self.tables.copy(), self.reachable)
+        return State(self.values.copy(), self.excluded.copy(), {k: v.copy() for k, v in self.tables.items()}, self.reachable)
 
     def restrict(self, key: str, choices: Values, positive: bool) -> None:
         old = self.values.get(key, UNKNOWN)
@@ -78,7 +78,10 @@ def merge(a: State, b: State) -> State:
         result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
     for name in a.excluded.keys() & b.excluded.keys():
         result.excluded[name] = a.excluded[name] & b.excluded[name]
-    result.tables = {k: v for k, v in a.tables.items() if b.tables.get(k) == v}
+    for name in a.tables.keys() & b.tables.keys():
+        left, right = a.tables[name], b.tables[name]
+        if left.keys() == right.keys():
+            result.tables[name] = {key: left[key] | right[key] for key in left}
     return result
 
 
@@ -93,6 +96,7 @@ class Analysis:
     examples: dict[str, Any] = field(default_factory=dict)
     overrides: dict[str, str] = field(default_factory=dict)
     candidates: dict[ast.Call, Values] = field(default_factory=dict)
+    observations: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
     limited: bool = False
     depth: int = 0
@@ -184,6 +188,11 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (qualified(expr.func, self.names) == "functools.partial" and len(expr.args) == 2
+                    and not expr.keywords and not any(isinstance(arg, ast.Starred) for arg in expr.args)):
+                bound = self.resolve(expr.args[0], state)
+                if bound <= RUNNERS - {"asyncio.loop.run_forever"}:
+                    return bound
             if isinstance(expr.func, (ast.Name, ast.Attribute)):
                 forwarded = self.forward(expr, state)
                 if forwarded is not None:
@@ -222,19 +231,31 @@ class Analysis:
     def table(self, node: ast.expr, state: State) -> dict[str, Values] | None:
         if isinstance(node, ast.Name):
             return state.tables.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left, right = self.table(node.left, state), self.table(node.right, state)
+            if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_VALUES:
+                return {**left, **right}
+            return None
         if not isinstance(node, ast.Dict):
             return None
         if len(node.keys) > MAX_VALUES:
             self.limit()
             return None
-        entries = {}
+        entries: dict[str, Values] = {}
         for key, value in zip(node.keys, node.values):
             if key is None:
-                return None
+                expansion = self.table(value, state)
+                if expansion is None or len(expansion.keys() | entries.keys()) > MAX_VALUES:
+                    return None
+                entries.update(expansion)
+                continue
             labels = self.resolve(key, state)
             if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
                 return None
             entries[next(iter(labels))] = self.resolve(value, state)
+            if len(entries) > MAX_VALUES:
+                self.limit()
+                return None
         return entries
 
     def lookup(self, entries: dict[str, Values], key: ast.expr, state: State,
@@ -251,6 +272,14 @@ class Analysis:
             if not state.reachable or self.limited:
                 break
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if stmt.name in state.values:
+                    self.forget(state, stmt.name)
+                continue
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for imported in stmt.names:
+                    local = imported.asname or imported.name.partition(".")[0]
+                    if local in state.values:
+                        self.forget(state, local)
                 continue
             if isinstance(stmt, getattr(ast, "Match", ())):
                 match = cast(Any, stmt)
@@ -263,6 +292,10 @@ class Analysis:
                         self.limit()
                         break
                     arm = remaining.copy()
+                    for pattern in ast.walk(clause.pattern):
+                        capture = getattr(pattern, "name", None) or getattr(pattern, "rest", None)
+                        if capture:
+                            self.forget(arm, capture)
                     patterns = getattr(clause.pattern, "patterns", [clause.pattern])
                     labels = [PREFIX + pat.value.value for pat in patterns
                               if type(pat).__name__ == "MatchValue" and isinstance(pat.value, ast.Constant)
@@ -300,9 +333,7 @@ class Analysis:
                 state = self.block(stmt.body, state)
                 continue
             if isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
-                for child in ast.walk(stmt):
-                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
-                        self.forget(state, child.id)
+                self.invalidate_writes(stmt, state)
                 attempt = cast(ast.Try, stmt)
                 self.block(attempt.body, state.copy())
                 for handler in attempt.handlers:
@@ -317,10 +348,78 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
+                state = self.block(stmt.orelse, state)
+                continue
+            if (isinstance(stmt, ast.For) and isinstance(stmt.target, (ast.List, ast.Tuple))
+                    and isinstance(stmt.iter, (ast.Tuple, ast.List)) and len(stmt.iter.elts) <= MAX_VALUES
+                    and all(isinstance(t, ast.Name) for t in stmt.target.elts)
+                    and not any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt))):
+                slots = [t.id for t in stmt.target.elts if isinstance(t, ast.Name)]
+                rows = [[self.resolve(value, state) for value in row.elts] for row in stmt.iter.elts
+                        if isinstance(row, (ast.List, ast.Tuple)) and len(row.elts) == len(slots)]
+                if len(rows) == len(stmt.iter.elts):
+                    for row_values in rows:
+                        self.states += 1
+                        if self.states > MAX_STATES:
+                            self.limit()
+                            break
+                        for field_name, field_value in zip(slots, row_values):
+                            self.forget(state, field_name)
+                            state.values[field_name] = field_value
+                        state = self.block(stmt.body, state)
+                        if not state.reachable:
+                            break
+                    state = self.block(stmt.orelse, state)
+                    continue
+            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, (ast.Tuple, ast.List))
+                    and len(stmt.iter.elts) <= MAX_VALUES and isinstance(stmt.target, ast.Name)
+                        and not any(isinstance(v, ast.Starred) for v in stmt.iter.elts)
+                        and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+                items = [self.resolve(v, state) for v in stmt.iter.elts]
+                for iteration in items:
+                    self.states += 1
+                    if self.states > MAX_STATES:
+                        self.limit()
+                        break
+                    self.forget(state, stmt.target.id)
+                    state.values[stmt.target.id] = iteration
+                    state = self.block(stmt.body, state)
+                    if not state.reachable:
+                        break
+                state = self.block(stmt.orelse, state)
+                continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                for child in ast.walk(stmt):
-                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
-                        self.forget(state, child.id)
+                if isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                    state = self.block(stmt.orelse, state)
+                    continue
+                self.invalidate_writes(stmt, state)
+                inner = state.copy()
+                if isinstance(stmt, ast.While):
+                    narrow(stmt.test, inner, True)
+                self.block(stmt.body, inner)
+                self.block(stmt.orelse, state.copy())
+                continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                self.mutate(stmt.value, state)
+            if isinstance(stmt, ast.Delete):
+                for deleted in stmt.targets:
+                    if isinstance(deleted, ast.Subscript) and isinstance(deleted.value, ast.Name):
+                        owner = deleted.value.id
+                        if owner in state.tables:
+                            label = self.label(deleted.slice, state)
+                            if label is None or label not in state.tables[owner]:
+                                state.tables.pop(owner)
+                            else:
+                                del state.tables[owner][label]
+            if (isinstance(stmt, ast.AugAssign) and isinstance(stmt.op, ast.BitOr)
+                    and isinstance(stmt.target, ast.Name) and stmt.target.id in state.tables):
+                name = stmt.target.id
+                patch = self.table(stmt.value, state)
+                if patch is not None and len(state.tables[name].keys() | patch.keys()) <= MAX_VALUES:
+                    state.tables[name].update(patch)
+                else:
+                    self.forget(state, name)
                 continue
             if isinstance(stmt, (ast.AugAssign, ast.Delete)):
                 for child in ast.walk(stmt):
@@ -339,10 +438,22 @@ class Analysis:
                         self.sources[slot.id] = stmt
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
-                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.read_only(slot.id):
+                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table
+                    elif isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name):
+                        owner = slot.value.id
+                        if owner in state.tables:
+                            key = self.label(slot.slice, state)
+                            if len(state.tables[owner]) >= MAX_VALUES and key not in state.tables[owner]:
+                                self.limit()
+                                state.tables.pop(owner)
+                            elif key is None:
+                                state.tables.pop(owner)
+                            else:
+                                state.tables[owner][key] = result
+                                self.sources[owner] = stmt
             if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                 state.reachable = False
         return state
@@ -368,13 +479,86 @@ class Analysis:
                 self.record(expr, state)
             pending.extend(child for child in ast.iter_child_nodes(expr) if not isinstance(child, ast.stmt))
 
+    def invoked_parameter(self, call: ast.Call, state: State) -> Values | None:
+        """Prove a direct same-thread invocation in a small local wrapper."""
+        if not isinstance(call.func, ast.Name) or call.func.id in state.values:
+            return None
+        name = call.func.id
+        params = self.function.args
+        if any(p and p.arg == name for p in [*params.args, *params.posonlyargs, *params.kwonlyargs,
+                                               params.vararg, params.kwarg]):
+            return None
+        nodes = list(scope_nodes(self.function))
+        definitions = [n for n in self.function.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        if not definitions:
+            if any((isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, (ast.Store, ast.Del)))
+                   or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name)
+                   for n in nodes):
+                return None
+            nodes = list(scope_nodes(self.module))
+            definitions = [n for n in self.module.body if isinstance(n, ast.FunctionDef) and n.name == name]
+        elif definitions[0].lineno >= call.lineno:
+            return None
+        if len(definitions) != 1:
+            return None
+        fn = definitions[0]
+        if (fn.decorator_list or len(fn.body) != 1 or fn.args.vararg or fn.args.kwarg
+                or fn.args.kwonlyargs or call.keywords or len(call.args) != len(fn.args.args)
+                or fn.args.posonlyargs or any(isinstance(a, ast.Starred) for a in call.args)):
+            return None
+        for node in nodes:
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and node.name == name and node is not fn):
+                return None
+            if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load):
+                return None
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                    (a.asname or a.name) == name for a in node.names):
+                return None
+        body = fn.body[0]
+        if not isinstance(body, (ast.Return, ast.Expr)) or not isinstance(body.value, ast.Call):
+            return None
+        invoked = body.value
+        if (not isinstance(invoked.func, ast.Name) or len(invoked.args) != 1 or invoked.keywords
+                or isinstance(invoked.args[0], ast.Starred)):
+            return None
+        for arg, supplied in zip(fn.args.args, call.args):
+            if arg.arg == invoked.func.id:
+                options = self.resolve(supplied, state)
+                if options & (RUNNERS - {"asyncio.loop.run_forever"}):
+                    return options
+        return None
+
     def record(self, call: ast.Call, state: State) -> None:
         target = call.func
+        if isinstance(target, ast.Lambda) and len(target.args.args) == len(call.args) == 1:
+            body = target.body
+            if (isinstance(body, ast.Call) and isinstance(body.func, ast.Name)
+                    and body.func.id == target.args.args[0].arg and len(body.args) == 1
+                    and not body.keywords and not call.keywords and not target.args.posonlyargs
+                    and not target.args.kwonlyargs and not isinstance(body.args[0], ast.Starred)):
+                targets = self.resolve(call.args[0], state)
+                if len(targets) == 1 and targets <= RUNNERS - {"asyncio.loop.run_forever"}:
+                    self.overrides[f"@{id(target)}"] = next(iter(targets))
+            return
         if not isinstance(target, (ast.Subscript, ast.Call, ast.IfExp, ast.Name)):
             return
-        if isinstance(target, ast.Name) and target.id not in state.values and not self.examples:
+        forwarded = None
+        if isinstance(target, ast.Name) and target.id not in state.values:
+            if not call.args or not any(isinstance(arg, (ast.Name, ast.Attribute)) for arg in call.args):
+                return
+            if not any(self.resolve(arg, state) & RUNNERS for arg in call.args):
+                return
+            forwarded = self.invoked_parameter(call, state)
+            if forwarded is None:
+                return
+        options = (forwarded or self.resolve(target, state)) | self.observations.get(call, frozenset())
+        self.observations[call] = options
+        if len(options) > MAX_VALUES:
+            self.limit()
+            self.overrides[f"@{id(target)}"] = ""
+            self.candidates.pop(call, None)
             return
-        options = self.resolve(target, state)
         lookup = (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
                   and target.func.attr == "get" and isinstance(target.func.value, ast.Dict))
         if options == UNKNOWN and not (lookup or isinstance(target, ast.Subscript)):
@@ -392,16 +576,74 @@ class Analysis:
                     self.evidence[call] = self.sources[part.id]
                     break
 
-    def read_only(self, name: str) -> bool:
+    def invalidate_writes(self, stmt: ast.stmt, state: State) -> None:
+        for child in ast.walk(stmt):
+            if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                self.forget(state, child.id)
+            if (isinstance(child, ast.Subscript) and isinstance(child.ctx, (ast.Store, ast.Del))
+                    and isinstance(child.value, ast.Name)):
+                state.tables.pop(child.value.id, None)
+            if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
+                state.tables.pop(child.value.id, None)
+
+    def mutate(self, call: ast.Call, state: State) -> None:
+        method = call.func
+        if not isinstance(method, ast.Attribute) or not isinstance(method.value, ast.Name):
+            return
+        name = method.value.id
+        if name not in state.tables or method.attr == "get":
+            return
+        table = state.tables[name]
+        if method.attr == "clear" and not call.args and not call.keywords:
+            table.clear()
+            return
+        if method.attr == "update" and len(call.args) <= 1:
+            update = self.table(call.args[0], state) if call.args else {}
+            if update is not None and all(kw.arg for kw in call.keywords):
+                changes = dict(update)
+                for kw in call.keywords:
+                    if kw.arg:
+                        changes[PREFIX + kw.arg] = self.resolve(kw.value, state)
+                if len(table.keys() | changes.keys()) <= MAX_VALUES:
+                    table.update(changes)
+                    return
+                self.limit()
+        if method.attr == "pop" and len(call.args) in {1, 2} and not call.keywords:
+            key = self.label(call.args[0], state)
+            if key is not None and (key in table or len(call.args) == 2):
+                table.pop(key, None)
+                return
+        if method.attr == "setdefault" and len(call.args) in {1, 2} and not call.keywords:
+            key = self.label(call.args[0], state)
+            if key is not None and (key in table or len(table) < MAX_VALUES):
+                table.setdefault(key, self.resolve(call.args[1], state) if len(call.args) == 2 else UNKNOWN)
+                return
+        state.tables.pop(name)
+
+    def label(self, expr: ast.expr, state: State) -> str | None:
+        keys = self.resolve(expr, state)
+        if len(keys) == 1 and next(iter(keys)).startswith(PREFIX):
+            return next(iter(keys))
+        return None
+
+    def local_table(self, name: str) -> bool:
         for n in ast.walk(self.function):
             if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load):
                 parent = self.parents.get(n)
-                if isinstance(parent, ast.Subscript) and parent.value is n and isinstance(parent.ctx, ast.Load):
+                if isinstance(parent, ast.Subscript) and parent.value is n:
+                    container = self.parents.get(parent)
+                    if not isinstance(parent.ctx, ast.Load) and not (
+                        (isinstance(container, ast.Assign) and len(container.targets) == 1)
+                        or isinstance(container, ast.Delete)
+                    ):
+                        return False
                     continue
-                if isinstance(parent, ast.Attribute) and parent.attr == "get":
+                if isinstance(parent, ast.Attribute) and parent.attr in {"get", "clear", "update", "pop", "setdefault"}:
                     call = self.parents.get(parent)
                     if isinstance(call, ast.Call) and call.func is parent:
-                        continue
+                        top = self.parents.get(call)
+                        if parent.attr == "get" or isinstance(top, ast.Expr) and top.value is call:
+                            continue
                 return False
         return True
 
