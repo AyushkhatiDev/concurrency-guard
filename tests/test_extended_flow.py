@@ -394,3 +394,11 @@ def test_enumerated() -> None:
         for i, fn in enumerate([safe,asyncio.run],5): pass
         fn(work())
         """) == {'CG-037'}
+
+
+def test_zip_registration() -> None:
+    assert findings("""
+        d={}
+        for k, fn in zip(["go","stay"], [asyncio.run]): d[k]=fn
+        d["go"](work())
+        """) == {'CG-037'}

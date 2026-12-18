@@ -292,6 +292,12 @@ class Analysis:
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
                                     for i, v in enumerate(source.args[0].elts, start)]
+                    if (api in {"zip", "builtins.zip"} and len(source.args) == 2
+                            and isinstance(source.args[0], (ast.List, ast.Tuple))
+                            and isinstance(source.args[1], (ast.List, ast.Tuple))
+                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= MAX_ITERATIONS):
+                        return [{left: self.resolve(a, state), right: self.resolve(b, state)}
+                                for a, b in zip(source.args[0].elts, source.args[1].elts)]
         sequence = static_range(stmt.iter, self.names)
         if sequence is not None and isinstance(stmt.target, ast.Name):
             if sequence[MAX_ITERATIONS:] == range(0) and not any(
