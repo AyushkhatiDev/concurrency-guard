@@ -298,3 +298,12 @@ def test_async_aware_hooks() -> None:
         async def fn(response): pass
         httpx.AsyncClient(event_hooks={"response":[fn]})
         """) == set()
+
+
+def test_shadowed_listener() -> None:
+    assert findings("""
+        from sqlalchemy import event
+        async def fn(): pass
+        event=provider
+        event.listen(obj,"go",fn)
+        """) == set()
