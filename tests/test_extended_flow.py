@@ -33,3 +33,9 @@ def test_range_reverse() -> None:
         for i in range(40, -1, -1): pass
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_range_empty() -> None:
+    assert findings("""
+        for i in range(0): asyncio.run(work())
+        """) == set()
