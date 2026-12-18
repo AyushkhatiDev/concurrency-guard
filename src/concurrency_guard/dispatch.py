@@ -78,7 +78,10 @@ def merge(a: State, b: State) -> State:
         result.values[name] = a.values.get(name, UNKNOWN) | b.values.get(name, UNKNOWN)
     for name in a.excluded.keys() & b.excluded.keys():
         result.excluded[name] = a.excluded[name] & b.excluded[name]
-    result.tables = {k: v for k, v in a.tables.items() if b.tables.get(k) == v}
+    for name in a.tables.keys() & b.tables.keys():
+        left, right = a.tables[name], b.tables[name]
+        if left.keys() == right.keys():
+            result.tables[name] = {key: left[key] | right[key] for key in left}
     return result
 
 

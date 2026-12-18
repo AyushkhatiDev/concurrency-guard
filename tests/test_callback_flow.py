@@ -172,3 +172,11 @@ def test_escape() -> None:
         configure(d)
         d["go"](work())
         """) == set()
+
+
+def test_branch_targets() -> None:
+    assert findings("""
+        d={"go":safe}
+        if flag: d["go"]=asyncio.run
+        d["go"](work())
+        """, review=True) == {'CG-038'}
