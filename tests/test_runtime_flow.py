@@ -113,3 +113,12 @@ def test_index_set() -> None:
             if i in {4999,9999}: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_negative_membership() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(-2,2):
+            if i not in (-2,-1,0,1): key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
