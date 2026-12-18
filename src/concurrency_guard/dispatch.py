@@ -304,6 +304,11 @@ class Analysis:
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = static_range(stmt.iter, self.names)
+        if (sequence is not None and isinstance(stmt.target, ast.Name)
+                and all(isinstance(s, ast.Pass) for s in stmt.body)):
+            if sequence == range(0):
+                return []
+            return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
             if sequence[MAX_ITERATIONS:] == range(0) and not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)

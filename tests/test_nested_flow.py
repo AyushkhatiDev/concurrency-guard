@@ -37,3 +37,10 @@ def test_empty_outer() -> None:
 def test_discard_over_budget_prefix() -> None:
     body = 'for k in ["run","sleep"]:\n    for n in range(2500): getattr(asyncio,k)(work())'
     assert not findings(body)
+
+
+def test_large_range() -> None:
+    assert findings("""
+        for i in range(1000000000,-1,-1): pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
