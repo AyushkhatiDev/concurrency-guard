@@ -688,6 +688,11 @@ class Analysis:
                 if imported is None:
                     return None
                 _, path, name = imported
+                if isinstance(call.func, ast.Attribute):
+                    imports = self.graph.imports_by_file.get(Path(self.filename).resolve(), {})
+                    if imports.get(name.split(".")[0]) != (path, "*"):
+                        return None
+                    name = call.func.attr
                 if path not in self.graph.module_trees:
                     return None
                 module = self.graph.module_trees[path]
