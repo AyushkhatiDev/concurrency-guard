@@ -91,3 +91,11 @@ def test_unknown_write() -> None:
         d[key]=safe
         d["go"](work())
         """) == set()
+
+
+def test_prior_launch() -> None:
+    assert findings("""
+        d={"a":asyncio.create_task}
+        d["a"](work())
+        d["a"]=safe
+        """) == {'CG-026'}
