@@ -138,7 +138,7 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,096 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 32,768 expression steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Check callbacks and registration loops in v4.10.0
 
@@ -156,7 +156,7 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 256 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 256-iteration budget. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 4,096 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 4,096-iteration budget, counting both outer and inner steps. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
 ### Check third-party callback contracts in v4.11.0
 
