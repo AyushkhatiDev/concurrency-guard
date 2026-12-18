@@ -156,3 +156,12 @@ def test_captured_shadow() -> None:
         install(d)
         d["go"](work())
         """) == set()
+
+
+def test_helper_replaces_unsafe() -> None:
+    assert findings("""
+        def install(routes): routes["go"]=safe
+        d={"go":asyncio.run}
+        install(d)
+        d["go"](work())
+        """) == set()
