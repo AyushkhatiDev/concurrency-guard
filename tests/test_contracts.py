@@ -5,7 +5,7 @@ import pytest
 
 from concurrency_guard.config import CGuardConfig, parse_toml_config
 from concurrency_guard.sarif import findings_to_sarif
-from concurrency_guard.scanner.ast_rules import scan_source_code
+from concurrency_guard.scanner.ast_rules import scan_file, scan_source_code
 
 
 @pytest.mark.parametrize(("position", "call"), [(1, 'sdk.bind("go", fn)'), ("handler", "sdk.bind(handler=fn)")])
@@ -35,3 +35,9 @@ def test_hook_codeflow() -> None:
     result, = findings_to_sarif([finding])["runs"][0]["results"]
     assert result["ruleId"] == "CG-041"
     assert len(result["codeFlows"][0]["threadFlows"][0]["locations"]) == 2
+
+
+def test_ignored_hook(tmp_path: Path) -> None:
+    path = tmp_path / "hooks.py"
+    path.write_text("import atexit\nasync def done(): pass\natexit.register(done)  # cguard: ignore[CG-041]\n")
+    assert not scan_file(path)
