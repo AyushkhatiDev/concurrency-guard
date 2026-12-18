@@ -76,3 +76,12 @@ def test_nested_million_final_safe() -> None:
             for j in range(1000): key="sleep"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_disjunctive_last() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(5):
+            if i==4 or i==10: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

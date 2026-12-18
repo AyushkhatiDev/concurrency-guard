@@ -58,6 +58,15 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         for part in test.values:
             narrow(part, state, truth)
         return
+    if isinstance(test, ast.BoolOp):
+        # A disjunction of impossible alternatives cannot be taken.
+        for part in test.values:
+            branch = state.copy()
+            narrow(part, branch, truth)
+            if branch.reachable:
+                return
+        state.reachable = False
+        return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
