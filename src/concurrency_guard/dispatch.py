@@ -316,9 +316,7 @@ class Analysis:
                 state = self.block(stmt.body, state)
                 continue
             if isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
-                for child in ast.walk(stmt):
-                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
-                        self.forget(state, child.id)
+                self.invalidate_writes(stmt, state)
                 attempt = cast(ast.Try, stmt)
                 self.block(attempt.body, state.copy())
                 for handler in attempt.handlers:
@@ -351,9 +349,15 @@ class Analysis:
                     state = self.block(stmt.orelse, state)
                     continue
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
-                for child in ast.walk(stmt):
-                    if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
-                        self.forget(state, child.id)
+                if isinstance(stmt, ast.While) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
+                    state = self.block(stmt.orelse, state)
+                    continue
+                self.invalidate_writes(stmt, state)
+                inner = state.copy()
+                if isinstance(stmt, ast.While):
+                    narrow(stmt.test, inner, True)
+                self.block(stmt.body, inner)
+                self.block(stmt.orelse, state.copy())
                 continue
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 self.mutate(stmt.value, state)
@@ -463,6 +467,16 @@ class Analysis:
                         and self.sources[part.id].lineno <= call.lineno):
                     self.evidence[call] = self.sources[part.id]
                     break
+
+    def invalidate_writes(self, stmt: ast.stmt, state: State) -> None:
+        for child in ast.walk(stmt):
+            if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                self.forget(state, child.id)
+            if isinstance(child, ast.Subscript) and isinstance(child.ctx, (ast.Store, ast.Del)):
+                if isinstance(child.value, ast.Name):
+                    state.tables.pop(child.value.id, None)
+            if isinstance(child, ast.Attribute) and child.attr != "get" and isinstance(child.value, ast.Name):
+                state.tables.pop(child.value.id, None)
 
     def mutate(self, call: ast.Call, state: State) -> None:
         method = call.func

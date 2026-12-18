@@ -259,3 +259,10 @@ def test_pre_eval() -> None:
         for key in ["sleep", key]: pass
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_unknown_guard() -> None:
+    assert findings("""
+        for key in items:
+            if key=="run": getattr(asyncio,key)(work())
+        """) == {'CG-037'}
