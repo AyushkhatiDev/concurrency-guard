@@ -321,3 +321,11 @@ def test_branch_choice() -> None:
         else: cb=safe
         atexit.register(cb)
         """, review=True) == {'CG-042'}
+
+
+def test_default_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(close if flag else safe)
+        """) == set()
