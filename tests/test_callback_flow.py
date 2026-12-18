@@ -107,3 +107,11 @@ def test_deletion() -> None:
         del d["go"]
         d.get("go",asyncio.run)(work())
         """) == {'CG-037'}
+
+
+def test_clear() -> None:
+    assert findings("""
+        d={"a":safe}
+        d.clear()
+        d.get("a",asyncio.run)(work())
+        """) == {'CG-037'}

@@ -322,6 +322,8 @@ class Analysis:
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                         self.forget(state, child.id)
                 continue
+            if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                self.mutate(stmt.value, state)
             if isinstance(stmt, ast.Delete):
                 for deleted in stmt.targets:
                     if isinstance(deleted, ast.Subscript) and isinstance(deleted.value, ast.Name):
@@ -414,6 +416,19 @@ class Analysis:
                     self.evidence[call] = self.sources[part.id]
                     break
 
+    def mutate(self, call: ast.Call, state: State) -> None:
+        method = call.func
+        if not isinstance(method, ast.Attribute) or not isinstance(method.value, ast.Name):
+            return
+        name = method.value.id
+        if name not in state.tables or method.attr == "get":
+            return
+        table = state.tables[name]
+        if method.attr == "clear" and not call.args and not call.keywords:
+            table.clear()
+            return
+        state.tables.pop(name)
+
     def label(self, expr: ast.expr, state: State) -> str | None:
         keys = self.resolve(expr, state)
         if len(keys) == 1 and next(iter(keys)).startswith(PREFIX):
@@ -432,10 +447,12 @@ class Analysis:
                     ):
                         return False
                     continue
-                if isinstance(parent, ast.Attribute) and parent.attr == "get":
+                if isinstance(parent, ast.Attribute) and parent.attr in {"get", "clear"}:
                     call = self.parents.get(parent)
                     if isinstance(call, ast.Call) and call.func is parent:
-                        continue
+                        top = self.parents.get(call)
+                        if parent.attr == "get" or isinstance(top, ast.Expr) and top.value is call:
+                            continue
                 return False
         return True
 
