@@ -195,3 +195,11 @@ def test_unsupported_writer_suffix() -> None:
         install(d)
         d["go"](work())
         """) == set()
+
+
+def test_opaque_review_no_risky_target() -> None:
+    assert findings("""
+        d={"go":safe}
+        external(d)
+        d["go"](work())
+        """) == set()
