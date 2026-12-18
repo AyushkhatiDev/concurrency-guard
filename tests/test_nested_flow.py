@@ -329,3 +329,15 @@ def test_default_choice() -> None:
         async def close(): pass
         atexit.register(close if flag else safe)
         """) == set()
+
+
+def test_safe_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        cb=close if flag else safe
+        cb=safe
+        atexit.register(cb)
+        atexit.register(close if False else safe)
+        atexit.register({"a":close,**hooks}[key])
+        """, review=True) == set()
