@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import integer, static_range
+from concurrency_guard.iterations import empty_builtin, integer, static_range
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -455,7 +455,8 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
-            if isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys:
+            if isinstance(stmt, ast.For) and (empty_builtin(stmt.iter, self.names) or (
+                    isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys)):
                 state = self.block(stmt.orelse, state)
                 continue
             if isinstance(stmt, ast.For):

@@ -80,3 +80,9 @@ def test_threshold() -> None:
             else: key="sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_empty_zip() -> None:
+    assert findings("""
+        for item in zip([],things): asyncio.run(work())
+        """) == set()
