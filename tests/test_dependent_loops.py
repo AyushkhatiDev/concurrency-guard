@@ -33,3 +33,10 @@ def test_even_swap() -> None:
         for i in range(6): key,other=other,key
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_repeat_target() -> None:
+    assert findings("""
+        key,key="sleep","run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
