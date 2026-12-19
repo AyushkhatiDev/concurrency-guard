@@ -278,3 +278,13 @@ def test_periodic_skip() -> None:
             if i==6: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_continue_else() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(3):
+            if i>=0: continue
+        else: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
