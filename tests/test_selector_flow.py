@@ -14,3 +14,9 @@ def test_empty_start() -> None:
     assert findings("""
         for i,x in enumerate([],start=3): asyncio.run(work())
         """) == set()
+
+
+def test_empty_slice() -> None:
+    assert findings("""
+        for i in range(10)[3:2]: asyncio.run(work())
+        """) == set()

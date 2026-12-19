@@ -21,6 +21,13 @@ def integer(node: ast.expr) -> int | None:
 
 
 def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
+    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice) and isinstance(expr.value, ast.Call):
+        base = static_range(expr.value, names)
+        limits = (expr.slice.lower, expr.slice.upper, expr.slice.step)
+        if base is None or any(n is not None and integer(n) is None for n in limits):
+            return None
+        bounds = slice(*(integer(n) if n is not None else None for n in limits))
+        return base[bounds] if bounds.step != 0 else None
     if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
             or names.get(expr.func.id, expr.func.id) not in {"range", "builtins.range"}
             or expr.keywords or not 1 <= len(expr.args) <= 3):
@@ -33,6 +40,8 @@ def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
 
 def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     """Only use definite zero-trip builtins with no dynamic arguments."""
+    if isinstance(expr, ast.Subscript):
+        return static_range(expr, names) == range(0)
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
         return False
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
