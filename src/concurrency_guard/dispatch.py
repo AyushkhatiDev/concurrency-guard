@@ -16,6 +16,7 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
+from concurrency_guard.loop_values import number
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -227,6 +228,8 @@ class Analysis:
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
+        if isinstance(expr, ast.BinOp) and (computed := number(expr, state.values)) is not None:
+            return self.samples([computed])
         if isinstance(expr, ast.UnaryOp) and (signed := integer(expr)) is not None:
             return self.samples([signed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):

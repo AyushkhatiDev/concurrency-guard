@@ -40,3 +40,11 @@ def test_repeat_target() -> None:
         key,key="sleep","run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_computed_slot() -> None:
+    assert findings("""
+        i=4
+        j=i-3
+        [safe,asyncio.run][j](work())
+        """) == {'CG-037'}
