@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import empty_builtin, guard_indices, integer, repeats_fixed_writes, static_range
+from concurrency_guard.iterations import (
+    empty_builtin,
+    guard_indices,
+    integer,
+    repeats_fixed_writes,
+    static_range,
+)
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -402,6 +408,7 @@ class Analysis:
                 return []
             return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
+            # Guard summaries visit representative indices in execution order.
             indices = guard_indices(stmt, sequence, self.names)
             if indices is not None:
                 return [{stmt.target.id: self.samples([index])} for index in indices]
