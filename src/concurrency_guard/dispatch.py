@@ -16,7 +16,7 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
-from concurrency_guard.loop_values import compare, leading_control, number
+from concurrency_guard.loop_values import compare, leading_control, number, scalar
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -396,7 +396,7 @@ class Analysis:
             if value is None and self.review and self.examples:
                 example = self.example(arg)
                 if example:
-                    value = number(ast.Name(id="sample", ctx=ast.Load()), {"sample": example})
+                    value = scalar(example)
             if value is None:
                 return None
             bounds.append(value)

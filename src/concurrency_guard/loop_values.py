@@ -18,17 +18,20 @@ OPS: dict[type[ast.operator], Callable[[int, int], int]] = {
 }
 
 
+def scalar(choices: frozenset[str] | None) -> int | None:
+    if not choices or len(choices) != 1:
+        return None
+    value = next(iter(choices))
+    if value.startswith("scalar:") and len(value) <= 164 and value[7:].removeprefix("-").isdigit():
+        return int(value[7:])
+    return None
+
+
 def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
     if depth > 8:
         return None
     if isinstance(expr, ast.Name):
-        choices = values.get(expr.id)
-        if not choices or len(choices) != 1:
-            return None
-        value = next(iter(choices))
-        if value.startswith("scalar:") and len(value) <= 164 and value[7:].removeprefix("-").isdigit():
-            return int(value[7:])
-        return None
+        return scalar(values.get(expr.id))
     if isinstance(expr, ast.BinOp):
         op = OPS.get(type(expr.op))
         if op is None:
