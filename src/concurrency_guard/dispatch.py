@@ -1038,7 +1038,8 @@ class Analysis:
             if isinstance(target, ast.Name):
                 name = ".".join([target.id, *reversed(parts)])
                 for result in self.examples["returns"]:
-                    if result["line"] == expr.lineno and result["call"] == name:
+                    if (result["line"] == expr.lineno and result["call"] == name
+                            and result.get("column", expr.col_offset + 1) == expr.col_offset + 1):
                         return self.samples(result["values"])
         if isinstance(expr, ast.Name):
             for item in self.examples.get("locals", []):

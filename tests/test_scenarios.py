@@ -124,3 +124,10 @@ def test_unrelated_returns_preserve_dispatch_attribution(tmp_path: Path) -> None
     source = "class Worker:\n    async def run(self,i):\n        [asyncio.run,safe][i](work())"
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert [f.rule_id for f in results] == ["CG-038"]
+
+
+@pytest.mark.parametrize("column", [0, -1, True, "2", None, 2.5])
+def test_bad_return_column(tmp_path: Path, column: object) -> None:
+    row = {"line": 3, "column": column, "call": "vendor.pick", "values": ["run"]}
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[row]), tmp_path)

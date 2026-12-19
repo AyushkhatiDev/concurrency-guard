@@ -29,6 +29,12 @@ def _values(values: Any) -> None:
         raise ValueError(INVALID)
 
 
+def _site(item: dict[str, Any], fields: set[str]) -> bool:
+    column = item.get("column", 1)
+    return (set(item) - {"column"} == fields and type(column) is int and column > 0
+            and type(item["line"]) is int and item["line"] > 0)
+
+
 def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
     try:
         with path.open("rb") as stream:
@@ -79,8 +85,7 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
                 raise ValueError(INVALID)
             calls = set()
             for result_item in returns:
-                if (not isinstance(result_item, dict) or set(result_item) != {"call", "line", "values"}
-                        or type(result_item["line"]) is not int or result_item["line"] < 1
+                if (not isinstance(result_item, dict) or not _site(result_item, {"call", "line", "values"})
                         or not isinstance(result_item["call"], str) or len(result_item["call"]) > 128
                         or not all(part.isidentifier() for part in result_item["call"].split("."))):
                     raise ValueError(INVALID)
