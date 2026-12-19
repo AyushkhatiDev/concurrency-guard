@@ -78,3 +78,20 @@ def leading_control(stmt: ast.For) -> ast.If | None:
     if any(isinstance(child, (ast.Break, ast.Continue)) for s in stmt.body[1:] for child in ast.walk(s)):
         return None
     return guard
+
+
+def counter_update(stmt: ast.For, span: range, values: Bindings) -> tuple[str, int] | None:
+    """Summarize a single additive recurrence over exact built-in integers."""
+    if not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1 or span == range(0):
+        return None
+    update = stmt.body[0]
+    if (not isinstance(update, ast.AugAssign) or not isinstance(update.target, ast.Name)
+            or not isinstance(update.op, ast.Add) or update.target.id == stmt.target.id):
+        return None
+    start = scalar(values.get(update.target.id))
+    delta = integer(update.value)
+    if start is None or delta is None:
+        return None
+    count = (span[-1] - span[0]) // span.step + 1
+    result = start + delta * count
+    return (update.target.id, result) if result.bit_length() <= 512 else None

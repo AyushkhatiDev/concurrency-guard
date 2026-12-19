@@ -325,3 +325,12 @@ def test_parity() -> None:
             if i%2: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_billion_counter() -> None:
+    assert findings("""
+        n=2
+        for i in range(1000000000): n+=3
+        key="run" if n==3000000002 else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
