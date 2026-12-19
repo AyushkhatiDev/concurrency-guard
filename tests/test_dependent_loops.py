@@ -222,3 +222,11 @@ def test_carried_sum() -> None:
         for i in range(5): total+=i
         [asyncio.run,safe][total%2](work())
         """) == {'CG-037'}
+
+
+def test_unknown_counter() -> None:
+    assert findings("""
+        i=0
+        i+=vendor()
+        [asyncio.run,safe][i](work())
+        """) == set()
