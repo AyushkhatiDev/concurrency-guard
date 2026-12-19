@@ -1043,7 +1043,8 @@ class Analysis:
                         return self.samples(result["values"])
         if isinstance(expr, ast.Name):
             for item in self.examples.get("locals", []):
-                if item["line"] == expr.lineno and item["name"] == expr.id:
+                if (item["line"] == expr.lineno and item["name"] == expr.id
+                        and item.get("column", expr.col_offset + 1) == expr.col_offset + 1):
                     return self.samples(item["values"])
         section, key = "", None
         if isinstance(expr, ast.Call) and expr.args:

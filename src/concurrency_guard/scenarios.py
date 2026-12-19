@@ -83,15 +83,13 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             locations = entry.get("locals", [])
             if not isinstance(locations, list):
                 raise TypeError(INVALID)
-            seen = set()
+            seen = _Sites()
             for item in locations:
-                if (not isinstance(item, dict) or set(item) != {"name", "line", "values"}
-                        or type(item["line"]) is not int or item["line"] < 1
-                        or not isinstance(item["name"], str) or not item["name"].isidentifier()
-                        or (item["line"], item["name"]) in seen):
+                if (not isinstance(item, dict) or not _site(item, {"name", "line", "values"})
+                        or not isinstance(item["name"], str) or not item["name"].isidentifier()):
                     raise ValueError(INVALID)
                 _values(item["values"])
-                seen.add((item["line"], item["name"]))
+                seen.record((item["line"], item["name"]), item)
             returns = entry.get("returns", [])
             if not isinstance(returns, list) or len(returns) > 128:
                 raise ValueError(INVALID)

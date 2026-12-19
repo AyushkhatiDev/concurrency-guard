@@ -151,3 +151,14 @@ def test_overlapping_return_sites(tmp_path: Path, reverse: bool) -> None:
     sites = [entry, {**entry, "column": 7}]
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, returns=sites[::-1] if reverse else sites), tmp_path)
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+def test_local_column_utf8(tmp_path: Path, offset: int) -> None:
+    line = '        label="é"; getattr(asyncio,key)(work())'
+    item = {"name": "key", "line": 3, "column": line.encode().index(b"key") + 1 + offset, "values": ["run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, locals=[item]), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n{line}"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert bool(results) == (offset == 0)
