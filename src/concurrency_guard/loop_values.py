@@ -55,3 +55,21 @@ def compare(test: ast.Compare, values: Bindings) -> bool | None:
     left = number(test.left, values)
     right = number(test.comparators[0], values)
     return None if left is None or right is None else op(left, right)
+
+
+def leading_control(stmt: ast.For) -> ast.If | None:
+    """Accept only a single leading index guard with a known comparison."""
+    if not isinstance(stmt.target, ast.Name) or not stmt.body or not isinstance(stmt.body[0], ast.If):
+        return None
+    guard = stmt.body[0]
+    test = guard.test
+    if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], ast.Break)
+            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS
+            or integer(test.comparators[0]) is None):
+        return None
+    index = test.left
+    if not isinstance(index, ast.Name) or index.id != stmt.target.id:
+        return None
+    if any(isinstance(child, (ast.Break, ast.Continue)) for s in stmt.body[1:] for child in ast.walk(s)):
+        return None
+    return guard

@@ -16,7 +16,7 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
-from concurrency_guard.loop_values import compare, number
+from concurrency_guard.loop_values import compare, leading_control, number
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -464,7 +464,7 @@ class Analysis:
             if sequence[MAX_ITERATIONS - self.iterations:] != range(0):
                 self.limit()
                 return []
-            if not any(
+            if leading_control(stmt) is not None or not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):
                 slot = stmt.target.id
@@ -489,6 +489,8 @@ class Analysis:
         return rows
 
     def iterate(self, stmt: ast.For, rows: Iterable[dict[str, Values]], state: State) -> State:
+        control = leading_control(stmt) if self.span(stmt.iter, state) is not None else None
+        body = stmt.body[1:] if control else stmt.body
         for row in rows:
             if self.iterations >= MAX_ITERATIONS:
                 self.limit()
@@ -497,7 +499,9 @@ class Analysis:
             for key, value in row.items():
                 self.forget(state, key)
                 state.values[key] = value
-            state = self.block(stmt.body, state)
+            if control is not None and isinstance(control.test, ast.Compare) and compare(control.test, state.values):
+                return state
+            state = self.block(body, state)
             if not state.reachable or self.limited:
                 break
         if self.limited:
