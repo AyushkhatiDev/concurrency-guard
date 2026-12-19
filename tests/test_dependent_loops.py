@@ -250,3 +250,11 @@ def test_exhausted_else() -> None:
         else: key="sleep"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_break_index() -> None:
+    assert findings("""
+        for i in range(100):
+            if i==1: break
+        [safe,asyncio.run][i](work())
+        """) == {'CG-037'}
