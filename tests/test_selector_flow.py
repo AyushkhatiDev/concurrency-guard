@@ -224,3 +224,11 @@ def test_conditional_registry() -> None:
         async def close(): pass
         atexit.register(({"x":safe} if flag else {"x":close})[key])
         """, review=True) == {'CG-042'}
+
+
+def test_dead_registry() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(({"x":safe} if True else {"x":close})[key])
+        """, review=True) == set()
