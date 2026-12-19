@@ -81,3 +81,27 @@ def repeats_fixed_writes(body: list[ast.stmt], names: dict[str, str], depth: int
             continue
         return False
     return True
+
+
+def guard_indices(stmt: ast.For, span: range, names: dict[str, str]) -> list[int] | None:
+    """Represent all reachable arms of one index test in final-write order."""
+    if not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1 or not isinstance(stmt.body[0], ast.If):
+        return None
+    branch = stmt.body[0]
+    test = branch.test
+    if (not isinstance(test, ast.Compare) or len(test.ops) != 1
+            or not isinstance(test.left, ast.Name) or test.left.id != stmt.target.id
+            or not isinstance(test.ops[0], ast.Eq)
+            or not repeats_fixed_writes(branch.body + branch.orelse, names)):
+        return None
+    bound = integer(test.comparators[0])
+    if bound is None:
+        return None
+    if span == range(0):
+        return []
+    indices = [span[0]]
+    if bound in span and bound not in {span[0], span[-1]}:
+        indices.append(bound)
+    if span[0] != span[-1]:
+        indices.append(span[-1])
+    return indices

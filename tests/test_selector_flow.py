@@ -94,3 +94,12 @@ def test_long_reverse() -> None:
             if i==0: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_billion_guard() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1000000000):
+            if i==123456789: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
