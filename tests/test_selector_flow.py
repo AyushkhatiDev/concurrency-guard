@@ -67,3 +67,12 @@ def test_safe_nested_last_write() -> None:
                 if i==199 and j==199: key="sleep"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_enumerate_offset() -> None:
+    assert findings("""
+        key="sleep"
+        for i,x in enumerate(range(17000), start=-2):
+            if i==16997: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -346,8 +346,12 @@ class Analysis:
         return frozenset().union(*matches) if matches else UNKNOWN
 
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
-        if isinstance(stmt.iter, ast.Call) and not stmt.iter.keywords and isinstance(stmt.iter.func, ast.Name):
-            source = stmt.iter
+        source = stmt.iter
+        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
+                and qualified(source.func, self.names) in {"enumerate", "builtins.enumerate"}
+                and len(source.keywords) == len(source.args) == 1 and source.keywords[0].arg == "start"):
+            source = ast.Call(func=source.func, args=[*source.args, source.keywords[0].value], keywords=[])
+        if isinstance(source, ast.Call) and not source.keywords and isinstance(source.func, ast.Name):
             api = qualified(source.func, self.names)
             if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
                 if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
@@ -359,8 +363,8 @@ class Analysis:
                         span = static_range(source.args[0], self.names)
                         start_index = integer(source.args[1]) if len(source.args) == 2 else 0
                         if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
-                            return [{left: self.samples([i]), right: self.samples([x])}
-                                    for i, x in enumerate(span, start_index)]
+                            return ({left: self.samples([i]), right: self.samples([x])}
+                                    for i, x in enumerate(span, start_index))
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
