@@ -197,3 +197,17 @@ def test_return_bound(tmp_path: Path, size: object, expected: list[str]) -> None
         getattr(asyncio,key)(work())"""
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert [f.rule_id for f in results] == expected
+
+
+@pytest.mark.parametrize(("size", "expected"), [(6, ["CG-039"]), (3, [])])
+def test_request_loop_size(tmp_path: Path, size: int, expected: list[str]) -> None:
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, request={"count": [size]}), tmp_path))
+    source = """class Worker:
+    async def run(self):
+        key="sleep"
+        for i in range(request.count):
+            if i==4: key="run"
+        getattr(asyncio,key)(work())"""
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == expected
