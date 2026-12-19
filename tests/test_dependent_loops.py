@@ -298,3 +298,12 @@ def test_early_billion() -> None:
             key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_truthy_index() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(2):
+            if i: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
