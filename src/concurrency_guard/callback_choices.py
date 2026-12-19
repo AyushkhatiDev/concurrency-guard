@@ -72,6 +72,15 @@ def possible_handler(
     value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
     prior: ast.stmt | None, current: ast.stmt, bindings: dict[str, str],
 ) -> ast.AsyncFunctionDef | None:
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "get"
+            and isinstance(value.func.value, ast.Name) and prior is not None
+            and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
+            and current.value.args and current.value.args[0] is value
+            and all(isinstance(arg, (ast.Name, ast.Constant)) for arg in value.args)):
+        registry = assignment(prior, value.func.value.id)
+        if isinstance(registry, ast.Dict):
+            lookup = ast.Attribute(value=registry, attr="get", ctx=ast.Load())
+            value = ast.Call(func=lookup, args=value.args, keywords=value.keywords)
     if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and prior is not None
             and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
             and current.value.args and current.value.args[0] is value and isinstance(value.slice, ast.Name)):

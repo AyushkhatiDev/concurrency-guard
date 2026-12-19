@@ -175,3 +175,12 @@ def test_guard_rejects_carried_state() -> None:
             if i==5: key=unknown()
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_saved_get() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        d={"x":close}
+        atexit.register(d.get(key,safe))
+        """, review=True) == {'CG-042'}
