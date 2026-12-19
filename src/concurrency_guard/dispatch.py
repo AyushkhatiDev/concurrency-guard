@@ -158,6 +158,12 @@ class Analysis:
     sources: dict[str, ast.stmt] = field(default_factory=dict)
     evidence: dict[ast.Call, ast.stmt] = field(default_factory=dict)
 
+    local_sites: dict[tuple[int, str, int | None], Values] = field(default_factory=dict, init=False)
+
+    def __post_init__(self) -> None:
+        for item in self.examples.get("locals", []):
+            self.local_sites[item["line"], item["name"], item.get("column")] = self.samples(item["values"])
+
     def seed(self) -> State:
         state = State()
         args = self.function.args
@@ -1042,11 +1048,9 @@ class Analysis:
                     if (result["line"] == expr.lineno and result["call"] == name
                             and result.get("column", expr.col_offset + 1) == expr.col_offset + 1):
                         return self.samples(result["values"])
-        if isinstance(expr, ast.Name):
-            for item in self.examples.get("locals", []):
-                if (item["line"] == expr.lineno and item["name"] == expr.id
-                        and item.get("column", expr.col_offset + 1) == expr.col_offset + 1):
-                    return self.samples(item["values"])
+        if isinstance(expr, ast.Name) and self.local_sites:
+            return (self.local_sites.get((expr.lineno, expr.id, expr.col_offset + 1))
+                    or self.local_sites.get((expr.lineno, expr.id, None)))
         section, key = "", None
         if isinstance(expr, ast.Call) and expr.args:
             callee = qualified(expr.func, self.names)
