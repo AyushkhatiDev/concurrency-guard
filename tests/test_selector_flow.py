@@ -147,3 +147,12 @@ def test_guard_preserves_last_index() -> None:
             if i==45: key='run'
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_huge_reverse_compare() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1_000_000_000):
+            if 88888 == i: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
