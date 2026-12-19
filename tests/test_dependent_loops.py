@@ -138,3 +138,14 @@ def test_empty_inner() -> None:
             for j in range(i,i): key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_signed_bounds() -> None:
+    assert findings("""
+        key="sleep"
+        step=-2
+        for i in range(8):
+            for j in range(i+1,i-3,step):
+                if j==8: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
