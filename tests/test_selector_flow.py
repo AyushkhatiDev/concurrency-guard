@@ -39,3 +39,11 @@ def test_empty_strict_zip() -> None:
     assert findings("""
         for i,j in zip([],[],strict=True): asyncio.run(work())
         """) == set()
+
+
+def test_early_return() -> None:
+    assert findings("""
+        for i in range(15000):
+            if i==0: return
+        getattr(asyncio,key)(work())
+        """) == set()

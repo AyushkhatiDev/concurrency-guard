@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union, cast
@@ -344,7 +345,7 @@ class Analysis:
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
 
-    def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
+    def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         if isinstance(stmt.iter, ast.Call) and not stmt.iter.keywords and isinstance(stmt.iter.func, ast.Name):
             source = stmt.iter
             api = qualified(source.func, self.names)
@@ -402,7 +403,8 @@ class Analysis:
             if not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):
-                return [{stmt.target.id: frozenset({f"scalar:{i}"})} for i in sequence]
+                slot = stmt.target.id
+                return ({slot: self.samples([i])} for i in sequence)
             return None
         if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
             return None
@@ -422,12 +424,12 @@ class Analysis:
             rows.append({name: self.resolve(value, state) for name, value in zip(slots, row.elts)})
         return rows
 
-    def iterate(self, stmt: ast.For, rows: list[dict[str, Values]], state: State) -> State:
-        if self.iterations + len(rows) > MAX_ITERATIONS:
-            self.limit()
-            return state
-        self.iterations += len(rows)
+    def iterate(self, stmt: ast.For, rows: Iterable[dict[str, Values]], state: State) -> State:
         for row in rows:
+            if self.iterations >= MAX_ITERATIONS:
+                self.limit()
+                break
+            self.iterations += 1
             for key, value in row.items():
                 self.forget(state, key)
                 state.values[key] = value
