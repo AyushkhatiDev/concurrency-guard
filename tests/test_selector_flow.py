@@ -27,3 +27,9 @@ def test_negative_slice_final_index() -> None:
         for i in range(100000)[::-1]: pass
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_dynamic_slice_does_not_assume_empty() -> None:
+    assert findings("""
+        for i in range(10)[key:]: asyncio.run(work())
+        """) == {'CG-037'}
