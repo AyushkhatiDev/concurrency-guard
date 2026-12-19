@@ -112,3 +112,12 @@ def test_odd_stride() -> None:
             if i==999999999: key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_excluded_index() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(99999999,-1,-1):
+            if i!=0: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

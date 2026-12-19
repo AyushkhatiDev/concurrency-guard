@@ -91,7 +91,7 @@ def guard_indices(stmt: ast.For, span: range, names: dict[str, str]) -> list[int
     test = branch.test
     if (not isinstance(test, ast.Compare) or len(test.ops) != 1
             or not isinstance(test.left, ast.Name) or test.left.id != stmt.target.id
-            or not isinstance(test.ops[0], ast.Eq)
+            or not isinstance(test.ops[0], (ast.Eq, ast.NotEq))
             or not repeats_fixed_writes(branch.body + branch.orelse, names)):
         return None
     bound = integer(test.comparators[0])
