@@ -232,3 +232,10 @@ def test_dead_registry() -> None:
         async def close(): pass
         atexit.register(({"x":safe} if True else {"x":close})[key])
         """, review=True) == set()
+
+
+def test_future_choice() -> None:
+    assert findings("""
+        async def close(f): pass
+        asyncio.Future().add_done_callback(close if flag else safe)
+        """, review=True) == {'CG-042'}
