@@ -84,3 +84,11 @@ def test_buckets() -> None:
             if i//3 == -3: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_zero_divisor_does_not_abort_scan() -> None:
+    assert findings("""
+        i=5
+        j=i%0
+        asyncio.run(work())
+        """) == {'CG-037'}
