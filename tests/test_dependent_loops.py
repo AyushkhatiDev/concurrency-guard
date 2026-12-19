@@ -343,3 +343,12 @@ def test_descending_counter() -> None:
         key="run" if n==0 else "sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_huge_index_sum() -> None:
+    assert findings("""
+        n=0
+        for i in range(1000000): n+=i
+        key="run" if n==499999500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -90,8 +90,14 @@ def counter_update(stmt: ast.For, span: range, values: Bindings) -> tuple[str, i
         return None
     start = scalar(values.get(update.target.id))
     delta = integer(update.value)
-    if start is None or delta is None:
+    if start is None:
         return None
     count = (span[-1] - span[0]) // span.step + 1
-    result = start + (delta if isinstance(update.op, ast.Add) else -delta) * count
+    if delta is not None:
+        change = delta * count
+    elif isinstance(update.value, ast.Name) and update.value.id == stmt.target.id:
+        change = (span[0] + span[-1]) * count // 2
+    else:
+        return None
+    result = start + (change if isinstance(update.op, ast.Add) else -change)
     return (update.target.id, result) if result.bit_length() <= 512 else None
