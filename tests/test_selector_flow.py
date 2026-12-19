@@ -200,3 +200,11 @@ def test_request_key() -> None:
         async def close(): pass
         atexit.register({"go":close}.get(request["action"],safe))
         """, review=True) == {'CG-042'}
+
+
+def test_union_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(({"a":safe}|{"b":close})[key])
+        """, review=True) == {'CG-042'}

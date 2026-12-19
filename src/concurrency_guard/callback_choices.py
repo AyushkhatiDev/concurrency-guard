@@ -52,6 +52,14 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
               and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
             pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
             pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.BinOp)
+              and isinstance(item.value.op, ast.BitOr) and isinstance(item.value.left, ast.Dict)
+              and isinstance(item.value.right, ast.Dict) and dynamic_key(item.slice)):
+            left, right = item.value.left, item.value.right
+            if len(left.keys) + len(right.keys) > 32:
+                return []
+            merged = ast.Dict(keys=left.keys + right.keys, values=left.values + right.values)
+            pending.append(ast.Subscript(value=merged, slice=item.slice, ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
               and dynamic_key(item.slice) and len(item.value.keys) <= 32):
             entries: dict[str, ast.expr] = {}
