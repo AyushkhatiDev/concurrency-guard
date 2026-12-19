@@ -33,9 +33,14 @@ def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
 
 def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     """Only use definite zero-trip builtins with no dynamic arguments."""
-    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name) or expr.keywords:
+    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
         return False
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
+    if expr.keywords and not (
+        name == "enumerate" and len(expr.args) == len(expr.keywords) == 1
+        and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
+    ):
+        return False
     if name == "range":
         return static_range(expr, names) == range(0)
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1
