@@ -103,3 +103,12 @@ def test_billion_guard() -> None:
             if i==123456789: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_odd_stride() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(0,1000000000,2):
+            if i==999999999: key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
