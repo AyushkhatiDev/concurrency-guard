@@ -149,3 +149,13 @@ def test_signed_bounds() -> None:
                 if j==8: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_enumerate_dynamic() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(4):
+            for j,v in enumerate(range(i),start=i):
+                if j==5: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
