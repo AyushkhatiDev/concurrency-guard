@@ -131,16 +131,16 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
     "config": {"worker.mode": ["run"]},
     "request": {"action": ["run"]},
     "cli": {"mode": ["run"]},
-    "returns": [{"call": "vendor.mode", "line": 39, "values": [" RUN ", "sleep"]}],
+    "returns": [{"call": "vendor.mode", "line": 39, "column": 19, "values": [" RUN ", "sleep"]}],
     "mutations": [{"name": "routes", "line": 40, "key": "go", "targets": ["asyncio.run"]}],
     "locals": [{"name": "handler", "line": 42, "values": ["run"]}]
   }]
 }
 ~~~
 
-Use *returns* to model a selector such as \`mode = (await vendor.mode()).strip().lower()\`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Repeated calls with the same spelling on one line share the examples. Only review findings use these values.
+Use *returns* to model a selector such as `mode = (await vendor.mode()).strip().lower()`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Use an optional **column** in *returns*, *locals*, or *mutations* to distinguish sites on the same line. Count UTF-8 bytes starting at 1 from the beginning of the line, including indentation. For a call, point to the first byte of the callee. For a local, point to the first byte of the variable name. Omit the column to cover all matching sites on that line. Avoid mixing line-wide and column-specific examples for the same site. Only review findings use these values.
 
-Use *mutations* when a call like \`configure(routes)\` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are \`asyncio.run\` and \`asyncio.create_task\`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
+Use *mutations* when a call like `configure(routes)` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are `asyncio.run` and `asyncio.create_task`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
@@ -177,7 +177,7 @@ def register(use_remote):
     atexit.register(callback)
 ~~~
 
-Run \`cguard scan . --review-dispatch\` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use \`--select-rule CG-042\` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It also follows choices through partial applications, inline dictionary lookups with defaults, and imported \`random.choice\` calls on literal sequences. It cannot determine every runtime choice or infer arbitrary third-party contracts.
+Run `cguard scan . --review-dispatch` to see CG-042 when a synchronous API could receive a local coroutine function. Review the definition and registration sites before changing scheduling. Use `--select-rule CG-042` to make this check blocking. The scanner considers conditional expressions, adjacent assignments and simple inline lists, tuples and string-key dictionaries. It also follows choices through partial applications, inline dictionary lookups with defaults, and imported `random.choice` calls on literal sequences. It cannot determine every runtime choice or infer arbitrary third-party contracts.
 
 ### Check third-party callback contracts
 
