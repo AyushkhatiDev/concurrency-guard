@@ -500,7 +500,9 @@ class Analysis:
                 self.forget(state, key)
                 state.values[key] = value
             if control is not None and isinstance(control.test, ast.Compare) and compare(control.test, state.values):
-                return state
+                if isinstance(control.body[0], ast.Break):
+                    return state
+                continue
             state = self.block(body, state)
             if not state.reachable or self.limited:
                 break

@@ -258,3 +258,13 @@ def test_break_index() -> None:
             if i==1: break
         [safe,asyncio.run][i](work())
         """) == {'CG-037'}
+
+
+def test_continue_index() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(6):
+            if i==5: continue
+            key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -63,7 +63,7 @@ def leading_control(stmt: ast.For) -> ast.If | None:
         return None
     guard = stmt.body[0]
     test = guard.test
-    if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], ast.Break)
+    if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], (ast.Break, ast.Continue))
             or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS
             or integer(test.comparators[0]) is None):
         return None
