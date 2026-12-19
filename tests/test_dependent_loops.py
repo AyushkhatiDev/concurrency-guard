@@ -288,3 +288,13 @@ def test_continue_else() -> None:
         else: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_early_billion() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1000000000):
+            if i==4: break
+            key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

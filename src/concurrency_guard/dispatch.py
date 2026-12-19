@@ -461,7 +461,7 @@ class Analysis:
             indices = guard_indices(stmt, sequence, self.names)
             if indices is not None:
                 return [{stmt.target.id: self.samples([index])} for index in indices]
-            if sequence[MAX_ITERATIONS - self.iterations:] != range(0):
+            if leading_control(stmt) is None and sequence[MAX_ITERATIONS - self.iterations:] != range(0):
                 self.limit()
                 return []
             if leading_control(stmt) is not None or not any(
