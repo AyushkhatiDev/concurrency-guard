@@ -9,6 +9,7 @@ from concurrency_guard.iterations import integer
 
 Bindings = dict[str, frozenset[str]]
 OPS: dict[type[ast.operator], Callable[[int, int], int]] = {
+    ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
     ast.Mult: operator.mul,
     ast.Add: operator.add,
@@ -33,7 +34,7 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
             return None
         left = number(expr.left, values, depth + 1)
         right = number(expr.right, values, depth + 1)
-        if left is None or right is None or (isinstance(expr.op, ast.Mod) and not right):
+        if left is None or right is None or (isinstance(expr.op, (ast.Mod, ast.FloorDiv)) and not right):
             return None
         result = op(left, right)
         return result if result.bit_length() <= 512 else None

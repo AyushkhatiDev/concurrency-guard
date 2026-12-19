@@ -75,3 +75,12 @@ def test_signed_modulo() -> None:
             if i % -3 == -2: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_buckets() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(-7,0):
+            if i//3 == -3: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
