@@ -156,3 +156,13 @@ def test_huge_reverse_compare() -> None:
             if 88888 == i: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_nested_guard_summary() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(1000000):
+                if j==750000: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

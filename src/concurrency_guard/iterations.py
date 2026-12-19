@@ -77,13 +77,16 @@ def repeats_fixed_writes(body: list[ast.stmt], names: dict[str, str], depth: int
                 and isinstance(stmt.value, ast.Constant)):
             continue
         if (isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name) and not stmt.orelse
-                and static_range(stmt.iter, names) is not None and repeats_fixed_writes(stmt.body, names, depth + 1)):
+                and static_range(stmt.iter, names) is not None and (
+                    repeats_fixed_writes(stmt.body, names, depth + 1)
+                    or guard_indices(stmt, range(1), names, depth + 1) is not None
+                )):
             continue
         return False
     return True
 
 
-def guard_indices(stmt: ast.For, span: range, names: dict[str, str]) -> list[int] | None:
+def guard_indices(stmt: ast.For, span: range, names: dict[str, str], depth: int = 0) -> list[int] | None:
     """Represent all reachable arms of one index test in final-write order."""
     if not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1 or not isinstance(stmt.body[0], ast.If):
         return None
@@ -91,7 +94,7 @@ def guard_indices(stmt: ast.For, span: range, names: dict[str, str]) -> list[int
     test = branch.test
     if (not isinstance(test, ast.Compare) or len(test.ops) != 1
             or not isinstance(test.ops[0], (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE))
-            or not repeats_fixed_writes(branch.body + branch.orelse, names)):
+            or not repeats_fixed_writes(branch.body + branch.orelse, names, depth + 1)):
         return None
     index, limit = test.left, test.comparators[0]
     if isinstance(limit, ast.Name):
