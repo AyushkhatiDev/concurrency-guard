@@ -227,6 +227,8 @@ class Analysis:
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
+        if isinstance(expr, ast.UnaryOp) and (signed := integer(expr)) is not None:
+            return self.samples([signed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
             if isinstance(expr.value, int) and expr.value.bit_length() > 512:
                 return UNKNOWN
