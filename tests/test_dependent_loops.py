@@ -409,3 +409,13 @@ def test_counter_summary_matches_python() -> None:
                     delta = {"n+=i": sum(span), "n-=i": -sum(span),
                              "n+=3": 3 * len(span), "n-=-2": 2 * len(span)}[update]
                     assert actual == ("n", 7 + delta)
+
+
+def test_negated_stride() -> None:
+    assert findings("""
+        step=2
+        n=0
+        for i in range(7,0,-step): n+=i
+        key="run" if n==16 else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

@@ -32,6 +32,11 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
         return None
     if isinstance(expr, ast.Name):
         return scalar(values.get(expr.id))
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.USub, ast.UAdd)):
+        operand = number(expr.operand, values, depth + 1)
+        if operand is None:
+            return None
+        return -operand if isinstance(expr.op, ast.USub) else operand
     if isinstance(expr, ast.BinOp):
         op = OPS.get(type(expr.op))
         if op is None:
