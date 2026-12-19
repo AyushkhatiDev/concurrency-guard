@@ -48,3 +48,12 @@ def test_computed_slot() -> None:
         j=i-3
         [safe,asyncio.run][j](work())
         """) == {'CG-037'}
+
+
+def test_index_compare() -> None:
+    assert findings("""
+        key="sleep"
+        for i,j in zip(range(4),range(3,-1,-1)):
+            if i>j: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

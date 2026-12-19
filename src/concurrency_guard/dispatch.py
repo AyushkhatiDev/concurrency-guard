@@ -16,7 +16,7 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
-from concurrency_guard.loop_values import number
+from concurrency_guard.loop_values import compare, number
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -82,6 +82,10 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         narrow(ast.BoolOp(op=ast.And(), values=terms), state, truth)
         return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return
+    result = compare(test, state.values)
+    if result is not None:
+        state.reachable &= result == truth
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
     if isinstance(right, ast.Name) and integer(left) is not None:

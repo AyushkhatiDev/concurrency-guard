@@ -36,3 +36,18 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
         result = op(left, right)
         return result if result.bit_length() <= 512 else None
     return integer(expr)
+
+
+COMPARISONS: dict[type[ast.cmpop], Callable[[int, int], bool]] = {
+    ast.Eq: operator.eq, ast.NotEq: operator.ne,
+    ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
+}
+
+
+def compare(test: ast.Compare, values: Bindings) -> bool | None:
+    op = COMPARISONS.get(type(test.ops[0]))
+    if op is None:
+        return None
+    left = number(test.left, values)
+    right = number(test.comparators[0], values)
+    return None if left is None or right is None else op(left, right)
