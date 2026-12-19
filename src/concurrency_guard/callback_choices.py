@@ -52,6 +52,13 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
               and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
             pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
             pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.IfExp)
+              and dynamic_key(item.slice) and isinstance(item.value.body, (ast.Dict, ast.Tuple, ast.List))
+              and isinstance(item.value.orelse, (ast.Dict, ast.Tuple, ast.List))):
+            branch = item.value
+            pending.append(ast.IfExp(test=branch.test,
+                                     body=ast.Subscript(value=branch.body, slice=item.slice, ctx=ast.Load()),
+                                     orelse=ast.Subscript(value=branch.orelse, slice=item.slice, ctx=ast.Load())))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.BinOp)
               and isinstance(item.value.op, ast.BitOr) and isinstance(item.value.left, ast.Dict)
               and isinstance(item.value.right, ast.Dict) and dynamic_key(item.slice)):

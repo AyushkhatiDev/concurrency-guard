@@ -216,3 +216,11 @@ def test_union_replaced() -> None:
         async def close(): pass
         atexit.register(({"a":close}|{"a":safe,"b":other})[key])
         """, review=True) == set()
+
+
+def test_conditional_registry() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register(({"x":safe} if flag else {"x":close})[key])
+        """, review=True) == {'CG-042'}
