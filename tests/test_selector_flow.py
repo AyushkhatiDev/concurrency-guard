@@ -262,3 +262,10 @@ def test_named_loop() -> None:
         async def close(): pass
         asyncio.get_running_loop().call_soon(callback=close if flag else safe)
         """, review=True) == {'CG-042'}
+
+
+def test_unknown_index() -> None:
+    assert findings("""
+        i=0 if flag else key
+        [asyncio.run,safe][i](work())
+        """) == set()

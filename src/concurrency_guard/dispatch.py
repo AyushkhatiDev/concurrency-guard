@@ -246,7 +246,7 @@ class Analysis:
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
-                    choices = []
+                    choices = [UNKNOWN] if "" in options else []
                     for index, element in enumerate(expr.value.elts):
                         if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
                             choices.append(self.resolve(element, state))
