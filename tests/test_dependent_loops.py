@@ -101,3 +101,12 @@ def test_mask() -> None:
             if i & 3 == 2: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_chained_offset() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(50):
+            if 4 < i+2 < 6: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
