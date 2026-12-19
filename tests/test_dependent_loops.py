@@ -207,3 +207,10 @@ def test_deep_safe() -> None:
                 if i+j==797: key="sleep"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_wrapped_index() -> None:
+    assert findings("""
+        i=9
+        [safe,asyncio.run][i%2](work())
+        """) == {'CG-037'}
