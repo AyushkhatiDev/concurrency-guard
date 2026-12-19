@@ -159,3 +159,13 @@ def test_enumerate_dynamic() -> None:
                 if j==5: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_zip_dynamic() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(4):
+            for j,k in zip(range(i),range(i,2*i)):
+                if j+k==7: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
