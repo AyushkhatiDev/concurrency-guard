@@ -182,3 +182,18 @@ def test_runtime_position(tmp_path: Path, slot: int, expected: list[str]) -> Non
     source = "class Worker:\n    async def run(self):\n        [safe,asyncio.run][await vendor.position()](work())"
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert [f.rule_id for f in results] == expected
+
+
+@pytest.mark.parametrize(("size", "expected"), [(4, ["CG-039"]), (0, []), (2, []), ("4", [])])
+def test_return_bound(tmp_path: Path, size: object, expected: list[str]) -> None:
+    entry = {"line": 4, "call": "vendor.size", "values": [size]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[entry]), tmp_path))
+    source = """class Worker:
+    async def run(self):
+        key="sleep"
+        for i in range(await vendor.size()):
+            if i==3: key="run"
+        getattr(asyncio,key)(work())"""
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == expected

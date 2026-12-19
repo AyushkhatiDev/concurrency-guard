@@ -393,6 +393,10 @@ class Analysis:
         bounds: list[int] = []
         for arg in expr.args:
             value = number(arg, state.values)
+            if value is None and self.review and self.examples:
+                example = self.example(arg)
+                if example:
+                    value = number(ast.Name(id="sample", ctx=ast.Load()), {"sample": example})
             if value is None:
                 return None
             bounds.append(value)
