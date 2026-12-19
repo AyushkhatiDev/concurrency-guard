@@ -47,3 +47,13 @@ def test_early_return() -> None:
             if i==0: return
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_late_nested() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(200):
+            for j in range(200):
+                if i==199 and j==199: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
