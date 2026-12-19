@@ -334,3 +334,12 @@ def test_billion_counter() -> None:
         key="run" if n==3000000002 else "sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_descending_counter() -> None:
+    assert findings("""
+        n=1000000
+        for i in range(2000000,0,-2): n-=1
+        key="run" if n==0 else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
