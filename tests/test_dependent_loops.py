@@ -197,3 +197,13 @@ def test_deep_dependent() -> None:
                 if i+j==797: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_deep_safe() -> None:
+    assert findings("""
+        key="run"
+        for i in range(400):
+            for j in range(i):
+                if i+j==797: key="sleep"
+        getattr(asyncio,key)(work())
+        """) == set()
