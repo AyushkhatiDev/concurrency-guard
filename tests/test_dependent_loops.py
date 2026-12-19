@@ -177,3 +177,13 @@ def test_reverse_dynamic() -> None:
         for i in reversed(range(count)): pass
         [asyncio.run,safe][i](work())
         """) == {'CG-037'}
+
+
+def test_enumerate_literal() -> None:
+    assert findings("""
+        offset=9
+        key="sleep"
+        for i,x in enumerate(["sleep","run"],offset):
+            if i==10: key=x
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

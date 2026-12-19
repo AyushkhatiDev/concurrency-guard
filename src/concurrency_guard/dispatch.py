@@ -423,7 +423,7 @@ class Analysis:
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
-                        start = integer(source.args[1]) if len(source.args) == 2 else 0
+                        start = number(source.args[1], state.values) if len(source.args) == 2 else 0
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
                                     for i, v in enumerate(source.args[0].elts, start)]
