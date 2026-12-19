@@ -92,3 +92,12 @@ def test_zero_divisor_does_not_abort_scan() -> None:
         j=i%0
         asyncio.run(work())
         """) == {'CG-037'}
+
+
+def test_mask() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(8):
+            if i & 3 == 2: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
