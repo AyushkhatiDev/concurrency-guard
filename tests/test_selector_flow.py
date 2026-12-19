@@ -85,3 +85,12 @@ def test_long_zip() -> None:
             if j==17999: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_long_reverse() -> None:
+    assert findings("""
+        key="sleep"
+        for i in reversed(range(17000)):
+            if i==0: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

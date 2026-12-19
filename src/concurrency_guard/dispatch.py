@@ -389,7 +389,8 @@ class Analysis:
                         and isinstance(stmt.target, ast.Name)):
                     reverse_span = static_range(source.args[0], self.names)
                     if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
-                        return [{stmt.target.id: self.samples([i])} for i in reversed(reverse_span)]
+                        reverse_slot = stmt.target.id
+                        return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
