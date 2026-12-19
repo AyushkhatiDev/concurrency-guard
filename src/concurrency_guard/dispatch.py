@@ -635,6 +635,14 @@ class Analysis:
                 else:
                     self.forget(state, name)
                 continue
+            if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+                update = ast.BinOp(left=stmt.target, op=stmt.op, right=stmt.value)
+                updated = number(update, state.values)
+                if updated is not None:
+                    self.forget(state, stmt.target.id)
+                    state.values[stmt.target.id] = self.samples([updated])
+                    self.sources[stmt.target.id] = stmt
+                    continue
             if isinstance(stmt, (ast.AugAssign, ast.Delete)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):

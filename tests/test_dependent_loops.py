@@ -214,3 +214,11 @@ def test_wrapped_index() -> None:
         i=9
         [safe,asyncio.run][i%2](work())
         """) == {'CG-037'}
+
+
+def test_carried_sum() -> None:
+    assert findings("""
+        total=0
+        for i in range(5): total+=i
+        [asyncio.run,safe][total%2](work())
+        """) == {'CG-037'}
