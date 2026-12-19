@@ -57,3 +57,13 @@ def test_late_nested() -> None:
                 if i==199 and j==199: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_safe_nested_last_write() -> None:
+    assert findings("""
+        key="run"
+        for i in range(200):
+            for j in range(200):
+                if i==199 and j==199: key="sleep"
+        getattr(asyncio,key)(work())
+        """) == set()
