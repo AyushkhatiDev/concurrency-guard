@@ -57,3 +57,12 @@ def test_index_compare() -> None:
             if i>j: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_scaled() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(20):
+            if i*3+2==35: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

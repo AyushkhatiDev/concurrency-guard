@@ -9,6 +9,7 @@ from concurrency_guard.iterations import integer
 
 Bindings = dict[str, frozenset[str]]
 OPS: dict[type[ast.operator], Callable[[int, int], int]] = {
+    ast.Mult: operator.mul,
     ast.Add: operator.add,
     ast.Sub: operator.sub,
 }
