@@ -307,3 +307,12 @@ def test_truthy_index() -> None:
             if i: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_zero_index() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1):
+            if i: key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
