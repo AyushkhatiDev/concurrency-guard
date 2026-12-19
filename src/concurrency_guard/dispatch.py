@@ -160,7 +160,11 @@ class Analysis:
 
     local_sites: dict[tuple[int, str, int | None], Values] = field(default_factory=dict, init=False)
 
+    return_sites: dict[tuple[int, str, int | None], Values] = field(default_factory=dict, init=False)
+
     def __post_init__(self) -> None:
+        for item in self.examples.get("returns", []):
+            self.return_sites[item["line"], item["call"], item.get("column")] = self.samples(item["values"])
         for item in self.examples.get("locals", []):
             self.local_sites[item["line"], item["name"], item.get("column")] = self.samples(item["values"])
 
@@ -1044,10 +1048,10 @@ class Analysis:
                 target = target.value
             if isinstance(target, ast.Name):
                 name = ".".join([target.id, *reversed(parts)])
-                for result in self.examples["returns"]:
-                    if (result["line"] == expr.lineno and result["call"] == name
-                            and result.get("column", expr.col_offset + 1) == expr.col_offset + 1):
-                        return self.samples(result["values"])
+                sample = (self.return_sites.get((expr.lineno, name, expr.col_offset + 1))
+                          or self.return_sites.get((expr.lineno, name, None)))
+                if sample:
+                    return sample
         if isinstance(expr, ast.Name) and self.local_sites:
             return (self.local_sites.get((expr.lineno, expr.id, expr.col_offset + 1))
                     or self.local_sites.get((expr.lineno, expr.id, None)))
