@@ -283,3 +283,10 @@ def test_negative_local() -> None:
         i=-1
         [safe,asyncio.run][i](work())
         """) == {'CG-037'}
+
+
+def test_boolean_index() -> None:
+    assert findings("""
+        i=True
+        [safe,asyncio.run][i](work())
+        """) == {'CG-037'}

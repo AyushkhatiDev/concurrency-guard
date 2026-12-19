@@ -248,10 +248,20 @@ class Analysis:
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
-                    choices = [UNKNOWN] if "" in options else []
-                    for index, element in enumerate(expr.value.elts):
-                        if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
-                            choices.append(self.resolve(element, state))
+                    choices = []
+                    items = expr.value.elts
+                    for option in sorted(options):
+                        if option in {"scalar:True", "scalar:False"}:
+                            index = int(option == "scalar:True")
+                        elif option.startswith("scalar:") and option[7:].lstrip("-").isdigit():
+                            index = int(option[7:])
+                        else:
+                            choices.append(UNKNOWN)
+                            continue
+                        if -len(items) <= index < len(items):
+                            choices.append(self.resolve(items[index], state))
+                        else:
+                            choices.append(UNKNOWN)
                     return frozenset().union(*choices) if choices else UNKNOWN
             entries = self.table(expr.value, state)
             if entries is not None:
