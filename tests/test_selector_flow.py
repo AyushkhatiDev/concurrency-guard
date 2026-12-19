@@ -297,3 +297,9 @@ def test_invalid_index_never_proves_unsafe_choice() -> None:
         i=0 if flag else 99
         [asyncio.run,safe][i](work())
         """) == set()
+
+
+def test_inline_index() -> None:
+    assert findings("""
+        [asyncio.run,safe][0 if flag else -2](work())
+        """) == {'CG-037'}

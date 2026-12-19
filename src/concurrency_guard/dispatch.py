@@ -244,7 +244,8 @@ class Analysis:
                     and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
-            if (isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+            if (isinstance(expr.value, (ast.List, ast.Tuple))
+                    and isinstance(expr.slice, (ast.Name, ast.IfExp, ast.UnaryOp))
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
