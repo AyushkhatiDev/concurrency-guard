@@ -1,7 +1,9 @@
 """Dependent bounds, recurrence and runtime selection regressions."""
+import ast
 from textwrap import dedent, indent
 
 from concurrency_guard.config import CGuardConfig
+from concurrency_guard.loop_values import counter_update
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -390,3 +392,20 @@ def test_wide_counter() -> None:
         key="run" if n==100000000000000000000 else "sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_counter_summary_matches_python() -> None:
+    for update in ("n+=i", "n-=i", "n+=3", "n-=-2"):
+        loop_node = ast.parse(f"for i in span: {update}").body[0]
+        assert isinstance(loop_node, ast.For)
+        for start in range(-6, 7):
+            for stop in range(-6, 7):
+                for step in (-3, -2, -1, 1, 2, 3):
+                    span = range(start, stop, step)
+                    actual = counter_update(loop_node, span, {"n": frozenset({"scalar:7"})})
+                    if not span:
+                        assert actual is None
+                        continue
+                    delta = {"n+=i": sum(span), "n-=i": -sum(span),
+                             "n+=3": 3 * len(span), "n-=-2": 2 * len(span)}[update]
+                    assert actual == ("n", 7 + delta)
