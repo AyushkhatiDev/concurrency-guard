@@ -269,3 +269,10 @@ def test_unknown_index() -> None:
         i=0 if flag else key
         [asyncio.run,safe][i](work())
         """) == set()
+
+
+def test_unknown_index_review() -> None:
+    assert findings("""
+        i=0 if flag else key
+        [asyncio.run,safe][i](work())
+        """, review=True) == {'CG-038'}
