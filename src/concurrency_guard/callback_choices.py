@@ -13,6 +13,13 @@ def imported(expr: ast.expr, bindings: dict[str, str], expected: str) -> bool:
     return isinstance(root, ast.Name) and bool(bindings.get(root.id)) and qualified(expr, bindings) == expected
 
 
+def dynamic_key(node: ast.expr) -> bool:
+    return isinstance(node, (ast.Name, ast.Attribute)) or (
+        isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+        and isinstance(node.slice, ast.Constant)
+    )
+
+
 def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
@@ -36,17 +43,32 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
               and len(item.args[0].elts) <= 32 and not any(isinstance(n, ast.Starred) for n in item.args[0].elts)):
             pending.extend(reversed(item.args[0].elts))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
-              and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
+              and dynamic_key(item.slice) and len(item.value.elts) <= 32
               and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
             pending.extend(reversed(item.value.elts))
         elif (isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute)
               and item.func.attr == "get" and isinstance(item.func.value, ast.Dict)
-              and len(item.args) in {1, 2} and isinstance(item.args[0], ast.Name)
+              and len(item.args) in {1, 2} and dynamic_key(item.args[0])
               and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
             pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
             pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.IfExp)
+              and dynamic_key(item.slice) and isinstance(item.value.body, (ast.Dict, ast.Tuple, ast.List))
+              and isinstance(item.value.orelse, (ast.Dict, ast.Tuple, ast.List))):
+            branch = item.value
+            pending.append(ast.IfExp(test=branch.test,
+                                     body=ast.Subscript(value=branch.body, slice=item.slice, ctx=ast.Load()),
+                                     orelse=ast.Subscript(value=branch.orelse, slice=item.slice, ctx=ast.Load())))
+        elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.BinOp)
+              and isinstance(item.value.op, ast.BitOr) and isinstance(item.value.left, ast.Dict)
+              and isinstance(item.value.right, ast.Dict) and dynamic_key(item.slice)):
+            left, right = item.value.left, item.value.right
+            if len(left.keys) + len(right.keys) > 32:
+                return []
+            merged = ast.Dict(keys=left.keys + right.keys, values=left.values + right.values)
+            pending.append(ast.Subscript(value=merged, slice=item.slice, ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
-              and isinstance(item.slice, ast.Name) and len(item.value.keys) <= 32):
+              and dynamic_key(item.slice) and len(item.value.keys) <= 32):
             entries: dict[str, ast.expr] = {}
             for key, callback in zip(item.value.keys, item.value.values):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
@@ -72,6 +94,15 @@ def possible_handler(
     value: ast.expr, definitions: dict[ast.Name, ast.AsyncFunctionDef],
     prior: ast.stmt | None, current: ast.stmt, bindings: dict[str, str],
 ) -> ast.AsyncFunctionDef | None:
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "get"
+            and isinstance(value.func.value, ast.Name) and prior is not None
+            and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
+            and current.value.args and current.value.args[0] is value
+            and all(isinstance(arg, (ast.Name, ast.Constant)) for arg in value.args)):
+        registry = assignment(prior, value.func.value.id)
+        if isinstance(registry, ast.Dict):
+            lookup = ast.Attribute(value=registry, attr="get", ctx=ast.Load())
+            value = ast.Call(func=lookup, args=value.args, keywords=value.keywords)
     if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and prior is not None
             and isinstance(current, ast.Expr) and isinstance(current.value, ast.Call)
             and current.value.args and current.value.args[0] is value and isinstance(value.slice, ast.Name)):

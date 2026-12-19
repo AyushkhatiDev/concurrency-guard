@@ -43,15 +43,15 @@ def test_nested_late_guard() -> None:
 def test_discard_nested_prefix() -> None:
     assert findings("""
         for k in ["run","sleep"]:
-            for i in range(9000): getattr(asyncio,k)(work())
+            for i in range(33000): getattr(asyncio,k)(work())
         """) == set()
 
 
 def test_exact_range_budget() -> None:
     assert findings("""
         key="sleep"
-        for i in range(16384):
-            if i==16383: key="run"
+        for i in range(65536):
+            if i==65535 and i>=0: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
 
@@ -318,7 +318,7 @@ def test_oversized_hex_range_retains_independent_checks() -> None:
 
 
 def test_oversized_dynamic_range_warns(caplog: pytest.LogCaptureFixture) -> None:
-    assert not findings("for i in range(16385):\n    if i==0: key='run'\ngetattr(asyncio,key)(work())")
+    assert not findings("for i in range(65537):\n    if i==0 and flag: key='run'\ngetattr(asyncio,key)(work())")
     assert "Partial dispatch analysis" in caplog.text
 
 

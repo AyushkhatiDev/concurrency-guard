@@ -124,3 +124,61 @@ def test_unrelated_returns_preserve_dispatch_attribution(tmp_path: Path) -> None
     source = "class Worker:\n    async def run(self,i):\n        [asyncio.run,safe][i](work())"
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert [f.rule_id for f in results] == ["CG-038"]
+
+
+@pytest.mark.parametrize("column", [0, -1, True, "2", None, 2.5])
+def test_bad_return_column(tmp_path: Path, column: object) -> None:
+    row = {"line": 3, "column": column, "call": "vendor.pick", "values": ["run"]}
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=[row]), tmp_path)
+
+
+def test_distinct_return_columns(tmp_path: Path) -> None:
+    line = "        getattr(asyncio,v.pick())(work()); getattr(asyncio,v.pick())(work())"
+    sites = [{"line": 3, "column": col + 1, "call": "v.pick", "values": [value]}
+             for col, value in [(line.index("v.pick"), "sleep"), (line.rindex("v.pick"), "run")]]
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=sites), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n{line}"
+    finding, = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert finding.rule_id == "CG-039"
+    assert finding.evidence[-1].column == line.rindex("getattr")
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_overlapping_return_sites(tmp_path: Path, reverse: bool) -> None:
+    entry = {"line": 3, "call": "vendor.select", "values": ["run"]}
+    sites = [entry, {**entry, "column": 7}]
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=sites[::-1] if reverse else sites), tmp_path)
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+def test_local_column_utf8(tmp_path: Path, offset: int) -> None:
+    line = '        label="é"; getattr(asyncio,key)(work())'
+    item = {"name": "key", "line": 3, "column": line.encode().index(b"key") + 1 + offset, "values": ["run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, locals=[item]), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n{line}"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert bool(results) == (offset == 0)
+
+
+@pytest.mark.parametrize("column", [9, 10])
+def test_mutation_column(tmp_path: Path, column: int) -> None:
+    item = {"name": "d", "line": 4, "column": column, "key": "go", "targets": ["asyncio.run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, mutations=[item]), tmp_path))
+    source = 'class Worker:\n    async def run(self):\n        d={}\n        configure(d)\n        d["go"](work())'
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert bool(results) == (column == 9)
+
+
+@pytest.mark.parametrize(("slot", "expected"), [(-1, ["CG-039"]), (0, []), (3, [])])
+def test_runtime_position(tmp_path: Path, slot: int, expected: list[str]) -> None:
+    example = {"line": 3, "call": "vendor.position", "values": [slot]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[example]), tmp_path))
+    source = "class Worker:\n    async def run(self):\n        [safe,asyncio.run][await vendor.position()](work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == expected

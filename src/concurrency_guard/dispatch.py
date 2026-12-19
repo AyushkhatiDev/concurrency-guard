@@ -3,17 +3,24 @@ from __future__ import annotations
 
 import ast
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
-from concurrency_guard.iterations import empty_builtin, integer, repeats_fixed_writes, static_range
+from concurrency_guard.iterations import (
+    empty_builtin,
+    guard_indices,
+    integer,
+    repeats_fixed_writes,
+    static_range,
+)
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 16384
-MAX_DISPATCH_STEPS = 131072
+MAX_ITERATIONS = 65536
+MAX_DISPATCH_STEPS = 524288
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -151,6 +158,16 @@ class Analysis:
     sources: dict[str, ast.stmt] = field(default_factory=dict)
     evidence: dict[ast.Call, ast.stmt] = field(default_factory=dict)
 
+    local_sites: dict[tuple[int, str, int | None], Values] = field(default_factory=dict, init=False)
+
+    return_sites: dict[tuple[int, str, int | None], Values] = field(default_factory=dict, init=False)
+
+    def __post_init__(self) -> None:
+        for item in self.examples.get("returns", []):
+            self.return_sites[item["line"], item["call"], item.get("column")] = self.samples(item["values"])
+        for item in self.examples.get("locals", []):
+            self.local_sites[item["line"], item["name"], item.get("column")] = self.samples(item["values"])
+
     def seed(self) -> State:
         state = State()
         args = self.function.args
@@ -210,6 +227,8 @@ class Analysis:
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
+        if isinstance(expr, ast.UnaryOp) and (signed := integer(expr)) is not None:
+            return self.samples([signed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
             if isinstance(expr.value, int) and expr.value.bit_length() > 512:
                 return UNKNOWN
@@ -225,14 +244,26 @@ class Analysis:
                     and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
-            if (isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
+            if (isinstance(expr.value, (ast.List, ast.Tuple))
+                    and (isinstance(expr.slice, (ast.Name, ast.IfExp, ast.UnaryOp))
+                         or self.review and self.examples and isinstance(expr.slice, (ast.Call, ast.Await)))
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
                 if options != UNKNOWN:
                     choices = []
-                    for index, element in enumerate(expr.value.elts):
-                        if {f"scalar:{index}", f"scalar:{index - len(expr.value.elts)}"} & options:
-                            choices.append(self.resolve(element, state))
+                    items = expr.value.elts
+                    for option in sorted(options):
+                        if option in {"scalar:True", "scalar:False"}:
+                            index = int(option == "scalar:True")
+                        elif option.startswith("scalar:") and option[7:].lstrip("-").isdigit():
+                            index = int(option[7:])
+                        else:
+                            choices.append(UNKNOWN)
+                            continue
+                        if -len(items) <= index < len(items):
+                            choices.append(self.resolve(items[index], state))
+                        else:
+                            choices.append(UNKNOWN)
                     return frozenset().union(*choices) if choices else UNKNOWN
             entries = self.table(expr.value, state)
             if entries is not None:
@@ -344,9 +375,13 @@ class Analysis:
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
 
-    def rows(self, stmt: ast.For, state: State) -> list[dict[str, Values]] | None:
-        if isinstance(stmt.iter, ast.Call) and not stmt.iter.keywords and isinstance(stmt.iter.func, ast.Name):
-            source = stmt.iter
+    def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
+        source = stmt.iter
+        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
+                and qualified(source.func, self.names) in {"enumerate", "builtins.enumerate"}
+                and len(source.keywords) == len(source.args) == 1 and source.keywords[0].arg == "start"):
+            source = ast.Call(func=source.func, args=[*source.args, source.keywords[0].value], keywords=[])
+        if isinstance(source, ast.Call) and not source.keywords and isinstance(source.func, ast.Name):
             api = qualified(source.func, self.names)
             if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
                 if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
@@ -358,8 +393,8 @@ class Analysis:
                         span = static_range(source.args[0], self.names)
                         start_index = integer(source.args[1]) if len(source.args) == 2 else 0
                         if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
-                            return [{left: self.samples([i]), right: self.samples([x])}
-                                    for i, x in enumerate(span, start_index)]
+                            return ({left: self.samples([i]), right: self.samples([x])}
+                                    for i, x in enumerate(span, start_index))
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
@@ -373,7 +408,7 @@ class Analysis:
                         if first is not None and second is not None and (
                             first[MAX_ITERATIONS:] == range(0) or second[MAX_ITERATIONS:] == range(0)
                         ):
-                            return [{left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second)]
+                            return ({left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second))
                     if (api in {"zip", "builtins.zip"} and len(source.args) == 2
                             and isinstance(source.args[0], (ast.List, ast.Tuple))
                             and isinstance(source.args[1], (ast.List, ast.Tuple))
@@ -384,7 +419,8 @@ class Analysis:
                         and isinstance(stmt.target, ast.Name)):
                     reverse_span = static_range(source.args[0], self.names)
                     if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
-                        return [{stmt.target.id: self.samples([i])} for i in reversed(reverse_span)]
+                        reverse_slot = stmt.target.id
+                        return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
@@ -396,13 +432,18 @@ class Analysis:
                 return []
             return [{stmt.target.id: frozenset({f"scalar:{sequence[-1]}"})}]
         if sequence is not None and isinstance(stmt.target, ast.Name):
+            # Guard summaries visit representative indices in execution order.
+            indices = guard_indices(stmt, sequence, self.names)
+            if indices is not None:
+                return [{stmt.target.id: self.samples([index])} for index in indices]
             if sequence[MAX_ITERATIONS - self.iterations:] != range(0):
                 self.limit()
                 return []
             if not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):
-                return [{stmt.target.id: frozenset({f"scalar:{i}"})} for i in sequence]
+                slot = stmt.target.id
+                return ({slot: self.samples([i])} for i in sequence)
             return None
         if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
             return None
@@ -422,12 +463,12 @@ class Analysis:
             rows.append({name: self.resolve(value, state) for name, value in zip(slots, row.elts)})
         return rows
 
-    def iterate(self, stmt: ast.For, rows: list[dict[str, Values]], state: State) -> State:
-        if self.iterations + len(rows) > MAX_ITERATIONS:
-            self.limit()
-            return state
-        self.iterations += len(rows)
+    def iterate(self, stmt: ast.For, rows: Iterable[dict[str, Values]], state: State) -> State:
         for row in rows:
+            if self.iterations >= MAX_ITERATIONS:
+                self.limit()
+                break
+            self.iterations += 1
             for key, value in row.items():
                 self.forget(state, key)
                 state.values[key] = value
@@ -851,7 +892,8 @@ class Analysis:
         if self.review:
             state.escaped.add(owner)
             for change in self.examples.get("mutations", []):
-                if change["line"] == call.lineno and change["name"] == owner:
+                if (change["line"] == call.lineno and change["name"] == owner
+                        and change.get("column", call.col_offset + 1) == call.col_offset + 1):
                     slot = PREFIX + change["key"]
                     table = state.tables[owner]
                     if slot in table or len(table) < MAX_ENTRIES:
@@ -1020,13 +1062,13 @@ class Analysis:
                 target = target.value
             if isinstance(target, ast.Name):
                 name = ".".join([target.id, *reversed(parts)])
-                for result in self.examples["returns"]:
-                    if result["line"] == expr.lineno and result["call"] == name:
-                        return self.samples(result["values"])
-        if isinstance(expr, ast.Name):
-            for item in self.examples.get("locals", []):
-                if item["line"] == expr.lineno and item["name"] == expr.id:
-                    return self.samples(item["values"])
+                sample = (self.return_sites.get((expr.lineno, name, expr.col_offset + 1))
+                          or self.return_sites.get((expr.lineno, name, None)))
+                if sample:
+                    return sample
+        if isinstance(expr, ast.Name) and self.local_sites:
+            return (self.local_sites.get((expr.lineno, expr.id, expr.col_offset + 1))
+                    or self.local_sites.get((expr.lineno, expr.id, None)))
         section, key = "", None
         if isinstance(expr, ast.Call) and expr.args:
             callee = qualified(expr.func, self.names)

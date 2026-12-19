@@ -21,6 +21,13 @@ def integer(node: ast.expr) -> int | None:
 
 
 def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
+    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice) and isinstance(expr.value, ast.Call):
+        base = static_range(expr.value, names)
+        limits = (expr.slice.lower, expr.slice.upper, expr.slice.step)
+        if base is None or any(n is not None and integer(n) is None for n in limits):
+            return None
+        bounds = slice(*(integer(n) if n is not None else None for n in limits))
+        return base[bounds] if bounds.step != 0 else None
     if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
             or names.get(expr.func.id, expr.func.id) not in {"range", "builtins.range"}
             or expr.keywords or not 1 <= len(expr.args) <= 3):
@@ -33,9 +40,20 @@ def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
 
 def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     """Only use definite zero-trip builtins with no dynamic arguments."""
-    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name) or expr.keywords:
+    if isinstance(expr, ast.Subscript):
+        return static_range(expr, names) == range(0)
+    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
         return False
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
+    if (name == "zip" and len(expr.keywords) == 1 and expr.keywords[0].arg == "strict"
+            and isinstance(expr.keywords[0].value, ast.Constant) and type(expr.keywords[0].value.value) is bool):
+        return not expr.args or any(isinstance(a, (ast.Tuple, ast.List)) and not a.elts
+                                    or static_range(a, names) == range(0) for a in expr.args)
+    if expr.keywords and not (
+        name == "enumerate" and len(expr.args) == len(expr.keywords) == 1
+        and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
+    ):
+        return False
     if name == "range":
         return static_range(expr, names) == range(0)
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1
@@ -59,7 +77,38 @@ def repeats_fixed_writes(body: list[ast.stmt], names: dict[str, str], depth: int
                 and isinstance(stmt.value, ast.Constant)):
             continue
         if (isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name) and not stmt.orelse
-                and static_range(stmt.iter, names) is not None and repeats_fixed_writes(stmt.body, names, depth + 1)):
+                and static_range(stmt.iter, names) is not None and (
+                    repeats_fixed_writes(stmt.body, names, depth + 1)
+                    or guard_indices(stmt, range(1), names, depth + 1) is not None
+                )):
             continue
         return False
     return True
+
+
+def guard_indices(stmt: ast.For, span: range, names: dict[str, str], depth: int = 0) -> list[int] | None:
+    """Represent all reachable arms of one index test in final-write order."""
+    if not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1 or not isinstance(stmt.body[0], ast.If):
+        return None
+    branch = stmt.body[0]
+    test = branch.test
+    if (not isinstance(test, ast.Compare) or len(test.ops) != 1
+            or not isinstance(test.ops[0], (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE))
+            or not repeats_fixed_writes(branch.body + branch.orelse, names, depth + 1)):
+        return None
+    index, limit = test.left, test.comparators[0]
+    if isinstance(limit, ast.Name):
+        index, limit = limit, index
+    if not isinstance(index, ast.Name) or index.id != stmt.target.id:
+        return None
+    bound = integer(limit)
+    if bound is None:
+        return None
+    if span == range(0):
+        return []
+    indices = [span[0]]
+    if bound in span and bound not in {span[0], span[-1]}:
+        indices.append(bound)
+    if span[0] != span[-1]:
+        indices.append(span[-1])
+    return indices
