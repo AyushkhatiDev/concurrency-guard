@@ -442,7 +442,7 @@ class Analysis:
                                 for a, b in zip(source.args[0].elts, source.args[1].elts)]
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
-                    reverse_span = static_range(source.args[0], self.names)
+                    reverse_span = self.span(source.args[0], state)
                     if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
                         reverse_slot = stmt.target.id
                         return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))

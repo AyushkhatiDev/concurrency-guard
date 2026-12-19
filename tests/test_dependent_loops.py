@@ -169,3 +169,11 @@ def test_zip_dynamic() -> None:
                 if j+k==7: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_reverse_dynamic() -> None:
+    assert findings("""
+        count=6
+        for i in reversed(range(count)): pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
