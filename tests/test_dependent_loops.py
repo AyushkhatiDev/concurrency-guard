@@ -362,3 +362,13 @@ def test_counter_empty() -> None:
         key="run" if n==1 and i==7 else "sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_counter_else() -> None:
+    assert findings("""
+        n=0
+        for i in range(1000000): n+=1
+        else: n-=1
+        key="run" if n==i else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
