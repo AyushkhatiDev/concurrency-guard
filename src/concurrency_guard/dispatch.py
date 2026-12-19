@@ -619,6 +619,19 @@ class Analysis:
                     and isinstance(stmt.value.target, ast.Name)):
                 state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+                if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                        and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
+                        and isinstance(stmt.value, (ast.Tuple, ast.List))
+                        and len(stmt.targets[0].elts) == len(stmt.value.elts) <= MAX_VALUES
+                        and all(isinstance(t, ast.Name) for t in stmt.targets[0].elts)
+                        and all(isinstance(v, (ast.Name, ast.Constant)) for v in stmt.value.elts)):
+                    snapshot = [self.resolve(v, state) for v in stmt.value.elts]
+                    for dest, binding in zip(stmt.targets[0].elts, snapshot):
+                        if isinstance(dest, ast.Name):
+                            self.forget(state, dest.id)
+                            state.values[dest.id] = binding
+                            self.sources[dest.id] = stmt
+                    continue
                 result = self.resolve(stmt.value, state)
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for slot in targets:

@@ -16,3 +16,12 @@ def test_opaque_unpack() -> None:
         key,other=vendor()
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_odd_swap() -> None:
+    assert findings("""
+        key="run"
+        other="sleep"
+        for i in range(3): key,other=other,key
+        getattr(asyncio,key)(work())
+        """) == set()
