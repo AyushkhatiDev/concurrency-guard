@@ -187,3 +187,13 @@ def test_enumerate_literal() -> None:
             if i==10: key=x
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_deep_dependent() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(400):
+            for j in range(i):
+                if i+j==797: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}

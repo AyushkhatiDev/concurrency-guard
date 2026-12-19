@@ -20,8 +20,8 @@ from concurrency_guard.loop_values import compare, number
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 65536
-MAX_DISPATCH_STEPS = 524288
+MAX_ITERATIONS = 131072
+MAX_DISPATCH_STEPS = 1048576
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
