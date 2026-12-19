@@ -255,3 +255,10 @@ def test_foreign_future() -> None:
         task=vendor.Future()
         task.add_done_callback(close if flag else safe)
         """, review=True) == set()
+
+
+def test_named_loop() -> None:
+    assert findings("""
+        async def close(): pass
+        asyncio.get_running_loop().call_soon(callback=close if flag else safe)
+        """, review=True) == {'CG-042'}

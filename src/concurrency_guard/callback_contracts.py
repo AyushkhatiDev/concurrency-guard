@@ -76,7 +76,9 @@ def sync_hooks(
                         yield node, choice, True
                 continue
             if review and (offset := OFFSETS.get(qualified(node.func, bindings))) is not None:
-                callback = argument(node, offset)
+                if any(k.arg not in {"context", "callback"} for k in node.keywords):
+                    continue
+                callback = argument(node, "callback" if not node.args and offset == 0 else offset)
                 if callback is not None and (handler := possible_handler(callback, definitions, previous.get(stmt), stmt, bindings)):
                     yield node, handler, True
                 continue
