@@ -172,3 +172,13 @@ def test_mutation_column(tmp_path: Path, column: int) -> None:
     source = 'class Worker:\n    async def run(self):\n        d={}\n        configure(d)\n        d["go"](work())'
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert bool(results) == (column == 9)
+
+
+@pytest.mark.parametrize(("slot", "expected"), [(-1, ["CG-039"]), (0, []), (3, [])])
+def test_runtime_position(tmp_path: Path, slot: int, expected: list[str]) -> None:
+    example = {"line": 3, "call": "vendor.position", "values": [slot]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=[example]), tmp_path))
+    source = "class Worker:\n    async def run(self):\n        [safe,asyncio.run][await vendor.position()](work())"
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert [f.rule_id for f in results] == expected
