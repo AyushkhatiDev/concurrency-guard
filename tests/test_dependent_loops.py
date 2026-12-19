@@ -129,3 +129,12 @@ def test_triangle() -> None:
                 if j==3: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_empty_inner() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(10):
+            for j in range(i,i): key="run"
+        getattr(asyncio,key)(work())
+        """) == set()
