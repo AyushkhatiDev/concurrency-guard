@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import Union
 
 from concurrency_guard.async_scope import qualified
-from concurrency_guard.callback_choices import possible_handler
+from concurrency_guard.callback_choices import assignment, possible_handler
 from concurrency_guard.callbacks import FUTURE_FACTORIES, OFFSETS
 from concurrency_guard.discarded import reachable_statements, scoped_statements
 
@@ -67,6 +67,9 @@ def sync_hooks(
             if (review and isinstance(node.func, ast.Attribute) and node.func.attr == "add_done_callback"
                     and len(node.args) == 1 and all(k.arg == "context" for k in node.keywords)):
                 future = node.func.value
+                before = previous.get(stmt)
+                if isinstance(future, ast.Name) and before is not None:
+                    future = assignment(before, future.id) or future
                 if isinstance(future, ast.Call) and qualified(future.func, bindings) in FUTURE_FACTORIES:
                     choice = possible_handler(node.args[0], definitions, previous.get(stmt), stmt, bindings)
                     if choice:

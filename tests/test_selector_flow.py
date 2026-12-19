@@ -239,3 +239,11 @@ def test_future_choice() -> None:
         async def close(f): pass
         asyncio.Future().add_done_callback(close if flag else safe)
         """, review=True) == {'CG-042'}
+
+
+def test_saved_future() -> None:
+    assert findings("""
+        async def close(f): pass
+        task=asyncio.Future()
+        task.add_done_callback(close if flag else safe)
+        """, review=True) == {'CG-042'}
