@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.14.0
+
+- Stream range-based loops with a shared 65,536-iteration limit. Summarize fixed writes behind simple index comparisons and skip more empty iterables.
+- Extend CG-042 review to conditional registries, saved dictionary lookups and asyncio future completion handlers.
+- Support optional UTF-8 byte columns for offline returns, local reads and external mutations. Resolve integer return examples used as sequence indices.
+- Preserve uncertainty in partially known indices and recognize signed and Boolean positions.
+
 ## 4.13.0
 
 - Explore up to 16,384 shared loop iterations. Summarize nested constant writes, narrow compound integer guards and handle more range adapters.
