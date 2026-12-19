@@ -166,3 +166,12 @@ def test_nested_guard_summary() -> None:
                 if j==750000: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_guard_rejects_carried_state() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(1000000):
+            if i==5: key=unknown()
+        getattr(asyncio,key)(work())
+        """) == set()
