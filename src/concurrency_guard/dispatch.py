@@ -98,9 +98,9 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         if bound is not None and old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
             keep = set()
             for value in old:
-                number = int(value[7:])
-                matches = (number < bound if isinstance(op, ast.Lt) else number <= bound if isinstance(op, ast.LtE)
-                           else number > bound if isinstance(op, ast.Gt) else number >= bound)
+                candidate = int(value[7:])
+                matches = (candidate < bound if isinstance(op, ast.Lt) else candidate <= bound if isinstance(op, ast.LtE)
+                           else candidate > bound if isinstance(op, ast.Gt) else candidate >= bound)
                 if truth == matches:
                     keep.add(value)
             state.restrict(left.id, frozenset(keep), True)

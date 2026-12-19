@@ -110,3 +110,12 @@ def test_chained_offset() -> None:
             if 4 < i+2 < 6: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_mixed_chain() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(10):
+            if i < i+1 <= 9: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
