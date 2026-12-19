@@ -632,6 +632,10 @@ class Analysis:
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table
+                    elif isinstance(slot, (ast.List, ast.Tuple)):
+                        for name_node in ast.walk(slot):
+                            if isinstance(name_node, ast.Name) and isinstance(name_node.ctx, ast.Store):
+                                self.forget(state, name_node.id)
                     elif isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name):
                         owner = slot.value.id
                         if owner in state.tables:
