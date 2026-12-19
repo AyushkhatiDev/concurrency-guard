@@ -290,3 +290,10 @@ def test_boolean_index() -> None:
         i=True
         [safe,asyncio.run][i](work())
         """) == {'CG-037'}
+
+
+def test_invalid_index_never_proves_unsafe_choice() -> None:
+    assert findings("""
+        i=0 if flag else 99
+        [asyncio.run,safe][i](work())
+        """) == set()
