@@ -68,6 +68,8 @@ def leading_control(stmt: ast.For) -> ast.If | None:
             or integer(test.comparators[0]) is None):
         return None
     index = test.left
+    if isinstance(index, ast.BinOp) and isinstance(index.op, ast.Mod) and integer(index.right):
+        index = index.left
     if not isinstance(index, ast.Name) or index.id != stmt.target.id:
         return None
     if any(isinstance(child, (ast.Break, ast.Continue)) for s in stmt.body[1:] for child in ast.walk(s)):
