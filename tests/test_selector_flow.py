@@ -20,3 +20,10 @@ def test_empty_slice() -> None:
     assert findings("""
         for i in range(10)[3:2]: asyncio.run(work())
         """) == set()
+
+
+def test_negative_slice_final_index() -> None:
+    assert findings("""
+        for i in range(100000)[::-1]: pass
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
