@@ -33,3 +33,9 @@ def test_dynamic_slice_does_not_assume_empty() -> None:
     assert findings("""
         for i in range(10)[key:]: asyncio.run(work())
         """) == {'CG-037'}
+
+
+def test_empty_strict_zip() -> None:
+    assert findings("""
+        for i,j in zip([],[],strict=True): asyncio.run(work())
+        """) == set()
