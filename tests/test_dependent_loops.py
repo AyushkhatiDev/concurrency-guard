@@ -25,3 +25,11 @@ def test_odd_swap() -> None:
         for i in range(3): key,other=other,key
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_even_swap() -> None:
+    assert findings("""
+        key,other="run","sleep"
+        for i in range(6): key,other=other,key
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
