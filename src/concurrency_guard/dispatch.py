@@ -382,6 +382,24 @@ class Analysis:
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
 
+    def span(self, expr: ast.expr, state: State) -> range | None:
+        fixed = static_range(expr, self.names)
+        if fixed is not None:
+            return fixed
+        if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
+                or qualified(expr.func, self.names) not in {"range", "builtins.range"}
+                or expr.keywords or not 1 <= len(expr.args) <= 3):
+            return None
+        bounds: list[int] = []
+        for arg in expr.args:
+            value = number(arg, state.values)
+            if value is None:
+                return None
+            bounds.append(value)
+        if len(bounds) == 3 and bounds[2] == 0:
+            return None
+        return range(*bounds)
+
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
         if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
@@ -432,7 +450,7 @@ class Analysis:
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
-        sequence = static_range(stmt.iter, self.names)
+        sequence = self.span(stmt.iter, state)
         if (sequence is not None and isinstance(stmt.target, ast.Name)
                 and repeats_fixed_writes(stmt.body, self.names)):
             if sequence == range(0):

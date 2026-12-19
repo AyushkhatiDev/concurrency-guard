@@ -119,3 +119,13 @@ def test_mixed_chain() -> None:
             if i < i+1 <= 9: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_triangle() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(5):
+            for j in range(i):
+                if j==3: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
