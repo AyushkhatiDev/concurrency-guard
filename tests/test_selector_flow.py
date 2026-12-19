@@ -76,3 +76,12 @@ def test_enumerate_offset() -> None:
             if i==16997: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_long_zip() -> None:
+    assert findings("""
+        key="sleep"
+        for i,j in zip(range(18000),range(30000)):
+            if j==17999: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
