@@ -14,7 +14,10 @@ def imported(expr: ast.expr, bindings: dict[str, str], expected: str) -> bool:
 
 
 def dynamic_key(node: ast.expr) -> bool:
-    return isinstance(node, (ast.Name, ast.Attribute))
+    return isinstance(node, (ast.Name, ast.Attribute)) or (
+        isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+        and isinstance(node.slice, ast.Constant)
+    )
 
 
 def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
