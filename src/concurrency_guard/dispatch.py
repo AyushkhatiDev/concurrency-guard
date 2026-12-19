@@ -59,7 +59,7 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if isinstance(test, ast.Constant):
         state.reachable &= bool(test.value) == truth
         return
-    if isinstance(test, ast.Name) and (concrete := scalar(state.values.get(test.id))) is not None:
+    if isinstance(test, (ast.Name, ast.BinOp)) and (concrete := number(test, state.values)) is not None:
         state.reachable &= bool(concrete) == truth
         return
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):

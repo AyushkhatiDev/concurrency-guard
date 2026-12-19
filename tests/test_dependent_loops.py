@@ -316,3 +316,12 @@ def test_zero_index() -> None:
             if i: key="run"
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_parity() -> None:
+    assert findings("""
+        key="sleep"
+        for i in range(5):
+            if i%2: key="run"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
