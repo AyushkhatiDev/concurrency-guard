@@ -130,3 +130,12 @@ def test_monotone_guard() -> None:
             if i<10: key="run"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_guard_else_overwrites_intermediate() -> None:
+    assert findings("""
+        for i in range(10_000_000):
+            if i==88: key='run'
+            else: key='sleep'
+        getattr(asyncio,key)(work())
+        """) == set()
