@@ -13,6 +13,10 @@ def imported(expr: ast.expr, bindings: dict[str, str], expected: str) -> bool:
     return isinstance(root, ast.Name) and bool(bindings.get(root.id)) and qualified(expr, bindings) == expected
 
 
+def dynamic_key(node: ast.expr) -> bool:
+    return isinstance(node, (ast.Name, ast.Attribute))
+
+
 def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[ast.expr]:
     pending = [value]
     choices: list[ast.expr] = []
@@ -36,17 +40,17 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
               and len(item.args[0].elts) <= 32 and not any(isinstance(n, ast.Starred) for n in item.args[0].elts)):
             pending.extend(reversed(item.args[0].elts))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, (ast.List, ast.Tuple))
-              and isinstance(item.slice, ast.Name) and len(item.value.elts) <= 32
+              and dynamic_key(item.slice) and len(item.value.elts) <= 32
               and not any(isinstance(v, ast.Starred) for v in item.value.elts)):
             pending.extend(reversed(item.value.elts))
         elif (isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute)
               and item.func.attr == "get" and isinstance(item.func.value, ast.Dict)
-              and len(item.args) in {1, 2} and isinstance(item.args[0], ast.Name)
+              and len(item.args) in {1, 2} and dynamic_key(item.args[0])
               and not item.keywords and not any(isinstance(arg, ast.Starred) for arg in item.args)):
             pending.append(item.args[1] if len(item.args) == 2 else ast.Constant(value=None))
             pending.append(ast.Subscript(value=item.func.value, slice=item.args[0], ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
-              and isinstance(item.slice, ast.Name) and len(item.value.keys) <= 32):
+              and dynamic_key(item.slice) and len(item.value.keys) <= 32):
             entries: dict[str, ast.expr] = {}
             for key, callback in zip(item.value.keys, item.value.values):
                 if not isinstance(key, ast.Constant) or not isinstance(key.value, str):

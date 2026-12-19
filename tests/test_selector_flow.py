@@ -184,3 +184,11 @@ def test_saved_get() -> None:
         d={"x":close}
         atexit.register(d.get(key,safe))
         """, review=True) == {'CG-042'}
+
+
+def test_attr_choice() -> None:
+    assert findings("""
+        import atexit
+        async def close(): pass
+        atexit.register({"go":close,"stay":safe}[request.action])
+        """, review=True) == {'CG-042'}
