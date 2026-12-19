@@ -139,3 +139,11 @@ def test_guard_else_overwrites_intermediate() -> None:
             else: key='sleep'
         getattr(asyncio,key)(work())
         """) == set()
+
+
+def test_guard_preserves_last_index() -> None:
+    assert findings("""
+        for i in range(99999999,-1,-1):
+            if i==45: key='run'
+        [asyncio.run,safe][i](work())
+        """) == {'CG-037'}
