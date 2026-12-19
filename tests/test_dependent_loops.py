@@ -381,3 +381,12 @@ def test_counter_rebound() -> None:
         key="run" if i==6 else "sleep"
         getattr(asyncio,key)(work())
         """) == {'CG-037'}
+
+
+def test_wide_counter() -> None:
+    assert findings("""
+        n=0
+        for i in range(100000000000000000000): n+=1
+        key="run" if n==100000000000000000000 else "sleep"
+        getattr(asyncio,key)(work())
+        """) == {'CG-037'}
