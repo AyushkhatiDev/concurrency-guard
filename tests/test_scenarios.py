@@ -143,3 +143,11 @@ def test_distinct_return_columns(tmp_path: Path) -> None:
     finding, = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert finding.rule_id == "CG-039"
     assert finding.evidence[-1].column == line.rindex("getattr")
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_overlapping_return_sites(tmp_path: Path, reverse: bool) -> None:
+    entry = {"line": 3, "call": "vendor.select", "values": ["run"]}
+    sites = [entry, {**entry, "column": 7}]
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, returns=sites[::-1] if reverse else sites), tmp_path)
