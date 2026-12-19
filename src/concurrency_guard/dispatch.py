@@ -868,7 +868,8 @@ class Analysis:
         if self.review:
             state.escaped.add(owner)
             for change in self.examples.get("mutations", []):
-                if change["line"] == call.lineno and change["name"] == owner:
+                if (change["line"] == call.lineno and change["name"] == owner
+                        and change.get("column", call.col_offset + 1) == call.col_offset + 1):
                     slot = PREFIX + change["key"]
                     table = state.tables[owner]
                     if slot in table or len(table) < MAX_ENTRIES:

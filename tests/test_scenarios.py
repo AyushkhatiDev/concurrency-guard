@@ -162,3 +162,13 @@ def test_local_column_utf8(tmp_path: Path, offset: int) -> None:
     source = f"class Worker:\n    async def run(self):\n{line}"
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert bool(results) == (offset == 0)
+
+
+@pytest.mark.parametrize("column", [9, 10])
+def test_mutation_column(tmp_path: Path, column: int) -> None:
+    item = {"name": "d", "line": 4, "column": column, "key": "go", "targets": ["asyncio.run"]}
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, mutations=[item]), tmp_path))
+    source = 'class Worker:\n    async def run(self):\n        d={}\n        configure(d)\n        d["go"](work())'
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert bool(results) == (column == 9)
