@@ -138,13 +138,13 @@ Save the following as *runtime-inputs.json* for a function called *handle* in *a
 }
 ~~~
 
-Use *returns* to model a selector such as `mode = (await vendor.mode()).strip().lower()`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Use an optional **column** in *returns*, *locals*, or *mutations* to distinguish sites on the same line. Count UTF-8 bytes starting at 1 from the beginning of the line, including indentation. For a call, point to the first byte of the callee. For a local, point to the first byte of the variable name. Omit the column to cover all matching sites on that line. Avoid mixing line-wide and column-specific examples for the same site. Only review findings use these values.
+Use *returns* to model a selector such as `mode = (await vendor.mode()).strip().lower()`. Match the dotted name as written in the source and the line where the call starts. The scanner accepts up to 128 return sites per function and 32 examples per site. Use an optional **column** in *returns*, *locals*, or *mutations* to distinguish sites on the same line. Count UTF-8 bytes starting at 1 from the beginning of the line, including indentation. For a call, point to the first byte of the callee. For a local, point to the first byte of the variable name. Omit the column to cover all matching sites on that line. Avoid mixing line-wide and column-specific examples for the same site. Only review findings use these values. A single integer example can supply a range bound, including a value returned by an awaited call. Multiple possible bounds remain unresolved when they do not determine one integer.
 
 Use *mutations* when a call like `configure(routes)` can change a local dictionary. Give the call's line number, the dictionary variable, and the string key the helper may change. The supported targets are `asyncio.run` and `asyncio.create_task`. A matching example can produce CG-039. Simple synchronous helper writes can also be resolved directly from source without examples.
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 524,288 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 1,048,576 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Check callbacks and registration loops in v4.10.0
 
@@ -162,7 +162,21 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 65,536 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 65,536-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. Conditions involving other variables or calls still use simulation. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 131,072 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 131,072-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. More complex conditions use bounded simulation when their inputs are known. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+
+### Dependent loops in v4.15.0
+
+~~~python
+async def handle():
+    key = "sleep"
+    for i in range(400):
+        for j in range(i):
+            if i + j == 797:
+                key = "run"
+    getattr(asyncio, key)(work())  # CG-037
+~~~
+
+The inner loop visits 79,800 pairs. Only the last pair selects the nested event loop. The scanner can also track tuple swaps, floor division, modulo and leading index guards that break or continue. It computes simple integer sums directly when the loop body only adds or subtracts a constant or the index. Other recurrences remain subject to the shared work limits.
 
 ### Review ambiguous callbacks in v4.14.0
 

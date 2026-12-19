@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.15.0
+
+- Follow dependent range bounds and arithmetic guards across up to 131,072 shared visits. Honor simple leading break and continue guards.
+- Compute exact sums for supported integer counter loops. Preserve simultaneous assignment order and invalidate stale targets after unknown unpacking.
+- Use single integer offline examples for runtime loop bounds, including awaited calls. Keep inferred examples advisory.
+
 ## 4.14.0
 
 - Stream range-based loops with a shared 65,536-iteration limit. Summarize fixed writes behind simple index comparisons and skip more empty iterables.

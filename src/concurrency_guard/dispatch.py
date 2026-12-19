@@ -16,11 +16,12 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
+from concurrency_guard.loop_values import compare, counter_update, leading_control, number, scalar
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 65536
-MAX_DISPATCH_STEPS = 524288
+MAX_ITERATIONS = 131072
+MAX_DISPATCH_STEPS = 1048576
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -58,6 +59,9 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if isinstance(test, ast.Constant):
         state.reachable &= bool(test.value) == truth
         return
+    if isinstance(test, (ast.Name, ast.BinOp)) and (concrete := number(test, state.values)) is not None:
+        state.reachable &= bool(concrete) == truth
+        return
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
         narrow(test.operand, state, not truth)
         return
@@ -75,12 +79,16 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         state.reachable = False
         return
     if (isinstance(test, ast.Compare) and 1 < len(test.ops) <= 8
-            and all(isinstance(n, ast.Name) or integer(n) is not None for n in [test.left, *test.comparators])):
+            and all(isinstance(n, ast.Name) or number(n, state.values) is not None for n in [test.left, *test.comparators])):
         terms: list[ast.expr] = [ast.Compare(left=a, ops=[op], comparators=[b])
                  for a, op, b in zip([test.left, *test.comparators[:-1]], test.ops, test.comparators)]
         narrow(ast.BoolOp(op=ast.And(), values=terms), state, truth)
         return
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return
+    result = compare(test, state.values)
+    if result is not None:
+        state.reachable &= result == truth
         return
     left, right, op = test.left, test.comparators[0], test.ops[0]
     if isinstance(right, ast.Name) and integer(left) is not None:
@@ -93,9 +101,9 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         if bound is not None and old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
             keep = set()
             for value in old:
-                number = int(value[7:])
-                matches = (number < bound if isinstance(op, ast.Lt) else number <= bound if isinstance(op, ast.LtE)
-                           else number > bound if isinstance(op, ast.Gt) else number >= bound)
+                candidate = int(value[7:])
+                matches = (candidate < bound if isinstance(op, ast.Lt) else candidate <= bound if isinstance(op, ast.LtE)
+                           else candidate > bound if isinstance(op, ast.Gt) else candidate >= bound)
                 if truth == matches:
                     keep.add(value)
             state.restrict(left.id, frozenset(keep), True)
@@ -227,8 +235,8 @@ class Analysis:
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
                                 and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
                             return frozenset({PREFIX + item.value.value})
-        if isinstance(expr, ast.UnaryOp) and (signed := integer(expr)) is not None:
-            return self.samples([signed])
+        if isinstance(expr, (ast.BinOp, ast.UnaryOp)) and (computed := number(expr, state.values)) is not None:
+            return self.samples([computed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
             if isinstance(expr.value, int) and expr.value.bit_length() > 512:
                 return UNKNOWN
@@ -245,7 +253,7 @@ class Analysis:
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 return frozenset().union(*(self.resolve(i, state) for i in expr.value.elts))
             if (isinstance(expr.value, (ast.List, ast.Tuple))
-                    and (isinstance(expr.slice, (ast.Name, ast.IfExp, ast.UnaryOp))
+                    and (isinstance(expr.slice, (ast.Name, ast.IfExp, ast.UnaryOp, ast.BinOp))
                          or self.review and self.examples and isinstance(expr.slice, (ast.Call, ast.Await)))
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
                 options = self.resolve(expr.slice, state)
@@ -375,6 +383,28 @@ class Analysis:
             matches.append(self.resolve(default, state))
         return frozenset().union(*matches) if matches else UNKNOWN
 
+    def span(self, expr: ast.expr, state: State) -> range | None:
+        fixed = static_range(expr, self.names)
+        if fixed is not None:
+            return fixed
+        if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
+                or qualified(expr.func, self.names) not in {"range", "builtins.range"}
+                or expr.keywords or not 1 <= len(expr.args) <= 3):
+            return None
+        bounds: list[int] = []
+        for arg in expr.args:
+            value = number(arg, state.values)
+            if value is None and self.review and self.examples:
+                example = self.example(arg)
+                if example:
+                    value = scalar(example)
+            if value is None:
+                return None
+            bounds.append(value)
+        if len(bounds) == 3 and bounds[2] == 0:
+            return None
+        return range(*bounds)
+
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
         if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
@@ -390,21 +420,21 @@ class Analysis:
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
                     if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
-                        span = static_range(source.args[0], self.names)
-                        start_index = integer(source.args[1]) if len(source.args) == 2 else 0
+                        span = self.span(source.args[0], state)
+                        start_index = number(source.args[1], state.values) if len(source.args) == 2 else 0
                         if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
                             return ({left: self.samples([i]), right: self.samples([x])}
                                     for i, x in enumerate(span, start_index))
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
                             and len(source.args[0].elts) <= MAX_ITERATIONS):
-                        start = integer(source.args[1]) if len(source.args) == 2 else 0
+                        start = number(source.args[1], state.values) if len(source.args) == 2 else 0
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
                                     for i, v in enumerate(source.args[0].elts, start)]
                     if api in {"zip", "builtins.zip"} and len(source.args) == 2:
-                        first = static_range(source.args[0], self.names)
-                        second = static_range(source.args[1], self.names)
+                        first = self.span(source.args[0], state)
+                        second = self.span(source.args[1], state)
                         if first is not None and second is not None and (
                             first[MAX_ITERATIONS:] == range(0) or second[MAX_ITERATIONS:] == range(0)
                         ):
@@ -417,7 +447,7 @@ class Analysis:
                                 for a, b in zip(source.args[0].elts, source.args[1].elts)]
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
-                    reverse_span = static_range(source.args[0], self.names)
+                    reverse_span = self.span(source.args[0], state)
                     if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
                         reverse_slot = stmt.target.id
                         return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
@@ -425,7 +455,17 @@ class Analysis:
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= MAX_ITERATIONS):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
-        sequence = static_range(stmt.iter, self.names)
+        sequence = self.span(stmt.iter, state)
+        if sequence is not None and isinstance(stmt.target, ast.Name):
+            counter = counter_update(stmt, sequence, state.values)
+            if counter is not None:
+                name, total = counter
+                self.forget(state, name)
+                state.values[name] = self.samples([total])
+                self.sources[name] = stmt.body[0]
+                self.forget(state, stmt.target.id)
+                state.values[stmt.target.id] = self.samples([sequence[-1]])
+                return []
         if (sequence is not None and isinstance(stmt.target, ast.Name)
                 and repeats_fixed_writes(stmt.body, self.names)):
             if sequence == range(0):
@@ -436,10 +476,10 @@ class Analysis:
             indices = guard_indices(stmt, sequence, self.names)
             if indices is not None:
                 return [{stmt.target.id: self.samples([index])} for index in indices]
-            if sequence[MAX_ITERATIONS - self.iterations:] != range(0):
+            if leading_control(stmt) is None and sequence[MAX_ITERATIONS - self.iterations:] != range(0):
                 self.limit()
                 return []
-            if not any(
+            if leading_control(stmt) is not None or not any(
                 isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)
             ):
                 slot = stmt.target.id
@@ -464,6 +504,8 @@ class Analysis:
         return rows
 
     def iterate(self, stmt: ast.For, rows: Iterable[dict[str, Values]], state: State) -> State:
+        control = leading_control(stmt) if self.span(stmt.iter, state) is not None else None
+        body = stmt.body[1:] if control else stmt.body
         for row in rows:
             if self.iterations >= MAX_ITERATIONS:
                 self.limit()
@@ -472,7 +514,11 @@ class Analysis:
             for key, value in row.items():
                 self.forget(state, key)
                 state.values[key] = value
-            state = self.block(stmt.body, state)
+            if control is not None and isinstance(control.test, ast.Compare) and compare(control.test, state.values):
+                if isinstance(control.body[0], ast.Break):
+                    return state
+                continue
+            state = self.block(body, state)
             if not state.reachable or self.limited:
                 break
         if self.limited:
@@ -610,6 +656,14 @@ class Analysis:
                 else:
                     self.forget(state, name)
                 continue
+            if isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name):
+                update = ast.BinOp(left=stmt.target, op=stmt.op, right=stmt.value)
+                updated = number(update, state.values)
+                if updated is not None:
+                    self.forget(state, stmt.target.id)
+                    state.values[stmt.target.id] = self.samples([updated])
+                    self.sources[stmt.target.id] = stmt
+                    continue
             if isinstance(stmt, (ast.AugAssign, ast.Delete)):
                 for child in ast.walk(stmt):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
@@ -619,6 +673,19 @@ class Analysis:
                     and isinstance(stmt.value.target, ast.Name)):
                 state.values[stmt.value.target.id] = self.resolve(stmt.value.value, state)
             if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+                if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                        and isinstance(stmt.targets[0], (ast.Tuple, ast.List))
+                        and isinstance(stmt.value, (ast.Tuple, ast.List))
+                        and len(stmt.targets[0].elts) == len(stmt.value.elts) <= MAX_VALUES
+                        and all(isinstance(t, ast.Name) for t in stmt.targets[0].elts)
+                        and all(isinstance(v, (ast.Name, ast.Constant)) for v in stmt.value.elts)):
+                    snapshot = [self.resolve(v, state) for v in stmt.value.elts]
+                    for dest, binding in zip(stmt.targets[0].elts, snapshot):
+                        if isinstance(dest, ast.Name):
+                            self.forget(state, dest.id)
+                            state.values[dest.id] = binding
+                            self.sources[dest.id] = stmt
+                    continue
                 result = self.resolve(stmt.value, state)
                 targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
                 for slot in targets:
@@ -632,6 +699,10 @@ class Analysis:
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table
+                    elif isinstance(slot, (ast.List, ast.Tuple)):
+                        for name_node in ast.walk(slot):
+                            if isinstance(name_node, ast.Name) and isinstance(name_node.ctx, ast.Store):
+                                self.forget(state, name_node.id)
                     elif isinstance(slot, ast.Subscript) and isinstance(slot.value, ast.Name):
                         owner = slot.value.id
                         if owner in state.tables:
