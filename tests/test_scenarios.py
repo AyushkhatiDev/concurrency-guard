@@ -131,3 +131,15 @@ def test_bad_return_column(tmp_path: Path, column: object) -> None:
     row = {"line": 3, "column": column, "call": "vendor.pick", "values": ["run"]}
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, returns=[row]), tmp_path)
+
+
+def test_distinct_return_columns(tmp_path: Path) -> None:
+    line = "        getattr(asyncio,v.pick())(work()); getattr(asyncio,v.pick())(work())"
+    sites = [{"line": 3, "column": col + 1, "call": "v.pick", "values": [value]}
+             for col, value in [(line.index("v.pick"), "sleep"), (line.rindex("v.pick"), "run")]]
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, returns=sites), tmp_path))
+    source = f"class Worker:\n    async def run(self):\n{line}"
+    finding, = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    assert finding.rule_id == "CG-039"
+    assert finding.evidence[-1].column == line.rindex("getattr")
