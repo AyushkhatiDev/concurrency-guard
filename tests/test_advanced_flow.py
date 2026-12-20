@@ -231,3 +231,13 @@ def test_late_continue() -> None:
             key="sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_computed_continue() -> None:
+    assert runner("""
+        for i in range(4):
+            pos=i%2
+            if i==3: continue
+            pos=0
+        [safe,asyncio.run][pos](work())
+        """)

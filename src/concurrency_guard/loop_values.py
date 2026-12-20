@@ -74,7 +74,8 @@ def leading_control(stmt: ast.For) -> ast.If | None:
             break
         if not (isinstance(candidate, ast.Assign) and len(candidate.targets) == 1
                 and isinstance(candidate.targets[0], ast.Name) and candidate.targets[0].id != stmt.target.id
-                and isinstance(candidate.value, (ast.Name, ast.Constant))):
+                and isinstance(candidate.value, (ast.Name, ast.Constant, ast.BinOp))
+                and not any(isinstance(n, (ast.Call, ast.NamedExpr, ast.Await)) for n in ast.walk(candidate.value))):
             return None
     else:
         return None
