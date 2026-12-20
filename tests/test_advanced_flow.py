@@ -293,3 +293,11 @@ def test_strict_prefix() -> None:
     assert runner("""
         for i,j in zip([1],[1,2],strict=True): asyncio.run(work())
         """)
+
+
+def test_strict_handler() -> None:
+    assert runner("""
+        try:
+            for i,j in zip([], [1],strict=True): pass
+        except ValueError: asyncio.run(work())
+        """)
