@@ -2943,7 +2943,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         scenarios: list[dict[str, Any]] = [{}, entry] if entry else [{}]
         for samples in scenarios:
             flow = Analysis(node, proven.names, self.parents, self.filename, proven.module,
-                            self.project_graph, examples=samples, review=True)
+                            self.project_graph, examples=samples, review=True, max_iterations=proven.max_iterations)
             flow.block(node.body, flow.seed())
             for call, options in flow.candidates.items():
                 known = proven.candidates.get(call)
@@ -2990,7 +2990,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 or isinstance(n, ast.Assign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))
                 for n in scope_nodes(node))
         if self.module_tree is not None and (review or dynamic):
-            flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph)
+            flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph,
+                            max_iterations=getattr(self.config, "max_loop_iterations", 262144))
             flow.block(node.body, State())
             if review:
                 self._review_dispatch(flow)

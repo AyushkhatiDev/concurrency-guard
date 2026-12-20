@@ -24,3 +24,8 @@ def test_invalid_limit(tmp_path: Path, raw: str) -> None:
     path.write_text(f"[tool.cguard]\nmax_loop_iterations={raw}")
     with pytest.raises(ValueError, match="max_loop_iterations"):
         load_cguard_config(start_path=tmp_path, config_path=path)
+
+
+def test_cutoff_does_not_prove_partial_target() -> None:
+    body = 'for key in ["run","sleep"]:\n    getattr(asyncio,key)(work())'
+    assert not runner(body, cap=1)

@@ -20,8 +20,8 @@ from concurrency_guard.loop_values import compare, counter_update, leading_contr
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 131072
-MAX_DISPATCH_STEPS = 1048576
+MAX_ITERATIONS = 262144
+MAX_DISPATCH_STEPS = 2097152
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -159,6 +159,7 @@ class Analysis:
     observations: dict[ast.Call, Values] = field(default_factory=dict)
     states: int = 0
     iterations: int = 0
+    max_iterations: int = MAX_ITERATIONS
     limited: bool = False
     depth: int = 0
     steps: int = 0
@@ -422,12 +423,12 @@ class Analysis:
                     if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
                         span = self.span(source.args[0], state)
                         start_index = number(source.args[1], state.values) if len(source.args) == 2 else 0
-                        if span is not None and start_index is not None and span[MAX_ITERATIONS:] == range(0):
+                        if span is not None and start_index is not None and span[self.max_iterations:] == range(0):
                             return ({left: self.samples([i]), right: self.samples([x])}
                                     for i, x in enumerate(span, start_index))
                     if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
                             and isinstance(source.args[0], (ast.Tuple, ast.List))
-                            and len(source.args[0].elts) <= MAX_ITERATIONS):
+                            and len(source.args[0].elts) <= self.max_iterations):
                         start = number(source.args[1], state.values) if len(source.args) == 2 else 0
                         if start is not None:
                             return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
@@ -436,24 +437,24 @@ class Analysis:
                         first = self.span(source.args[0], state)
                         second = self.span(source.args[1], state)
                         if first is not None and second is not None and (
-                            first[MAX_ITERATIONS:] == range(0) or second[MAX_ITERATIONS:] == range(0)
+                            first[self.max_iterations:] == range(0) or second[self.max_iterations:] == range(0)
                         ):
                             return ({left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second))
                     if (api in {"zip", "builtins.zip"} and len(source.args) == 2
                             and isinstance(source.args[0], (ast.List, ast.Tuple))
                             and isinstance(source.args[1], (ast.List, ast.Tuple))
-                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= MAX_ITERATIONS):
+                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= self.max_iterations):
                         return [{left: self.resolve(a, state), right: self.resolve(b, state)}
                                 for a, b in zip(source.args[0].elts, source.args[1].elts)]
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
                     reverse_span = self.span(source.args[0], state)
-                    if reverse_span is not None and reverse_span[MAX_ITERATIONS:] == range(0):
+                    if reverse_span is not None and reverse_span[self.max_iterations:] == range(0):
                         reverse_slot = stmt.target.id
                         return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
-                        and len(source.args[0].elts) <= MAX_ITERATIONS):
+                        and len(source.args[0].elts) <= self.max_iterations):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = self.span(stmt.iter, state)
         if sequence is not None and isinstance(stmt.target, ast.Name):
@@ -476,7 +477,7 @@ class Analysis:
             indices = guard_indices(stmt, sequence, self.names)
             if indices is not None:
                 return [{stmt.target.id: self.samples([index])} for index in indices]
-            if leading_control(stmt) is None and sequence[MAX_ITERATIONS - self.iterations:] != range(0):
+            if leading_control(stmt) is None and sequence[self.max_iterations - self.iterations:] != range(0):
                 self.limit()
                 return []
             if leading_control(stmt) is not None or not any(
@@ -485,7 +486,7 @@ class Analysis:
                 slot = stmt.target.id
                 return ({slot: self.samples([i])} for i in sequence)
             return None
-        if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > MAX_ITERATIONS:
+        if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > self.max_iterations:
             return None
         if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
             return None
@@ -507,7 +508,7 @@ class Analysis:
         control = leading_control(stmt) if self.span(stmt.iter, state) is not None else None
         body = stmt.body[1:] if control else stmt.body
         for row in rows:
-            if self.iterations >= MAX_ITERATIONS:
+            if self.iterations >= self.max_iterations:
                 self.limit()
                 break
             self.iterations += 1
