@@ -210,3 +210,14 @@ def test_late_break() -> None:
         else: key="sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_after_break() -> None:
+    assert not runner("""
+        key="run"
+        for i in range(5):
+            key="sleep"
+            if i==2: break
+            key="run"
+        getattr(asyncio,key)(work())
+        """)
