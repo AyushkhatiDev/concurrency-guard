@@ -223,3 +223,20 @@ def test_bad_scenario_shape(tmp_path: Path, cases: object) -> None:
 def test_reject_blended_scenarios(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, parameters={"n": [1]}, scenarios=[{"parameters": {"n": [2]}}]), tmp_path)
+
+
+def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 262144) -> list[str]:
+    scenarios = [{"parameters": {"n": [n], "k": [k]}} for n, k in pairs]
+    cfg = CGuardConfig(review_dispatch=True, max_loop_iterations=cap, runtime_examples=load_examples(
+        sample(tmp_path, scenarios=scenarios), tmp_path))
+    source = """class Worker:
+    async def run(self,n,k):
+        key="sleep"
+        for i in range(n):
+            if i==k: key="run"
+        getattr(asyncio,key)(work())"""
+    return [f.rule_id for f in scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)]
+
+
+def test_late_scenario(tmp_path: Path) -> None:
+    assert correlated(tmp_path, [(1,2), (4,2)]) == ["CG-039"]

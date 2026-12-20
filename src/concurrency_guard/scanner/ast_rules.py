@@ -2940,7 +2940,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             str(Path(self.filename).resolve()), {}
         ).get(self._qualified_function(node), {})
         reviews: dict[ast.Call, tuple[str, Analysis]] = {}
-        scenarios: list[dict[str, Any]] = [{}, entry] if entry else [{}]
+        scenarios: list[dict[str, Any]] = [{}]
+        if entry:
+            scenarios.extend(entry.get("scenarios", [entry]))
         for samples in scenarios:
             flow = Analysis(node, proven.names, self.parents, self.filename, proven.module,
                             self.project_graph, examples=samples, review=True, max_iterations=proven.max_iterations)
