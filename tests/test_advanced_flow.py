@@ -256,3 +256,11 @@ def test_shadowed_range() -> None:
         n=0
         for i in range(n): asyncio.run(work())
         """)
+
+
+def test_named_else() -> None:
+    assert runner("""
+        n=-3
+        for i in range(n): pass
+        else: asyncio.run(work())
+        """)
