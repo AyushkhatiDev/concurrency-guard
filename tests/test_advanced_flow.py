@@ -124,3 +124,13 @@ def test_triangle_exit() -> None:
         else: key="run" if j+1==i else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_diagonal() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(600):
+            for j in range(i+1):
+                if i+j==1198: key="run"
+        getattr(asyncio,key)(work())
+        """)

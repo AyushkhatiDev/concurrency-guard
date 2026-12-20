@@ -154,7 +154,9 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
             or call.func.id in {outer, inner} or call.keywords or len(call.args) != 1):
         return None
     stop = call.args[0]
-    if not isinstance(stop, ast.Name) or stop.id != outer:
+    inclusive = (isinstance(stop, ast.BinOp) and isinstance(stop.op, ast.Add)
+                 and isinstance(stop.left, ast.Name) and stop.left.id == outer and integer(stop.right) == 1)
+    if not inclusive and (not isinstance(stop, ast.Name) or stop.id != outer):
         return None
     guard = child.body[0]
     test = guard.test
@@ -172,5 +174,6 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
             or {pair.left.id, pair.right.id} != {outer, inner}):
         return None
     # Each row i contributes the interval [i, 2*i-1]. Their union is contiguous.
-    hit = 1 <= target <= 2 * span[-1] - 1
-    return inner, span[-1] - 1, write if hit else None
+    last = span[-1] if inclusive else span[-1] - 1
+    hit = (0 if inclusive else 1) <= target <= span[-1] + last
+    return inner, last, write if hit else None
