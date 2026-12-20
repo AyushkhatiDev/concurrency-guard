@@ -199,3 +199,14 @@ def test_product_cap() -> None:
         for i,j in itertools.product(range(1000000000000000000000),range(5000)): key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_late_break() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(5):
+            key="run"
+            if i==2: break
+        else: key="sleep"
+        getattr(asyncio,key)(work())
+        """)

@@ -66,10 +66,19 @@ def compare(test: ast.Compare, values: Bindings) -> bool | None:
 
 
 def leading_control(stmt: ast.For) -> ast.If | None:
-    """Accept only a single leading index guard with a known comparison."""
-    if not isinstance(stmt.target, ast.Name) or not stmt.body or not isinstance(stmt.body[0], ast.If):
+    """Find a deterministic exit guard after a simple assignment prefix."""
+    if not isinstance(stmt.target, ast.Name):
         return None
-    guard = stmt.body[0]
+    for position, candidate in enumerate(stmt.body):
+        if isinstance(candidate, ast.If):
+            break
+        if not (isinstance(candidate, ast.Assign) and len(candidate.targets) == 1
+                and isinstance(candidate.targets[0], ast.Name) and candidate.targets[0].id != stmt.target.id
+                and isinstance(candidate.value, (ast.Name, ast.Constant))):
+            return None
+    else:
+        return None
+    guard = candidate
     test = guard.test
     if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], (ast.Break, ast.Continue))
             or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS
@@ -80,7 +89,7 @@ def leading_control(stmt: ast.For) -> ast.If | None:
         index = index.left
     if not isinstance(index, ast.Name) or index.id != stmt.target.id:
         return None
-    if any(isinstance(child, (ast.Break, ast.Continue)) for s in stmt.body[1:] for child in ast.walk(s)):
+    if any(isinstance(child, (ast.Break, ast.Continue)) for s in stmt.body[position + 1:] for child in ast.walk(s)):
         return None
     return guard
 

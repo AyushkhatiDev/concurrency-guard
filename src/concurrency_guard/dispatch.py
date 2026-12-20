@@ -575,7 +575,9 @@ class Analysis:
 
     def iterate(self, stmt: ast.For, rows: Iterable[dict[str, Values]], state: State) -> State:
         control = leading_control(stmt) if self.span(stmt.iter, state) is not None else None
-        body = stmt.body[1:] if control else stmt.body
+        split = stmt.body.index(control) if control else 0
+        prefix = stmt.body[:split]
+        body = stmt.body[split + 1:] if control else stmt.body
         for row in rows:
             if self.iterations >= self.max_iterations:
                 self.limit()
@@ -584,6 +586,10 @@ class Analysis:
             for key, value in row.items():
                 self.forget(state, key)
                 state.values[key] = value
+            if prefix:
+                state = self.block(prefix, state)
+                if self.limited:
+                    break
             if control is not None and isinstance(control.test, ast.Compare) and compare(control.test, state.values):
                 if isinstance(control.body[0], ast.Break):
                     return state
