@@ -244,3 +244,7 @@ def test_late_scenario(tmp_path: Path) -> None:
 
 def test_no_cross_scenario_pairs(tmp_path: Path) -> None:
     assert not correlated(tmp_path, [(1,2), (4,5)])
+
+
+def test_many_hits_one_site(tmp_path: Path) -> None:
+    assert correlated(tmp_path, [(4,2)] * 16) == ["CG-039"]
