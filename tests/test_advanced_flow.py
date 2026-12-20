@@ -248,3 +248,11 @@ def test_named_empty() -> None:
         n=0
         for i in range(n): asyncio.run(work())
         """)
+
+
+def test_shadowed_range() -> None:
+    assert runner("""
+        range=vendor
+        n=0
+        for i in range(n): asyncio.run(work())
+        """)
