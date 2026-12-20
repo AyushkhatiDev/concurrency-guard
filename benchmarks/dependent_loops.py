@@ -7,6 +7,9 @@ from concurrency_guard import __version__
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 CASES = {
+    "small": 'for i in range(100):\n    if i==3: key="run"',
+    "fallback": 'for i in range(1000):\n    if i%7==5: key="run"',
+    "safe": 'for i in range(520):\n    for j in range(i):\n        if i+j==1038: key="run"',
     "weighted": 'n=0\nfor i in range(200000): n+=2*i+1\nkey="run" if n==40000000000 else "sleep"',
     "triangle": 'for i in range(520):\n    for j in range(i):\n        if i+j==1037: key="run"',
 }
