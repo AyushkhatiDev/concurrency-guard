@@ -2943,10 +2943,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         scenarios: list[dict[str, Any]] = [{}]
         if entry:
             scenarios.extend(entry.get("scenarios", [entry]))
+        visits = steps = states = 0
         for samples in scenarios:
             flow = Analysis(node, proven.names, self.parents, self.filename, proven.module,
                             self.project_graph, examples=samples, review=True, max_iterations=proven.max_iterations)
+            if samples:
+                flow.iterations, flow.steps, flow.states = visits, steps, states
             flow.block(node.body, flow.seed())
+            if samples:
+                visits, steps, states = flow.iterations, flow.steps, flow.states
             for call, options in flow.candidates.items():
                 known = proven.candidates.get(call)
                 if known and len(known) == 1:
@@ -2957,6 +2962,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     reviews[call] = ("CG-039", flow)
                 elif not samples and len(options) > 1:
                     reviews[call] = ("CG-038", flow)
+            if samples and flow.limited:
+                break
         for call, (rule, analysis) in reviews.items():
             evidence = [EvidenceStep(self.filename, node.lineno, node.col_offset,
                                      "Offline input example" if rule == "CG-039" else "Dispatch scope")]
