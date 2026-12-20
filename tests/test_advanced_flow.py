@@ -181,3 +181,12 @@ def test_product_empty() -> None:
         for i,j in product(range(1000000000),[]): key="sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product_unknown() -> None:
+    assert not runner("""
+        key="sleep"
+        for i,j in vendor.product(range(4),range(4)):
+            if i+j==6: key="run"
+        getattr(asyncio,key)(work())
+        """)
