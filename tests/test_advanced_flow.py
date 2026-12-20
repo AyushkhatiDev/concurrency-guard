@@ -280,3 +280,10 @@ def test_strict_exit() -> None:
         else: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_strict_huge() -> None:
+    assert not runner("""
+        for i,j in zip(range(10),range(100000000000000000000),strict=True): pass
+        else: asyncio.run(work())
+        """)
