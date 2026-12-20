@@ -423,9 +423,13 @@ class Analysis:
         pools: list[range | list[Values]] = []
         for arg in call.args:
             span = self.span(arg, state)
-            if span is None:
+            if span is not None:
+                pools.append(span)
+            elif (isinstance(arg, (ast.Tuple, ast.List)) and len(arg.elts) <= self.max_iterations
+                  and all(isinstance(v, (ast.Name, ast.Constant, ast.Attribute)) for v in arg.elts)):
+                pools.append([self.resolve(v, state) for v in arg.elts])
+            else:
                 return None
-            pools.append(span)
         if any(not pool for pool in pools):
             return []
         size = 1
