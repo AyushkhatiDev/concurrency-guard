@@ -85,6 +85,30 @@ def leading_control(stmt: ast.For) -> ast.If | None:
     return guard
 
 
+def affine(expr: ast.expr, index: str, depth: int = 0) -> tuple[int, int] | None:
+    """Return coefficients a, b of a*i+b for side-effect-free integer expressions."""
+    if depth > 8:
+        return None
+    literal = integer(expr)
+    if literal is not None:
+        return 0, literal
+    if isinstance(expr, ast.Name) and expr.id == index:
+        return 1, 0
+    if not isinstance(expr, ast.BinOp):
+        return None
+    left = affine(expr.left, index, depth + 1)
+    right = affine(expr.right, index, depth + 1)
+    if left is None or right is None:
+        return None
+    a, b = left
+    c, d = right
+    if isinstance(expr.op, ast.Add):
+        return a + c, b + d
+    if isinstance(expr.op, ast.Sub):
+        return a - c, b - d
+    return None
+
+
 def counter_update(stmt: ast.For, span: range, values: Bindings) -> tuple[str, int] | None:
     """Summarize a single additive recurrence over exact built-in integers."""
     if not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1 or span == range(0):
@@ -94,15 +118,11 @@ def counter_update(stmt: ast.For, span: range, values: Bindings) -> tuple[str, i
             or not isinstance(update.op, (ast.Add, ast.Sub)) or update.target.id == stmt.target.id):
         return None
     start = scalar(values.get(update.target.id))
-    delta = integer(update.value)
-    if start is None:
+    coefficients = affine(update.value, stmt.target.id)
+    if start is None or coefficients is None:
         return None
     count = (span[-1] - span[0]) // span.step + 1
-    if delta is not None:
-        change = delta * count
-    elif isinstance(update.value, ast.Name) and update.value.id == stmt.target.id:
-        change = (span[0] + span[-1]) * count // 2
-    else:
-        return None
+    slope, offset = coefficients
+    change = slope * ((span[0] + span[-1]) * count // 2) + offset * count
     result = start + (change if isinstance(update.op, ast.Add) else -change)
     return (update.target.id, result) if result.bit_length() <= 512 else None

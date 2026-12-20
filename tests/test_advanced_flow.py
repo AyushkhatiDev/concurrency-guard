@@ -44,3 +44,12 @@ def test_limit_cli_precedence(tmp_path: Path) -> None:
     assert CliRunner().invoke(app, args).exit_code == 0
     assert CliRunner().invoke(app, args + ["--max-loop-iterations", "2"]).exit_code == 1
     assert CliRunner().invoke(app, args + ["--max-loop-iterations", "0"]).exit_code == 2
+
+
+def test_offset_sum() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000): n+=i+1
+        key="run" if n==500000500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
