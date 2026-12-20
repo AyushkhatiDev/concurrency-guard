@@ -116,6 +116,8 @@ def guard_indices(stmt: ast.For, span: range, names: dict[str, str], depth: int 
 
 def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | None) -> bool:
     """Prove empty ranges from an immediately preceding literal bound."""
+    if isinstance(prior, ast.AnnAssign) and prior.value is not None:
+        prior = ast.Assign(targets=[prior.target], value=prior.value)
     if not (isinstance(prior, ast.Assign) and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
             and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and not expr.keywords
             and names.get(expr.func.id, expr.func.id) in {"range", "builtins.range"}):

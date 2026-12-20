@@ -264,3 +264,10 @@ def test_named_else() -> None:
         for i in range(n): pass
         else: asyncio.run(work())
         """)
+
+
+def test_typed_empty() -> None:
+    assert not runner("""
+        n:int=5
+        for i in range(n,1): asyncio.run(work())
+        """)
