@@ -1,10 +1,12 @@
 """Regression coverage for dependent loops and bounded dispatch."""
+import ast
 from pathlib import Path
 from textwrap import dedent, indent
 
 import pytest
 
 from concurrency_guard.config import CGuardConfig, load_cguard_config
+from concurrency_guard.loop_values import counter_update
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -71,3 +73,17 @@ def test_negated_sum() -> None:
         key="run" if n==500000500000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_affine_python_parity() -> None:
+    for slope in (-3, 0, 1, 4):
+        for offset in (-5, 0, 2):
+            node = ast.parse(f"for i in xs: n+={slope}*i+{offset}").body[0]
+            assert isinstance(node, ast.For)
+            for start in range(-5, 6):
+                for stop in range(-5, 6):
+                    for step in (-3, -1, 1, 2):
+                        span = range(start, stop, step)
+                        total = sum(slope*i+offset for i in span)
+                        actual = counter_update(node, span, {"n": frozenset({"scalar:0"})})
+                        assert actual == (("n", total) if span else None)
