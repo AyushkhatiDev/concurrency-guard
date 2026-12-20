@@ -308,3 +308,10 @@ def test_strict_break() -> None:
         for i,j in zip([1],[1,2],strict=True): break
         asyncio.run(work())
         """)
+
+
+def test_strict_equal() -> None:
+    assert runner("""
+        for i,j in zip([1],[2],strict=True): pass
+        else: asyncio.run(work())
+        """)
