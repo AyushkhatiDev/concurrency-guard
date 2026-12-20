@@ -146,6 +146,26 @@ Paths are relative to the scan root or the parent of a single scanned file. Use 
 
 These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 2,097,152 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
+### Correlated runtime examples
+
+Use *scenarios* when inputs belong together. For example, these records keep each count paired with its index.
+
+~~~json
+{
+  "version": 1,
+  "inputs": [{
+    "file": "app.py",
+    "function": "handle",
+    "scenarios": [
+      {"parameters": {"count": [1], "index": [2]}},
+      {"parameters": {"count": [4], "index": [5]}}
+    ]
+  }]
+}
+~~~
+
+The scanner never combines count 4 with index 2 across these records. Include 1–16 independent records per function and place all example fields inside them. Use one value for each correlated field. Records share a review budget in input order. A partial-analysis warning means later scenarios may be incomplete. Repeated hits produce one advisory per call site.
+
 ### Check callbacks and registration loops in v4.10.0
 
 CG-040 flags an async function passed to a synchronous event-loop callback API. The loop calls the function and leaves the returned coroutine unawaited. It also flags attempts to start another loop from these callbacks.
