@@ -301,3 +301,10 @@ def test_strict_handler() -> None:
             for i,j in zip([], [1],strict=True): pass
         except ValueError: asyncio.run(work())
         """)
+
+
+def test_strict_break() -> None:
+    assert runner("""
+        for i,j in zip([1],[1,2],strict=True): break
+        asyncio.run(work())
+        """)
