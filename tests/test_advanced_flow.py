@@ -104,3 +104,13 @@ def test_triangle_last() -> None:
                 if i+j==1037: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_miss() -> None:
+    assert not runner("""
+        key="sleep"
+        for i in range(520):
+            for j in range(i):
+                if i+j==1038: key="run"
+        getattr(asyncio,key)(work())
+        """)
