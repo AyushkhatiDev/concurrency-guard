@@ -154,3 +154,11 @@ def test_product() -> None:
             if i+j==6: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product_literals() -> None:
+    assert runner("""
+        from itertools import product as pairs
+        for x,key in pairs(range(3),["sleep","run"]): pass
+        getattr(asyncio,key)(work())
+        """)
