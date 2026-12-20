@@ -190,3 +190,12 @@ def test_product_unknown() -> None:
             if i+j==6: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product_cap() -> None:
+    assert not runner("""
+        import itertools
+        key="sleep"
+        for i,j in itertools.product(range(1000000000000000000000),range(5000)): key="run"
+        getattr(asyncio,key)(work())
+        """)
