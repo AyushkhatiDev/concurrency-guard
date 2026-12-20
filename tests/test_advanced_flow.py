@@ -53,3 +53,12 @@ def test_offset_sum() -> None:
         key="run" if n==500000500000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_large_sum() -> None:
+    assert runner("""
+        n=0
+        for i in range(200000): n+=2*i+1
+        key="run" if n==40000000000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)

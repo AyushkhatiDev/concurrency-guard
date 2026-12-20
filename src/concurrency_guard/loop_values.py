@@ -102,6 +102,11 @@ def affine(expr: ast.expr, index: str, depth: int = 0) -> tuple[int, int] | None
         return None
     a, b = left
     c, d = right
+    if isinstance(expr.op, ast.Mult) and not (a and c):
+        slope, offset = a * d + b * c, b * d
+        if max(slope.bit_length(), offset.bit_length()) <= 512:
+            return slope, offset
+        return None
     if isinstance(expr.op, ast.Add):
         return a + c, b + d
     if isinstance(expr.op, ast.Sub):
