@@ -913,7 +913,7 @@ class Analysis:
         if call.keywords and call.keywords[0].arg != parameter:
             return False
         changes = state.tables[owner].copy()
-        worker = Analysis(fn, names, {}, self.filename, module)
+        worker = Analysis(fn, names, {}, self.filename, module, max_iterations=self.max_iterations)
         temporary = State(tables={parameter: changes})
         for stmt in fn.body:
             if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
@@ -1116,7 +1116,8 @@ class Analysis:
                 return None
             inner.values[kw.arg] = self.resolve(kw.value, state)
         bindings = stable_names(helper, stable_names(module, {"asyncio": "asyncio"}))
-        child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1)
+        child = Analysis(helper, bindings, self.parents, filename, module, self.graph, depth=self.depth + 1,
+                         max_iterations=self.max_iterations)
         child.steps = self.steps
         result = child.resolve(helper.body[0].value, inner)
         self.steps = child.steps
