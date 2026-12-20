@@ -258,3 +258,12 @@ def test_scenarios_share_visits(tmp_path: Path, caplog: pytest.LogCaptureFixture
 
 def test_prior_scenario_survives_limit(tmp_path: Path) -> None:
     assert correlated(tmp_path, [(2,1), (2,5)], cap=3) == ["CG-039"]
+
+
+def test_scenario_fingerprint_privacy(tmp_path: Path) -> None:
+    def config(value: str) -> CGuardConfig:
+        path = sample(tmp_path, scenarios=[{"environment": {"MODE": [value]}}])
+        return CGuardConfig(runtime_examples=load_examples(path, tmp_path))
+    original = config("private-case")
+    assert "private-case" not in repr(original)
+    assert original.deterministic_hash() != config("changed").deterministic_hash()
