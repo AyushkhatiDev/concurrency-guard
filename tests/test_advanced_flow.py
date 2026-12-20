@@ -271,3 +271,12 @@ def test_typed_empty() -> None:
         n:int=5
         for i in range(n,1): asyncio.run(work())
         """)
+
+
+def test_strict_exit() -> None:
+    assert not runner("""
+        key="sleep"
+        for a,b in zip([], [1],strict=True): pass
+        else: key="run"
+        getattr(asyncio,key)(work())
+        """)

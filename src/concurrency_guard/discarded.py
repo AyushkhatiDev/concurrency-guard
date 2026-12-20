@@ -12,7 +12,7 @@ from concurrency_guard.async_scope import (
     scope_nodes,
     table_binding,
 )
-from concurrency_guard.iterations import empty_builtin, empty_named_range
+from concurrency_guard.iterations import empty_builtin, empty_named_range, strict_mismatch
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
@@ -44,6 +44,10 @@ def reachable_statements(body: list[ast.stmt], names: dict[str, str] | None = No
             return
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
+        if isinstance(stmt, ast.For) and names is not None and strict_mismatch(stmt, names):
+            if not empty_builtin(stmt.iter, names):
+                yield from reachable_statements(stmt.body, names)
+            return
         if isinstance(stmt, ast.For) and (empty_iterable(stmt.iter) or (
                 names is not None and (empty_builtin(stmt.iter, names)
                                        or empty_named_range(stmt.iter, names, body[position - 1] if position else None)))):

@@ -127,3 +127,21 @@ def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | N
         return False
     args = [prior.value if isinstance(a, ast.Name) and a.id == variable else a for a in expr.args]
     return static_range(ast.Call(func=expr.func, args=args, keywords=[]), names) == range(0)
+
+
+def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
+    """Only exhaustion raises for unequal strict inputs. A break can exit first."""
+    call = stmt.iter
+    if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or names.get(call.func.id, call.func.id) not in {"zip", "builtins.zip"}
+            or len(call.keywords) != 1 or call.keywords[0].arg != "strict"
+            or not isinstance(call.keywords[0].value, ast.Constant) or call.keywords[0].value.value is not True
+            or any(isinstance(n, ast.Break) for n in ast.walk(stmt))):
+        return False
+    sizes = set()
+    for arg in call.args:
+        if isinstance(arg, (ast.Tuple, ast.List)) and not any(isinstance(x, ast.Starred) for x in arg.elts):
+            sizes.add(len(arg.elts))
+        else:
+            return False
+    return len(sizes) > 1

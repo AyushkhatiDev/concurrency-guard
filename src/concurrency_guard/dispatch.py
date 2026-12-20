@@ -15,6 +15,7 @@ from concurrency_guard.iterations import (
     integer,
     repeats_fixed_writes,
     static_range,
+    strict_mismatch,
 )
 from concurrency_guard.loop_values import (
     compare,
@@ -691,6 +692,12 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and strict_mismatch(stmt, self.names):
+                if not empty_builtin(stmt.iter, self.names):
+                    self.invalidate_writes(stmt, state)
+                    self.block(stmt.body, state.copy())
+                state.reachable = False
+                break
             if isinstance(stmt, ast.For) and (empty_builtin(stmt.iter, self.names) or (
                     isinstance(stmt.iter, ast.Dict) and not stmt.iter.keys)):
                 state = self.block(stmt.orelse, state)
