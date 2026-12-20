@@ -418,7 +418,15 @@ class Analysis:
                 or any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
             return None
         slots = [n.id for n in stmt.target.elts if isinstance(n, ast.Name)]
-        if len(slots) != len(stmt.target.elts) or len(slots) != len(call.args) or call.keywords:
+        repeat = 1
+        if call.keywords:
+            if len(call.keywords) != 1 or call.keywords[0].arg != "repeat":
+                return None
+            times = integer(call.keywords[0].value)
+            if times is None or not 1 <= times <= 8:
+                return None
+            repeat = times
+        if len(slots) != len(stmt.target.elts) or len(slots) != len(call.args) * repeat or len(slots) > 8:
             return None
         pools: list[range | list[Values]] = []
         for arg in call.args:
@@ -430,6 +438,7 @@ class Analysis:
                 pools.append([self.resolve(v, state) for v in arg.elts])
             else:
                 return None
+        pools *= repeat
         if any(not pool for pool in pools):
             return []
         size = 1

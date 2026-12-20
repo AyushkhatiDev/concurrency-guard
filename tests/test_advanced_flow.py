@@ -162,3 +162,13 @@ def test_product_literals() -> None:
         for x,key in pairs(range(3),["sleep","run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product_repeat() -> None:
+    assert runner("""
+        from itertools import product
+        key="sleep"
+        for i,j in product(range(3),repeat=2):
+            if i+j==4: key="run"
+        getattr(asyncio,key)(work())
+        """)
