@@ -16,7 +16,7 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
-from concurrency_guard.loop_values import compare, counter_update, leading_control, number, scalar
+from concurrency_guard.loop_values import compare, counter_update, leading_control, number, scalar, triangle
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -458,6 +458,15 @@ class Analysis:
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
         sequence = self.span(stmt.iter, state)
         if sequence is not None and isinstance(stmt.target, ast.Name):
+            summary = triangle(stmt, sequence, self.names)
+            if summary is not None:
+                inner, last, write = summary
+                for slot_name, final in ((stmt.target.id, sequence[-1]), (inner, last)):
+                    self.forget(state, slot_name)
+                    state.values[slot_name] = self.samples([final])
+                if write is not None:
+                    self.block([write], state)
+                return []
             counter = counter_update(stmt, sequence, state.values)
             if counter is not None:
                 name, total = counter

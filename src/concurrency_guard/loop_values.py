@@ -136,3 +136,41 @@ def counter_update(stmt: ast.For, span: range, values: Bindings) -> tuple[str, i
     change = slope * ((span[0] + span[-1]) * count // 2) + offset * count
     result = start + (change if isinstance(update.op, ast.Add) else -change)
     return (update.target.id, result) if result.bit_length() <= 512 else None
+
+
+def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, int, ast.Assign | None] | None:
+    """Summarize a constant write guarded by i+j == k for 0 <= j < i < n."""
+    if (span.start != 0 or span.step != 1 or span.stop < 2 or not isinstance(stmt.target, ast.Name)
+            or len(stmt.body) != 1 or not isinstance(stmt.body[0], ast.For)):
+        return None
+    child = stmt.body[0]
+    if (child.orelse or not isinstance(child.target, ast.Name) or len(child.body) != 1
+            or not isinstance(child.body[0], ast.If) or not isinstance(child.iter, ast.Call)):
+        return None
+    outer, inner = stmt.target.id, child.target.id
+    call = child.iter
+    if (outer == inner or not isinstance(call.func, ast.Name)
+            or names.get(call.func.id, call.func.id) not in {"range", "builtins.range"}
+            or call.func.id in {outer, inner} or call.keywords or len(call.args) != 1):
+        return None
+    stop = call.args[0]
+    if not isinstance(stop, ast.Name) or stop.id != outer:
+        return None
+    guard = child.body[0]
+    test = guard.test
+    if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], ast.Assign)
+            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq)):
+        return None
+    write = guard.body[0]
+    if (len(write.targets) != 1 or not isinstance(write.targets[0], ast.Name)
+            or write.targets[0].id in {outer, inner, call.func.id} or not isinstance(write.value, ast.Constant)):
+        return None
+    pair = test.left
+    target = integer(test.comparators[0])
+    if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, ast.Add)
+            or not isinstance(pair.left, ast.Name) or not isinstance(pair.right, ast.Name)
+            or {pair.left.id, pair.right.id} != {outer, inner}):
+        return None
+    # Each row i contributes the interval [i, 2*i-1]. Their union is contiguous.
+    hit = 1 <= target <= 2 * span[-1] - 1
+    return inner, span[-1] - 1, write if hit else None

@@ -94,3 +94,13 @@ def test_reject_non_affine(expr: str) -> None:
     node = ast.parse(f"for i in xs: n+={expr}").body[0]
     assert isinstance(node, ast.For)
     assert counter_update(node, range(99), {"n": frozenset({"scalar:0"})}) is None
+
+
+def test_triangle_last() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(520):
+            for j in range(i):
+                if i+j==1037: key="run"
+        getattr(asyncio,key)(work())
+        """)
