@@ -287,3 +287,9 @@ def test_strict_huge() -> None:
         for i,j in zip(range(10),range(100000000000000000000),strict=True): pass
         else: asyncio.run(work())
         """)
+
+
+def test_strict_prefix() -> None:
+    assert runner("""
+        for i,j in zip([1],[1,2],strict=True): asyncio.run(work())
+        """)
