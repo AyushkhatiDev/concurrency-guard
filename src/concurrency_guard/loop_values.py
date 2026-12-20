@@ -94,6 +94,11 @@ def affine(expr: ast.expr, index: str, depth: int = 0) -> tuple[int, int] | None
         return 0, literal
     if isinstance(expr, ast.Name) and expr.id == index:
         return 1, 0
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.USub, ast.UAdd)):
+        inner = affine(expr.operand, index, depth + 1)
+        if inner and isinstance(expr.op, ast.USub):
+            return -inner[0], -inner[1]
+        return inner
     if not isinstance(expr, ast.BinOp):
         return None
     left = affine(expr.left, index, depth + 1)

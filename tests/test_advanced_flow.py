@@ -62,3 +62,12 @@ def test_large_sum() -> None:
         key="run" if n==40000000000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_negated_sum() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000,0,-2): n-=-(i*2-1)
+        key="run" if n==500000500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
