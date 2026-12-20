@@ -315,3 +315,13 @@ def test_strict_equal() -> None:
         for i,j in zip([1],[2],strict=True): pass
         else: asyncio.run(work())
         """)
+
+
+def test_large_simulation() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(520):
+            for j in range(i):
+                if i==519 and j==518: key="run"
+        getattr(asyncio,key)(work())
+        """)
