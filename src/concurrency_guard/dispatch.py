@@ -16,7 +16,14 @@ from concurrency_guard.iterations import (
     repeats_fixed_writes,
     static_range,
 )
-from concurrency_guard.loop_values import compare, counter_update, leading_control, number, scalar, triangle
+from concurrency_guard.loop_values import (
+    compare,
+    counter_update,
+    leading_control,
+    number,
+    scalar,
+    triangle,
+)
 from concurrency_guard.runtime_keys import PREFIX, literal_key
 
 MAX_VALUES = 32
@@ -406,8 +413,48 @@ class Analysis:
             return None
         return range(*bounds)
 
+    def product_rows(self, stmt: ast.For, call: ast.Call, state: State) -> Iterable[dict[str, Values]] | None:
+        if (not isinstance(stmt.target, (ast.List, ast.Tuple)) or not 1 <= len(call.args) <= 8
+                or any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+            return None
+        slots = [n.id for n in stmt.target.elts if isinstance(n, ast.Name)]
+        if len(slots) != len(stmt.target.elts) or len(slots) != len(call.args) or call.keywords:
+            return None
+        pools: list[range | list[Values]] = []
+        for arg in call.args:
+            span = self.span(arg, state)
+            if span is None:
+                return None
+            pools.append(span)
+        if any(not pool for pool in pools):
+            return []
+        size = 1
+        for pool in pools:
+            if pool[self.max_iterations:]:
+                self.limit()
+                return []
+            size *= len(pool)
+        if size > self.max_iterations - self.iterations:
+            self.limit()
+            return []
+
+        def stream() -> Iterable[dict[str, Values]]:
+            for position in range(size):
+                digits = []
+                for pool in reversed(pools):
+                    position, offset = divmod(position, len(pool))
+                    value = pool[offset]
+                    digits.append(self.samples([value]) if isinstance(value, int) else value)
+                yield dict(zip(slots, reversed(digits)))
+
+        return stream()
+
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
+        if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
+            root = source.func.value if isinstance(source.func, ast.Attribute) else source.func
+            if isinstance(root, ast.Name) and self.names.get(root.id):
+                return self.product_rows(stmt, source, state)
         if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
                 and qualified(source.func, self.names) in {"enumerate", "builtins.enumerate"}
                 and len(source.keywords) == len(source.args) == 1 and source.keywords[0].arg == "start"):

@@ -144,3 +144,13 @@ def test_triangle_commuted() -> None:
                 if 15==j+i: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product() -> None:
+    assert runner("""
+        import itertools
+        key="sleep"
+        for i,j in itertools.product(range(4),range(4)):
+            if i+j==6: key="run"
+        getattr(asyncio,key)(work())
+        """)
