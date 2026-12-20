@@ -29,3 +29,18 @@ def test_invalid_limit(tmp_path: Path, raw: str) -> None:
 def test_cutoff_does_not_prove_partial_target() -> None:
     body = 'for key in ["run","sleep"]:\n    getattr(asyncio,key)(work())'
     assert not runner(body, cap=1)
+
+
+def test_limit_cli_precedence(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from concurrency_guard.cli import app
+
+    source = tmp_path / "app.py"
+    source.write_text('import asyncio\nasync def f():\n    for key in ["sleep","run"]: pass\n    getattr(asyncio,key)(work())')
+    config = tmp_path / "pyproject.toml"
+    config.write_text("[tool.cguard]\nmax_loop_iterations=1")
+    args = ["scan", str(source), "--config", str(config), "--no-cache"]
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert CliRunner().invoke(app, args + ["--max-loop-iterations", "2"]).exit_code == 1
+    assert CliRunner().invoke(app, args + ["--max-loop-iterations", "0"]).exit_code == 2
