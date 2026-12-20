@@ -241,3 +241,10 @@ def test_computed_continue() -> None:
             pos=0
         [safe,asyncio.run][pos](work())
         """)
+
+
+def test_named_empty() -> None:
+    assert not runner("""
+        n=0
+        for i in range(n): asyncio.run(work())
+        """)

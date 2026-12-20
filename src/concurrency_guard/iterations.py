@@ -112,3 +112,16 @@ def guard_indices(stmt: ast.For, span: range, names: dict[str, str], depth: int 
     if span[0] != span[-1]:
         indices.append(span[-1])
     return indices
+
+
+def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | None) -> bool:
+    """Prove empty ranges from an immediately preceding literal bound."""
+    if not (isinstance(prior, ast.Assign) and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
+            and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and not expr.keywords
+            and names.get(expr.func.id, expr.func.id) in {"range", "builtins.range"}):
+        return False
+    variable = prior.targets[0].id
+    if variable == expr.func.id or integer(prior.value) is None:
+        return False
+    args = [prior.value if isinstance(a, ast.Name) and a.id == variable else a for a in expr.args]
+    return static_range(ast.Call(func=expr.func, args=args, keywords=[]), names) == range(0)
