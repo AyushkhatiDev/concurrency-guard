@@ -200,7 +200,9 @@ async def handle():
     getattr(asyncio, key)(work())  # CG-037
 ~~~
 
-The inner loop visits 79,800 pairs. Only the last pair selects the nested event loop. The scanner can also track tuple swaps, floor division, modulo and leading index guards that break or continue. It computes simple integer sums directly when the loop body only adds or subtracts a constant or the index. Other recurrences remain subject to the shared work limits.
+The inner loop visits 79,800 pairs. Only the last pair selects the nested event loop. The scanner can also track tuple swaps, floor division, modulo and leading index guards that break or continue. It computes simple integer sums directly when the loop body only adds or subtracts a constant or the index. It can also sum integer expressions like `2*i + 1` and check whether a pair in a triangular loop can reach a fixed sum. These shortcuts require a single supported update and exact bounds. Other recurrences remain subject to the shared work limits.
+
+The scanner follows imported itertools.product calls with up to eight positions over known ranges and simple literal sequences. For range loops, a deterministic break or continue guard may follow simple assignments. Strict zip inputs of different known lengths prevent normal exhaustion when there is no break.
 
 ### Review ambiguous callbacks in v4.14.0
 
