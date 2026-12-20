@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.16.0
+
+- Increase the default shared loop budget to 262,144. Configure it with --max-loop-iterations or max_loop_iterations in TOML.
+- Resolve affine integer sums, guarded triangular writes, bounded itertools.product calls and index exits following simple assignments.
+- Exclude unreachable work for known empty named ranges and strict zip length mismatches.
+- Keep correlated offline input scenarios separate and deduplicate advisory findings across up to 16 records per function.
+
 ## 4.15.0
 
 - Follow dependent range bounds and arithmetic guards across up to 131,072 shared visits. Honor simple leading break and continue guards.
