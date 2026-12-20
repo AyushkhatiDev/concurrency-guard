@@ -108,7 +108,7 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             raise ValueError(INVALID)
         result: dict[str, dict[str, Any]] = {}
         for entry in obj["inputs"]:
-            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals", "mutations", "returns"}:
+            if not isinstance(entry, dict) or entry.keys() - SECTIONS - {"file", "function", "locals", "mutations", "returns", "scenarios"}:
                 raise ValueError(INVALID)
             file, function = entry["file"], entry["function"]
             if (not isinstance(file, str) or not file or Path(file).is_absolute()
@@ -120,7 +120,18 @@ def load_examples(path: Path, root: Path) -> dict[str, dict[str, Any]]:
             functions = result.setdefault(str(resolved), {})
             if function in functions:
                 raise ValueError(INVALID)
-            _validate_inputs(entry)
+            if "scenarios" in entry:
+                variants = entry["scenarios"]
+                if (set(entry) != {"file", "function", "scenarios"} or not isinstance(variants, list)
+                        or not 1 <= len(variants) <= 16):
+                    raise ValueError(INVALID)
+                for variant in variants:
+                    if (not isinstance(variant, dict) or not variant
+                            or variant.keys() - SECTIONS - {"locals", "mutations", "returns"}):
+                        raise ValueError(INVALID)
+                    _validate_inputs(variant)
+            else:
+                _validate_inputs(entry)
             functions[function] = entry
         return result
     except (KeyError, OSError, ValueError, TypeError, OverflowError, RuntimeError):

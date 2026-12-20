@@ -211,3 +211,10 @@ def test_request_loop_size(tmp_path: Path, size: int, expected: list[str]) -> No
         getattr(asyncio,key)(work())"""
     results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
     assert [f.rule_id for f in results] == expected
+
+
+@pytest.mark.parametrize("cases", [[], None, [None], [{}], [{"file": "app.py"}], [{"scenarios": []}],
+                                    [{"parameters": {"k": [1]}}] * 17])
+def test_bad_scenario_shape(tmp_path: Path, cases: object) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, scenarios=cases), tmp_path)
