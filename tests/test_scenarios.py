@@ -218,3 +218,8 @@ def test_request_loop_size(tmp_path: Path, size: int, expected: list[str]) -> No
 def test_bad_scenario_shape(tmp_path: Path, cases: object) -> None:
     with pytest.raises(ValueError):
         load_examples(sample(tmp_path, scenarios=cases), tmp_path)
+
+
+def test_reject_blended_scenarios(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        load_examples(sample(tmp_path, parameters={"n": [1]}, scenarios=[{"parameters": {"n": [2]}}]), tmp_path)
