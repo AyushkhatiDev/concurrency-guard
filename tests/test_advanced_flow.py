@@ -172,3 +172,12 @@ def test_product_repeat() -> None:
             if i+j==4: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_product_empty() -> None:
+    assert runner("""
+        from itertools import product
+        key="run"
+        for i,j in product(range(1000000000),[]): key="sleep"
+        getattr(asyncio,key)(work())
+        """)
