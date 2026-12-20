@@ -240,3 +240,7 @@ def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 262144) 
 
 def test_late_scenario(tmp_path: Path) -> None:
     assert correlated(tmp_path, [(1,2), (4,2)]) == ["CG-039"]
+
+
+def test_no_cross_scenario_pairs(tmp_path: Path) -> None:
+    assert not correlated(tmp_path, [(1,2), (4,5)])
