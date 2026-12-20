@@ -87,3 +87,10 @@ def test_affine_python_parity() -> None:
                         total = sum(slope*i+offset for i in span)
                         actual = counter_update(node, span, {"n": frozenset({"scalar:0"})})
                         assert actual == (("n", total) if span else None)
+
+
+@pytest.mark.parametrize("expr", ["i*i", "n+i", "i+f()", "i//2", "other*i"])
+def test_reject_non_affine(expr: str) -> None:
+    node = ast.parse(f"for i in xs: n+={expr}").body[0]
+    assert isinstance(node, ast.For)
+    assert counter_update(node, range(99), {"n": frozenset({"scalar:0"})}) is None
