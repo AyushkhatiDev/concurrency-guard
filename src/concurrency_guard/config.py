@@ -266,6 +266,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     if confidence not in {"low", "medium", "high"}:
         raise ValueError("confidence must be low, medium or high")
 
+    cap = raw.get("max_loop_iterations", 262144)
+    if type(cap) is not int or not 1 <= cap <= 1048576:
+        raise ValueError("max_loop_iterations must be an integer from 1 to 1048576")
     jobs_val = raw.get("jobs")
     if jobs_val is not None and (isinstance(jobs_val, bool) or not str(jobs_val).isascii()
                                  or not str(jobs_val).isdigit()):
@@ -317,6 +320,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         exclude=exclude_list,
         confidence=confidence,
         jobs=jobs,
+        max_loop_iterations=cap,
         custom_lock_names=custom_locks,
         sync_callbacks=contracts,
         per_file_ignores=per_file_ignores,
