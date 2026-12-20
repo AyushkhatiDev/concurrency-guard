@@ -254,3 +254,7 @@ def test_scenarios_share_visits(tmp_path: Path, caplog: pytest.LogCaptureFixture
     assert not correlated(tmp_path, [(2,5), (2,1)], cap=3)
     assert "Partial dispatch analysis" in caplog.text
     assert correlated(tmp_path, [(2,5), (2,1)], cap=4) == ["CG-039"]
+
+
+def test_prior_scenario_survives_limit(tmp_path: Path) -> None:
+    assert correlated(tmp_path, [(2,1), (2,5)], cap=3) == ["CG-039"]

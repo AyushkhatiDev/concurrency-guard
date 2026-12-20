@@ -2956,7 +2956,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 known = proven.candidates.get(call)
                 if known and len(known) == 1:
                     continue
-                if samples and call in reviews and reviews[call][1].candidates[call] == options:
+                if samples and call in reviews and (
+                    reviews[call][0] == "CG-039" or reviews[call][1].candidates[call] == options
+                ):
                     continue
                 if samples and options != known:
                     reviews[call] = ("CG-039", flow)
