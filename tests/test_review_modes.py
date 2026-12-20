@@ -153,3 +153,26 @@ def test_callback_review_exit(tmp_path: Path, fmt: str, selected: bool) -> None:
         assert finding["level"] == "note" and finding["codeFlows"]
     elif fmt == "json":
         assert json.loads(res.stdout)["findings"][0]["rule_id"] == "CG-042"
+
+
+@pytest.mark.parametrize("fmt", ["json", "sarif"])
+def test_scenario_outputs(tmp_path: Path, fmt: str) -> None:
+    path = tmp_path / "app.py"
+    path.write_text('import asyncio\nasync def run(n,k):\n    key="sleep"\n    for i in range(n):\n'
+                    '        if i==k: key="run"\n    getattr(asyncio,key)(work())')
+    variants = [{"parameters": {"n": [4], "k": [k]}, "environment": {"MODE": ["private-marker"]}}
+                for k in (5, 2, 3)]
+    profile = tmp_path / "inputs.json"
+    profile.write_text(json.dumps({"version": 1, "inputs": [
+        {"file": "app.py", "function": "run", "scenarios": variants}]}))
+    args = ["scan", str(path), "--format", fmt, "--runtime-inputs", str(profile), "--no-cache"]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0 and "private-marker" not in result.output
+    report = json.loads(result.stdout)
+    if fmt == "sarif":
+        finding, = report["runs"][0]["results"]
+        assert finding["ruleId"] == "CG-039" and finding["level"] == "note"
+    else:
+        finding, = report["findings"]
+        assert finding["rule_id"] == "CG-039" and finding["confidence"] == "LOW"
+    assert CliRunner().invoke(app, [*args, "--select-rule", "CG-039"]).exit_code == 1

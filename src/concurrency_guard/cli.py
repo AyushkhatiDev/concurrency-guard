@@ -156,6 +156,9 @@ def scan(
         help="Write scan report directly to an output file (e.g. results.sarif or report.json).",
     ),
     rules: Optional[Path] = typer.Option(None, "--rules", help="YAML file containing custom concurrency rules"),
+    max_loop_iterations: Optional[int] = typer.Option(
+        None, "--max-loop-iterations", min=1, max=1048576, help="Shared simulated loop visits per function."
+    ),
     review_dispatch: bool = typer.Option(False, "--review-dispatch", help="Include low-confidence dispatch reviews."),
     runtime_inputs: Optional[Path] = typer.Option(None, "--runtime-inputs", help="Offline JSON input examples."),
     strict_inputs: bool = typer.Option(
@@ -265,6 +268,8 @@ def scan(
     except (FileNotFoundError, ValueError) as err:
         raise typer.BadParameter(str(err), param_hint="--config") from err
 
+    if max_loop_iterations is not None:
+        config.max_loop_iterations = max_loop_iterations
     if runtime_inputs is not None:
         if output and runtime_inputs.resolve() == output.resolve():
             raise typer.BadParameter("Report would replace runtime inputs", param_hint="--output")

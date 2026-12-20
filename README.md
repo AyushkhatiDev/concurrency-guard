@@ -144,7 +144,27 @@ Use *mutations* when a call like `configure(routes)` can change a local dictiona
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 1,048,576 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 2,097,152 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+
+### Correlated runtime examples
+
+Use *scenarios* when inputs belong together. For example, these records keep each count paired with its index.
+
+~~~json
+{
+  "version": 1,
+  "inputs": [{
+    "file": "app.py",
+    "function": "handle",
+    "scenarios": [
+      {"parameters": {"count": [1], "index": [2]}},
+      {"parameters": {"count": [4], "index": [5]}}
+    ]
+  }]
+}
+~~~
+
+The scanner never combines count 4 with index 2 across these records. Include 1–16 independent records per function and place all example fields inside them. Use one value for each correlated field. Records share a review budget in input order. A partial-analysis warning means later scenarios may be incomplete. Repeated hits produce one advisory per call site.
 
 ### Check callbacks and registration loops in v4.10.0
 
@@ -162,9 +182,13 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 131,072 items are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a 131,072-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. More complex conditions use bounded simulation when their inputs are known. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 262,144 items by default are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a default 262,144-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. More complex conditions use bounded simulation when their inputs are known. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
-### Dependent loops in v4.15.0
+### Choosing a loop budget
+
+Run *cguard scan . --max-loop-iterations 524288* for deeper simulation. To set the project default, put *max_loop_iterations = 524288* under *[tool.cguard]* in pyproject.toml. The CLI takes precedence. Values must be integers between 1 and 1,048,576. Larger caps can increase scan time. Independent limits on expression steps and branch states still apply.
+
+### Dependent loops in v4.16.0
 
 ~~~python
 async def handle():
@@ -176,7 +200,9 @@ async def handle():
     getattr(asyncio, key)(work())  # CG-037
 ~~~
 
-The inner loop visits 79,800 pairs. Only the last pair selects the nested event loop. The scanner can also track tuple swaps, floor division, modulo and leading index guards that break or continue. It computes simple integer sums directly when the loop body only adds or subtracts a constant or the index. Other recurrences remain subject to the shared work limits.
+The inner loop visits 79,800 pairs. Only the last pair selects the nested event loop. The scanner can also track tuple swaps, floor division, modulo and leading index guards that break or continue. It computes simple integer sums directly when the loop body only adds or subtracts a constant or the index. It can also sum integer expressions like `2*i + 1` and check whether a pair in a triangular loop can reach a fixed sum. These shortcuts require a single supported update and exact bounds. Other recurrences remain subject to the shared work limits.
+
+The scanner follows imported itertools.product calls with up to eight positions over known ranges and simple literal sequences. For range loops, a deterministic break or continue guard may follow simple assignments. Strict zip inputs of different known lengths prevent normal exhaustion when there is no break.
 
 ### Review ambiguous callbacks in v4.14.0
 

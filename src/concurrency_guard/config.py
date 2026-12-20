@@ -65,6 +65,7 @@ class CGuardConfig:
     config_source: Optional[Path] = None
     sync_callbacks: dict[str, Union[int, str]] = field(default_factory=dict)
     review_dispatch: bool = False
+    max_loop_iterations: int = 262144
     runtime_examples: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
     def deterministic_hash(self) -> str:
@@ -75,6 +76,7 @@ class CGuardConfig:
             "exclude": sorted(self.exclude),
             "confidence": self.confidence.lower(),
             "jobs": self.jobs,
+            "max_loop_iterations": self.max_loop_iterations,
             "custom_lock_names": sorted(self.custom_lock_names),
             "per_file_ignores": {
                 k: sorted(r.upper() for r in v)
@@ -264,6 +266,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     if confidence not in {"low", "medium", "high"}:
         raise ValueError("confidence must be low, medium or high")
 
+    cap = raw.get("max_loop_iterations", 262144)
+    if type(cap) is not int or not 1 <= cap <= 1048576:
+        raise ValueError("max_loop_iterations must be an integer from 1 to 1048576")
     jobs_val = raw.get("jobs")
     if jobs_val is not None and (isinstance(jobs_val, bool) or not str(jobs_val).isascii()
                                  or not str(jobs_val).isdigit()):
@@ -315,6 +320,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         exclude=exclude_list,
         confidence=confidence,
         jobs=jobs,
+        max_loop_iterations=cap,
         custom_lock_names=custom_locks,
         sync_callbacks=contracts,
         per_file_ignores=per_file_ignores,

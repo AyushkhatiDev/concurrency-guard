@@ -112,3 +112,39 @@ def guard_indices(stmt: ast.For, span: range, names: dict[str, str], depth: int 
     if span[0] != span[-1]:
         indices.append(span[-1])
     return indices
+
+
+def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | None) -> bool:
+    """Prove empty ranges from an immediately preceding literal bound."""
+    if isinstance(prior, ast.AnnAssign) and prior.value is not None:
+        prior = ast.Assign(targets=[prior.target], value=prior.value)
+    if not (isinstance(prior, ast.Assign) and len(prior.targets) == 1 and isinstance(prior.targets[0], ast.Name)
+            and isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and not expr.keywords
+            and names.get(expr.func.id, expr.func.id) in {"range", "builtins.range"}):
+        return False
+    variable = prior.targets[0].id
+    if variable == expr.func.id or integer(prior.value) is None:
+        return False
+    args = [prior.value if isinstance(a, ast.Name) and a.id == variable else a for a in expr.args]
+    return static_range(ast.Call(func=expr.func, args=args, keywords=[]), names) == range(0)
+
+
+def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
+    """Only exhaustion raises for unequal strict inputs. A break can exit first."""
+    call = stmt.iter
+    if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or names.get(call.func.id, call.func.id) not in {"zip", "builtins.zip"}
+            or len(call.keywords) != 1 or call.keywords[0].arg != "strict"
+            or not isinstance(call.keywords[0].value, ast.Constant) or call.keywords[0].value.value is not True
+            or any(isinstance(n, ast.Break) for n in ast.walk(stmt))):
+        return False
+    sizes = set()
+    for arg in call.args:
+        if isinstance(arg, (ast.Tuple, ast.List)) and not any(isinstance(x, ast.Starred) for x in arg.elts):
+            sizes.add(len(arg.elts))
+        else:
+            span = static_range(arg, names)
+            if span is None:
+                return False
+            sizes.add(0 if span == range(0) else (span[-1] - span[0]) // span.step + 1)
+    return len(sizes) > 1

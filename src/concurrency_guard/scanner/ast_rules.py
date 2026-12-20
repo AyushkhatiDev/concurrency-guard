@@ -2940,21 +2940,32 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             str(Path(self.filename).resolve()), {}
         ).get(self._qualified_function(node), {})
         reviews: dict[ast.Call, tuple[str, Analysis]] = {}
-        scenarios: list[dict[str, Any]] = [{}, entry] if entry else [{}]
+        scenarios: list[dict[str, Any]] = [{}]
+        if entry:
+            scenarios.extend(entry.get("scenarios", [entry]))
+        visits = steps = states = 0
         for samples in scenarios:
             flow = Analysis(node, proven.names, self.parents, self.filename, proven.module,
-                            self.project_graph, examples=samples, review=True)
+                            self.project_graph, examples=samples, review=True, max_iterations=proven.max_iterations)
+            if samples:
+                flow.iterations, flow.steps, flow.states = visits, steps, states
             flow.block(node.body, flow.seed())
+            if samples:
+                visits, steps, states = flow.iterations, flow.steps, flow.states
             for call, options in flow.candidates.items():
                 known = proven.candidates.get(call)
                 if known and len(known) == 1:
                     continue
-                if samples and call in reviews and reviews[call][1].candidates[call] == options:
+                if samples and call in reviews and (
+                    reviews[call][0] == "CG-039" or reviews[call][1].candidates[call] == options
+                ):
                     continue
                 if samples and options != known:
                     reviews[call] = ("CG-039", flow)
                 elif not samples and len(options) > 1:
                     reviews[call] = ("CG-038", flow)
+            if samples and flow.limited:
+                break
         for call, (rule, analysis) in reviews.items():
             evidence = [EvidenceStep(self.filename, node.lineno, node.col_offset,
                                      "Offline input example" if rule == "CG-039" else "Dispatch scope")]
@@ -2990,7 +3001,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 or isinstance(n, ast.Assign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))
                 for n in scope_nodes(node))
         if self.module_tree is not None and (review or dynamic):
-            flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph)
+            flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph,
+                            max_iterations=getattr(self.config, "max_loop_iterations", 262144))
             flow.block(node.body, State())
             if review:
                 self._review_dispatch(flow)
