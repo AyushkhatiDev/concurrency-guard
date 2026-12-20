@@ -167,8 +167,10 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
     if (len(write.targets) != 1 or not isinstance(write.targets[0], ast.Name)
             or write.targets[0].id in {outer, inner, call.func.id} or not isinstance(write.value, ast.Constant)):
         return None
-    pair = test.left
-    target = integer(test.comparators[0])
+    pair, bound = test.left, test.comparators[0]
+    if isinstance(bound, ast.BinOp):
+        pair, bound = bound, pair
+    target = integer(bound)
     if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, ast.Add)
             or not isinstance(pair.left, ast.Name) or not isinstance(pair.right, ast.Name)
             or {pair.left.id, pair.right.id} != {outer, inner}):

@@ -134,3 +134,13 @@ def test_triangle_diagonal() -> None:
                 if i+j==1198: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_commuted() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(600):
+            for j in range(i):
+                if 15==j+i: key="run"
+        getattr(asyncio,key)(work())
+        """)
