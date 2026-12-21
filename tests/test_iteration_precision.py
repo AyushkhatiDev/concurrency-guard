@@ -524,3 +524,14 @@ def test_nested_else_mutations_are_not_folded() -> None:
         key="run" if n==46 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_outer_else_runs_once_after_nested_summary() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(i): n+=1
+        else: n+=1
+        key="run" if n==499999500001 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
