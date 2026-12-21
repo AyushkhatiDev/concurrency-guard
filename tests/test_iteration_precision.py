@@ -197,3 +197,13 @@ def test_islice_skips_huge_range_prefix() -> None:
         for i in islice(range(1000000000),999999998,None): pass
         [safe,asyncio.run][i%2](work())
         """)
+
+
+def test_overlapping() -> None:
+    assert runner("""
+        from itertools import pairwise
+        key="sleep"
+        for i,j in pairwise(range(10)):
+            if i+j==17: key="run"
+        getattr(asyncio,key)(work())
+        """)

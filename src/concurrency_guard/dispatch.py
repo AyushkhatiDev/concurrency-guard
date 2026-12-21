@@ -485,6 +485,12 @@ class Analysis:
         args = source.args
         if source.keywords or any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)):
             return None
+        if (api == "itertools.pairwise" and len(args) == 1 and isinstance(stmt.target, (ast.List, ast.Tuple))
+                and len(stmt.target.elts) == 2 and all(isinstance(e, ast.Name) for e in stmt.target.elts)):
+            pool = self.pool(args[0], state)
+            if pool is not None:
+                first, second = (e.id for e in stmt.target.elts if isinstance(e, ast.Name))
+                return ({first: a, second: b} for a, b in zip(self.pool_values(pool), self.pool_values(pool[1:])))
         if not isinstance(stmt.target, ast.Name):
             return None
         slot = stmt.target.id
@@ -506,7 +512,7 @@ class Analysis:
             sizes = {cardinality(arg, self.names) for arg in source.args}
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
-        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {"itertools.islice"}:
+        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {"itertools.islice", "itertools.pairwise"}:
             return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
             root = source.func.value if isinstance(source.func, ast.Attribute) else source.func
