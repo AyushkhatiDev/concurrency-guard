@@ -571,3 +571,13 @@ def test_triangle_difference() -> None:
                 if j-i==-999999: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_strict_triangle_excludes_diagonal_difference() -> None:
+    assert not runner("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(i):
+                if i-j==0: key="run"
+        getattr(asyncio,key)(work())
+        """)
