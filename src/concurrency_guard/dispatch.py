@@ -12,8 +12,8 @@ from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_no
 from concurrency_guard.iterations import (
     empty_builtin,
     guard_indices,
-    invalid_range,
     integer,
+    invalid_range,
     repeats_fixed_writes,
     static_range,
     strict_mismatch,

@@ -12,7 +12,12 @@ from concurrency_guard.async_scope import (
     scope_nodes,
     table_binding,
 )
-from concurrency_guard.iterations import empty_builtin, empty_named_range, invalid_range, strict_mismatch
+from concurrency_guard.iterations import (
+    empty_builtin,
+    empty_named_range,
+    invalid_range,
+    strict_mismatch,
+)
 from concurrency_guard.runtime_keys import PREFIX
 
 Scope = Union[ast.Module, ast.FunctionDef, ast.AsyncFunctionDef]
