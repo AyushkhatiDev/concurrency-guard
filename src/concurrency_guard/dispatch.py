@@ -259,13 +259,13 @@ class Analysis:
         if (self.review and self.examples and isinstance(expr, ast.Call)
                 and qualified(expr.func, self.names) in {"int", "builtins.int"}
                 and len(expr.args) == 1 and not expr.keywords):
-            choices = self.resolve(expr.args[0], state)
-            if scalar(choices) is not None:
-                return choices
-            if len(choices) == 1:
-                text = next(iter(choices))
-                if text.startswith(PREFIX):
-                    digits = text[len(PREFIX):].strip()
+            numeric_choices = self.resolve(expr.args[0], state)
+            if scalar(numeric_choices) is not None:
+                return numeric_choices
+            if len(numeric_choices) == 1:
+                numeric_text = next(iter(numeric_choices))
+                if numeric_text.startswith(PREFIX):
+                    digits = numeric_text[len(PREFIX):].strip()
                     if len(digits) <= 128 and digits.isascii() and (digits[1:] if digits.startswith(("+", "-")) else digits).isdecimal():
                         return self.samples([int(digits)])
             return UNKNOWN
