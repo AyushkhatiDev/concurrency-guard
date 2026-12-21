@@ -405,3 +405,14 @@ def test_coupled_counter_final_induction() -> None:
         key="run" if i==1 and x==-1000000 and y==-500000500000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_coupled_alias_uses_normal_simulation() -> None:
+    assert runner("""
+        x=1
+        for i in range(3):
+            x+=1
+            x+=x
+        key="run" if x==22 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
