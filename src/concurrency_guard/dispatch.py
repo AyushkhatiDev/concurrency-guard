@@ -323,6 +323,20 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "replace"
+                    and len(expr.args) in {2, 3} and not expr.keywords):
+                old = literal_key(expr.args[0], self.names)
+                new = literal_key(expr.args[1], self.names)
+                times = integer(expr.args[2]) if len(expr.args) == 3 else -1
+                if old is not None and new is not None and times is not None and -1 <= times <= 128:
+                    updated = set()
+                    for option in self.resolve(expr.func.value, state):
+                        if option.startswith(PREFIX):
+                            replaced = option[len(PREFIX):].replace(old, new, times)
+                            updated.add(PREFIX + replaced if len(replaced) <= 128 else "")
+                        else:
+                            updated.add("")
+                    return frozenset(updated)
             if (isinstance(expr.func, ast.Attribute) and len(expr.args) == 1 and not expr.keywords
                     and expr.func.attr in {"removeprefix", "removesuffix"}):
                 fragment = literal_key(expr.args[0], self.names)

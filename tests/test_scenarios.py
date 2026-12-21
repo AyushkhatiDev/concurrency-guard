@@ -298,3 +298,7 @@ def test_partition_selector(tmp_path: Path) -> None:
 
 def test_rpartition_absent(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.rpartition(":")[2]', 'run') == ["CG-039"]
+
+
+def test_replace_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.replace("-", "")', 'r-u-n') == ["CG-039"]
