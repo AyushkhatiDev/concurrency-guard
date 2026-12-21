@@ -14,3 +14,10 @@ def test_empty_product() -> None:
         import itertools
         for v in itertools.product([],range(5)): asyncio.run(work())
         """)
+
+
+def test_empty_repeated_pool() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.product([],repeat=2): asyncio.run(work())
+        """)
