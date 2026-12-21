@@ -318,3 +318,12 @@ def test_square_power() -> None:
         key="run" if n==8999955000050000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_nonlinear_counter_dependency_stays_unresolved() -> None:
+    assert not runner("""
+        n=1
+        for i in range(2000000): n+=n*i
+        key="run" if n==1 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
