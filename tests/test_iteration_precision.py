@@ -611,3 +611,13 @@ def test_triangle_unreachable_bound() -> None:
                 if i+j>=1999998: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_single_pair_inequality_excludes_equal() -> None:
+    assert not runner("""
+        key="sleep"
+        for i in range(2):
+            for j in range(i):
+                if i+j!=1: key="run"
+        getattr(asyncio,key)(work())
+        """)
