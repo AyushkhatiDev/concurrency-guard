@@ -166,3 +166,10 @@ def test_non_strict_shortest_pool() -> None:
         for i,key in zip([1],["run","sleep"],strict=False): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_strict_equal_safe_final() -> None:
+    assert not runner("""
+        for i,key in zip([1,2],["run","sleep"],strict=True): pass
+        getattr(asyncio,key)(work())
+        """)
