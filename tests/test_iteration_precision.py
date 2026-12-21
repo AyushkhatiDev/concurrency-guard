@@ -92,3 +92,10 @@ def test_empty_window() -> None:
         import itertools
         for v in itertools.islice(range(8),0): asyncio.run(work())
         """)
+
+
+def test_islice_past_end() -> None:
+    assert not runner("""
+        from itertools import islice
+        for x in islice(range(10),10,None): asyncio.run(work())
+        """)
