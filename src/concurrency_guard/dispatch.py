@@ -494,6 +494,11 @@ class Analysis:
         if not isinstance(stmt.target, ast.Name):
             return None
         slot = stmt.target.id
+        if api == "itertools.repeat" and len(args) == 2 and not any(isinstance(a, ast.Starred) for a in args):
+            count = number(args[1], state.values)
+            if count is not None:
+                repeated = self.resolve(args[0], state)
+                return ({slot: repeated} for _ in range(count))
         if api == "itertools.islice":
             bounds = islice_bounds(args)
             if bounds is not None:
@@ -512,7 +517,7 @@ class Analysis:
             sizes = {cardinality(arg, self.names) for arg in source.args}
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
-        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {"itertools.islice", "itertools.pairwise"}:
+        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {"itertools.islice", "itertools.pairwise", "itertools.repeat"}:
             return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
             root = source.func.value if isinstance(source.func, ast.Attribute) else source.func

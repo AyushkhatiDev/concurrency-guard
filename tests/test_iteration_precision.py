@@ -224,3 +224,12 @@ def test_pairwise_freezes_names_before_rebinding() -> None:
         for other,key in pairwise(["sleep","run",key]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_repeat_bound() -> None:
+    assert runner("""
+        from itertools import repeat
+        n=3
+        for key in repeat("run",n): pass
+        getattr(asyncio,key)(work())
+        """)
