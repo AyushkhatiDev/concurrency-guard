@@ -121,3 +121,11 @@ def test_zero_step() -> None:
         for i in range(1,2,0): asyncio.run(work())
         else: asyncio.run(work())
         """)
+
+
+def test_range_exception_handler_reachable() -> None:
+    assert runner("""
+        try:
+            for i in range(1,2,0): pass
+        except ValueError: asyncio.run(work())
+        """)
