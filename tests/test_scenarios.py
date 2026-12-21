@@ -329,3 +329,7 @@ def converted(tmp_path: Path, raw: object, expr: str = "int(raw)", setup: str = 
 
 def test_decimal_range(tmp_path: Path) -> None:
     assert converted(tmp_path, " +4 ") == ["CG-039"]
+
+
+def test_negative_stride(tmp_path: Path) -> None:
+    assert converted(tmp_path, "-2", "5, 0, int(raw)") == ["CG-039"]

@@ -264,7 +264,7 @@ class Analysis:
                 text = next(iter(choices))
                 if text.startswith(PREFIX):
                     digits = text[len(PREFIX):].strip()
-                    if len(digits) <= 128 and digits.isascii() and digits.removeprefix("+").isdecimal():
+                    if len(digits) <= 128 and digits.isascii() and (digits[1:] if digits.startswith(("+", "-")) else digits).isdecimal():
                         return self.samples([int(digits)])
             return UNKNOWN
         if isinstance(expr, ast.Name) and expr.id in state.values:
