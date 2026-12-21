@@ -431,3 +431,13 @@ def test_coupled_differential() -> None:
                     y += x
                 actual = coupled(stmt, seq, {"x": frozenset({"scalar:4"}), "y": frozenset({"scalar:-8"})})
                 assert actual == ({"x": x, "y": y, "i": seq[-1]} if seq else None)
+
+
+def test_rectangle() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(1000000): n+=i+j
+        key="run" if n==999999000000000000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)

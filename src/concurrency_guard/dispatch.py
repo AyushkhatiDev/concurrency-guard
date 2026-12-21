@@ -21,7 +21,7 @@ from concurrency_guard.iterations import (
     static_range,
     strict_mismatch,
 )
-from concurrency_guard.loop_summaries import accumulate, coupled
+from concurrency_guard.loop_summaries import accumulate, coupled, nested
 from concurrency_guard.loop_values import (
     compare,
     counter_update,
@@ -605,7 +605,8 @@ class Analysis:
                 self.forget(state, stmt.target.id)
                 state.values[stmt.target.id] = self.samples([sequence[-1]])
                 return []
-            updates = accumulate(stmt, sequence, state.values) or coupled(stmt, sequence, state.values)
+            updates = (accumulate(stmt, sequence, state.values) or coupled(stmt, sequence, state.values)
+                       or nested(stmt, sequence, state.values, self.names))
             if updates is not None:
                 for binding, amount in updates.items():
                     self.forget(state, binding)

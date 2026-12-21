@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from math import comb
 
-from concurrency_guard.iterations import integer
+from concurrency_guard.iterations import integer, static_range
 from concurrency_guard.loop_values import Bindings, number, scalar
 
 
@@ -99,3 +99,50 @@ def accumulate(stmt: ast.For, span: range, values: Bindings) -> dict[str, int] |
     delta = total(samples, count)
     result = start + (delta if isinstance(update.op, ast.Add) else -delta)
     return {name: result, index: span[-1]} if result.bit_length() <= 512 else None
+
+
+def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) -> dict[str, int] | None:
+    """Sum a polynomial across static rows or nonnegative triangular row lengths."""
+    if (not span or not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1
+            or not isinstance(stmt.body[0], ast.For)):
+        return None
+    row = stmt.body[0]
+    if (row.orelse or not isinstance(row.target, ast.Name) or not isinstance(row.iter, ast.Call)
+            or len(row.body) != 1 or not isinstance(row.body[0], ast.AugAssign)):
+        return None
+    call, update = row.iter, row.body[0]
+    if (not isinstance(call.func, ast.Name) or names.get(call.func.id, call.func.id) not in {"range", "builtins.range"}
+            or call.keywords or not isinstance(update.target, ast.Name)
+            or not isinstance(update.op, (ast.Add, ast.Sub))):
+        return None
+    i, j, target = stmt.target.id, row.target.id, update.target.id
+    if len({i, j, target, call.func.id}) != 4:
+        return None
+    initial = scalar(values.get(target))
+    degree = polynomial(update.value, {i, j})
+    if initial is None or degree is None:
+        return None
+    fixed = static_range(call, names)
+    if fixed is None:
+        return None
+    if not fixed:
+        return {i: span[-1]}
+    count = (span[-1]-span[0]) // span.step + 1
+    sums = []
+    for pos in range(min(count, degree+2)):
+        outer = span[pos]
+        inner = fixed
+        length = (inner[-1]-inner[0]) // inner.step + 1 if inner else 0
+        samples = []
+        for k in range(min(length, degree+1)):
+            point = {i: frozenset({f"scalar:{outer}"}), j: frozenset({f"scalar:{inner[k]}"})}
+            value = number(update.value, point)
+            if value is None:
+                return None
+            samples.append(value)
+        sums.append(total(samples, length))
+    delta = total(sums, count)
+    result = initial + (delta if isinstance(update.op, ast.Add) else -delta)
+    if result.bit_length() > 512:
+        return None
+    return {i: span[-1], j: fixed[-1], target: result}
