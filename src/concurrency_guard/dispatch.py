@@ -126,6 +126,13 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
                 if truth == matches:
                     keep.add(value)
             state.restrict(left.id, frozenset(keep), True)
+    if isinstance(op, (ast.Is, ast.IsNot)):
+        if isinstance(right, ast.Name):
+            left, right = right, left
+        if (isinstance(left, ast.Name) and isinstance(right, ast.Constant)
+                and (right.value is None or type(right.value) is bool)):
+            state.restrict(left.id, frozenset({"scalar:" + repr(right.value)}), truth == isinstance(op, ast.Is))
+        return
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if isinstance(right, ast.Name):
             left, right = right, left

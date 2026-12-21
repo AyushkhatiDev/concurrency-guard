@@ -646,3 +646,11 @@ def test_mixed_truth() -> None:
         if i: return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_null_identity() -> None:
+    assert runner("""
+        mode=None
+        key="sleep" if mode is not None else "run"
+        getattr(asyncio,key)(work())
+        """)
