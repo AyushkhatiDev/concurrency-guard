@@ -349,3 +349,7 @@ def test_shadowed_int(tmp_path: Path) -> None:
 
 def test_default_scan_excludes_profiles(tmp_path: Path) -> None:
     assert converted(tmp_path, "5", review=False) == []
+
+
+def test_split_count(tmp_path: Path) -> None:
+    assert converted(tmp_path, "count:5", "int(raw.split(':')[1])") == ["CG-039"]
