@@ -393,3 +393,15 @@ def test_coupled_updates_observe_post_increment() -> None:
         key="run" if y==-5 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_coupled_counter_final_induction() -> None:
+    assert runner("""
+        x=0
+        y=0
+        for i in range(1000000,0,-1):
+            x-=1
+            y+=x
+        key="run" if i==1 and x==-1000000 and y==-500000500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
