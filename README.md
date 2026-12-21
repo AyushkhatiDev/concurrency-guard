@@ -144,7 +144,7 @@ Use *mutations* when a call like `configure(routes)` can change a local dictiona
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,194,304 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+Offline review can follow a decimal string through int(raw) into a range bound, or a name through raw.split(":")[-1], partition and replace with literal arguments. Supply one count per scenario. These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,194,304 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Correlated runtime examples
 
