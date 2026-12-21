@@ -31,6 +31,7 @@ from concurrency_guard.loop_values import (
     triangle,
 )
 from concurrency_guard.runtime_keys import PREFIX, literal_key
+from concurrency_guard.selector_values import field as selector_field
 from concurrency_guard.selector_values import string_guard, truth_of
 
 MAX_VALUES = 32
@@ -281,6 +282,15 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
+            call = expr.value
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr in {"split", "rsplit"} and not call.keywords and len(call.args) in {1, 2}):
+                delimiter = literal_key(call.args[0], self.names)
+                index = number(expr.slice, state.values)
+                limit = integer(call.args[1]) if len(call.args) == 2 else -1
+                if delimiter and index is not None and limit is not None and -1 <= limit <= 128:
+                    return frozenset(selector_field(v, call.func.attr, delimiter, index, limit)
+                                     for v in self.resolve(call.func.value, state))
             if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
                     and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):

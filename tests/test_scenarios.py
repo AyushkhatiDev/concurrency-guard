@@ -267,3 +267,14 @@ def test_scenario_fingerprint_privacy(tmp_path: Path) -> None:
     original = config("private-case")
     assert "private-case" not in repr(original)
     assert original.deterministic_hash() != config("changed").deterministic_hash()
+
+
+def profile_keys(tmp_path: Path, expression: str, value: object) -> list[str]:
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, parameters={"raw": [value]}), tmp_path))
+    source = f"class Worker:\n    async def run(self, raw):\n        getattr(asyncio,{expression})(work())"
+    return [f.rule_id for f in scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)]
+
+
+def test_split_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(":")[-1]', 'task:run') == ["CG-039"]

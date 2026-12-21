@@ -27,3 +27,13 @@ def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozens
     suffix = test.args[0].value
     check = str.startswith if method.attr == "startswith" else str.endswith
     return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffix) == truth)
+
+
+def field(value: str, method: str, delimiter: str, index: int, limit: int) -> str:
+    if not value.startswith(PREFIX) or not delimiter or len(delimiter) > 128:
+        return ""
+    text = value[len(PREFIX):]
+    parts = text.split(delimiter, limit) if method == "split" else text.rsplit(delimiter, limit)
+    if not -len(parts) <= index < len(parts):
+        return ""
+    return PREFIX + parts[index]
