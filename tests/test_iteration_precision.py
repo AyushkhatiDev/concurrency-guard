@@ -678,3 +678,13 @@ def test_suffix_filter_removes_unsafe_target() -> None:
         if key.endswith("un"): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_late_nested_selection() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(520):
+            for j in range(520):
+                if i==519 and j==519: key="run"
+        getattr(asyncio,key)(work())
+        """)
