@@ -36,3 +36,10 @@ def test_shadowed_product_remains_unknown() -> None:
         itertools=vendor
         for v in itertools.product([]): asyncio.run(work())
         """)
+
+
+def test_singleton_pair() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.pairwise([1]): asyncio.run(work())
+        """)
