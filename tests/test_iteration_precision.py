@@ -654,3 +654,11 @@ def test_null_identity() -> None:
         key="sleep" if mode is not None else "run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_boolean_identity_is_distinct_from_integer() -> None:
+    assert not runner("""
+        enabled=1
+        key="run" if enabled is True else "sleep"
+        getattr(asyncio,key)(work())
+        """)
