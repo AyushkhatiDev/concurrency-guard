@@ -353,3 +353,7 @@ def test_default_scan_excludes_profiles(tmp_path: Path) -> None:
 
 def test_split_count(tmp_path: Path) -> None:
     assert converted(tmp_path, "count:5", "int(raw.split(':')[1])") == ["CG-039"]
+
+
+def test_explicit_base(tmp_path: Path) -> None:
+    assert converted(tmp_path, "10", "int(raw, 2)") == []
