@@ -294,3 +294,7 @@ def test_bad_separator(tmp_path: Path) -> None:
 
 def test_partition_selector(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.partition(".")[2].lower()', 'asyncio.RUN') == ["CG-039"]
+
+
+def test_rpartition_absent(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rpartition(":")[2]', 'run') == ["CG-039"]
