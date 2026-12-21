@@ -124,14 +124,16 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
         return None
     fixed = static_range(call, names)
     if fixed is None:
-        return None
-    if not fixed:
+        if (len(call.args) != 1 or not isinstance(call.args[0], ast.Name) or call.args[0].id != i
+                or min(span[0], span[-1]) < 0 or span[-1] == 0):
+            return None
+    elif not fixed:
         return {i: span[-1]}
     count = (span[-1]-span[0]) // span.step + 1
     sums = []
     for pos in range(min(count, degree+2)):
         outer = span[pos]
-        inner = fixed
+        inner = fixed if fixed is not None else range(outer)
         length = (inner[-1]-inner[0]) // inner.step + 1 if inner else 0
         samples = []
         for k in range(min(length, degree+1)):
@@ -145,4 +147,4 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
     result = initial + (delta if isinstance(update.op, ast.Add) else -delta)
     if result.bit_length() > 512:
         return None
-    return {i: span[-1], j: fixed[-1], target: result}
+    return {i: span[-1], j: fixed[-1] if fixed is not None else span[-1]-1, target: result}

@@ -462,3 +462,13 @@ def test_negative_inner_stride_preserves_final_indices() -> None:
         key="run" if n==-15000000 and j==2 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_sum() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(i): n+=1
+        key="run" if n==499999500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
