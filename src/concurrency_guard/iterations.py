@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 
 
 def integer(node: ast.expr) -> int | None:
@@ -57,8 +58,31 @@ def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
     return None
 
 
+def islice_bounds(args: list[ast.expr]) -> slice | None:
+    if not 2 <= len(args) <= 4:
+        return None
+    bounds: list[int | None] = []
+    for arg in args[1:]:
+        if isinstance(arg, ast.Constant) and arg.value is None:
+            bounds.append(None)
+        else:
+            value = integer(arg)
+            if value is None or not 0 <= value <= sys.maxsize:
+                return None
+            bounds.append(value)
+    if len(bounds) == 3 and bounds[-1] == 0:
+        return None
+    return slice(*bounds)
+
+
 def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
     name = iterator_name(call, names)
+    if name == "itertools.islice" and not call.keywords:
+        bounds = islice_bounds(call.args)
+        if bounds is not None:
+            start = bounds.start or 0
+            size = cardinality(call.args[0], names)
+            return (bounds.stop is not None and start >= bounds.stop) or (size is not None and start >= size)
     if name == "itertools.chain" and not call.keywords:
         return all(cardinality(v, names) == 0 for v in call.args)
     if name == "itertools.repeat" and len(call.args) == 2 and not call.keywords:

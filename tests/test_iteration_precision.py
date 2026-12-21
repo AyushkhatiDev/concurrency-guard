@@ -85,3 +85,10 @@ def test_unknown_chain_pool_may_yield() -> None:
         import itertools
         for v in itertools.chain([],vendor()): asyncio.run(work())
         """)
+
+
+def test_empty_window() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.islice(range(8),0): asyncio.run(work())
+        """)
