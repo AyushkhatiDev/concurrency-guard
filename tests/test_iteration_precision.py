@@ -173,3 +173,11 @@ def test_strict_equal_safe_final() -> None:
         for i,key in zip([1,2],["run","sleep"],strict=True): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_islice_registry() -> None:
+    assert runner("""
+        from itertools import islice
+        for key in islice(["run","sleep"],1): pass
+        getattr(asyncio,key)(work())
+        """)

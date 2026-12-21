@@ -14,6 +14,8 @@ from concurrency_guard.iterations import (
     empty_builtin,
     guard_indices,
     integer,
+    islice_bounds,
+    iterator_name,
     invalid_range,
     repeats_fixed_writes,
     static_range,
@@ -465,6 +467,35 @@ class Analysis:
 
         return stream()
 
+    def pool(self, source: ast.expr, state: State) -> range | list[Values] | None:
+        span = self.span(source, state)
+        if span is not None:
+            return span
+        if (isinstance(source, (ast.Tuple, ast.List)) and len(source.elts) <= self.max_iterations
+                and all(isinstance(n, (ast.Name, ast.Attribute, ast.Constant)) for n in source.elts)):
+            return [self.resolve(n, state) for n in source.elts]
+        return None
+
+    def pool_values(self, pool: range | list[Values]) -> Iterable[Values]:
+        for item in pool:
+            yield self.samples([item]) if isinstance(item, int) else item
+
+    def adapter_rows(self, stmt: ast.For, source: ast.Call, state: State) -> Iterable[dict[str, Values]] | None:
+        api = iterator_name(source, self.names)
+        args = source.args
+        if source.keywords or any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)):
+            return None
+        if not isinstance(stmt.target, ast.Name):
+            return None
+        slot = stmt.target.id
+        if api == "itertools.islice":
+            bounds = islice_bounds(args)
+            if bounds is not None:
+                pool = self.pool(args[0], state)
+                if pool is not None:
+                    return ({slot: item} for item in self.pool_values(pool[bounds]))
+        return None
+
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
         if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
@@ -475,6 +506,8 @@ class Analysis:
             sizes = {cardinality(arg, self.names) for arg in source.args}
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
+        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {"itertools.islice"}:
+            return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
             root = source.func.value if isinstance(source.func, ast.Attribute) else source.func
             if isinstance(root, ast.Name) and self.names.get(root.id):
