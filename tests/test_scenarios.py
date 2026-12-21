@@ -345,3 +345,7 @@ def test_malformed_signs(tmp_path: Path) -> None:
 
 def test_shadowed_int(tmp_path: Path) -> None:
     assert converted(tmp_path, "5", setup="int=vendor") == []
+
+
+def test_default_scan_excludes_profiles(tmp_path: Path) -> None:
+    assert converted(tmp_path, "5", review=False) == []
