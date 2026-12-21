@@ -306,3 +306,7 @@ def test_replace_selector(tmp_path: Path) -> None:
 
 def test_limited_replace(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.replace("-", "", 1)', 'r-u-n') == []
+
+
+def test_unknown_replacement(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.replace(vendor(), "")', 'run') == []
