@@ -601,3 +601,13 @@ def test_triangle_order() -> None:
                 if 1999996 < i+j: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_unreachable_bound() -> None:
+    assert not runner("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(i):
+                if i+j>=1999998: key="run"
+        getattr(asyncio,key)(work())
+        """)
