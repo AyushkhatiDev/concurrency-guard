@@ -43,3 +43,10 @@ def test_singleton_pair() -> None:
         import itertools
         for v in itertools.pairwise([1]): asyncio.run(work())
         """)
+
+
+def test_pairwise_alias_over_single_range() -> None:
+    assert not runner("""
+        from itertools import pairwise as pairs
+        for v in pairs(range(4,6,2)): asyncio.run(work())
+        """)
