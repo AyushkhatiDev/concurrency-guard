@@ -50,6 +50,8 @@ def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
 
 
 def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, (str, bytes)):
+        return len(expr.value)
     if isinstance(expr, (ast.Tuple, ast.List)) and not any(isinstance(v, ast.Starred) for v in expr.elts):
         return len(expr.elts)
     span = static_range(expr, names)

@@ -136,3 +136,10 @@ def test_custom_zero_step_range() -> None:
         range=vendor
         for i in range(1,2,0): asyncio.run(work())
         """)
+
+
+def test_pairwise_bytes() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.pairwise(b"a"): asyncio.run(work())
+        """)
