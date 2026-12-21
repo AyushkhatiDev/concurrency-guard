@@ -28,3 +28,11 @@ def test_zero_repeat_emits_empty_tuple() -> None:
         import itertools
         for v in itertools.product([],repeat=0): asyncio.run(work())
         """)
+
+
+def test_shadowed_product_remains_unknown() -> None:
+    assert runner("""
+        import itertools
+        itertools=vendor
+        for v in itertools.product([]): asyncio.run(work())
+        """)
