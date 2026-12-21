@@ -35,8 +35,8 @@ from concurrency_guard.selector_values import field as selector_field
 from concurrency_guard.selector_values import string_guard, truth_of
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 262144
-MAX_DISPATCH_STEPS = 2097152
+MAX_ITERATIONS = 524288
+MAX_DISPATCH_STEPS = 4194304
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})

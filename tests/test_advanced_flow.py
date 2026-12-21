@@ -10,7 +10,7 @@ from concurrency_guard.loop_values import counter_update
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
-def runner(body: str, cap: int = 262144) -> bool:
+def runner(body: str, cap: int = 524288) -> bool:
     code = "import asyncio\nasync def job(flag):\n" + indent(dedent(body), "    ")
     config = CGuardConfig(max_loop_iterations=cap)
     return any(f.rule_id == "CG-037" for f in scan_source_code(code, config=config))

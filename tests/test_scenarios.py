@@ -225,7 +225,7 @@ def test_reject_blended_scenarios(tmp_path: Path) -> None:
         load_examples(sample(tmp_path, parameters={"n": [1]}, scenarios=[{"parameters": {"n": [2]}}]), tmp_path)
 
 
-def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 262144) -> list[str]:
+def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 524288) -> list[str]:
     scenarios = [{"parameters": {"n": [n], "k": [k]}} for n, k in pairs]
     cfg = CGuardConfig(review_dispatch=True, max_loop_iterations=cap, runtime_examples=load_examples(
         sample(tmp_path, scenarios=scenarios), tmp_path))
