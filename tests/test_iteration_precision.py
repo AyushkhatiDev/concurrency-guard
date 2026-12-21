@@ -181,3 +181,11 @@ def test_islice_registry() -> None:
         for key in islice(["run","sleep"],1): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_islice_stride_keeps_last_selected_value() -> None:
+    assert not runner("""
+        import itertools
+        for key in itertools.islice(["run","run","sleep"],0,None,2): pass
+        getattr(asyncio,key)(work())
+        """)
