@@ -282,3 +282,7 @@ def test_split_selector(tmp_path: Path) -> None:
 
 def test_rsplit_selector(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.rsplit("/",1)[1]', 'api/v1/run') == ["CG-039"]
+
+
+def test_absent_field(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(":")[1]', 'run') == []
