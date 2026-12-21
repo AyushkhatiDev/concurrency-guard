@@ -256,6 +256,17 @@ class Analysis:
             sample = self.example(expr)
             if sample is not None:
                 return sample
+        if (self.review and self.examples and isinstance(expr, ast.Call)
+                and qualified(expr.func, self.names) in {"int", "builtins.int"}
+                and len(expr.args) == 1 and not expr.keywords):
+            choices = self.resolve(expr.args[0], state)
+            if len(choices) == 1:
+                text = next(iter(choices))
+                if text.startswith(PREFIX):
+                    digits = text[len(PREFIX):].strip()
+                    if len(digits) <= 128 and digits.isascii() and digits.removeprefix("+").isdecimal():
+                        return self.samples([int(digits)])
+            return UNKNOWN
         if isinstance(expr, ast.Name) and expr.id in state.values:
             return state.values[expr.id]
         if self.review and isinstance(expr, ast.Attribute) and expr.attr == "value" and isinstance(expr.value, ast.Attribute):
@@ -455,7 +466,7 @@ class Analysis:
         for arg in expr.args:
             value = number(arg, state.values)
             if value is None and self.review and self.examples:
-                example = self.example(arg)
+                example = self.resolve(arg, state)
                 if example:
                     value = scalar(example)
             if value is None:

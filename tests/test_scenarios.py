@@ -310,3 +310,22 @@ def test_limited_replace(tmp_path: Path) -> None:
 
 def test_unknown_replacement(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.replace(vendor(), "")', 'run') == []
+
+
+def converted(tmp_path: Path, raw: object, expr: str = "int(raw)", setup: str = "pass",
+              review: bool = True) -> list[str]:
+    cfg = CGuardConfig(review_dispatch=review, runtime_examples=load_examples(
+        sample(tmp_path, parameters={"raw": [raw]}), tmp_path))
+    source = f"""class Worker:
+    async def run(self, raw):
+        {setup}
+        key="sleep"
+        for i in range({expr}):
+            if i==3: key="run"
+        getattr(asyncio,key)(work())"""
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    return [f.rule_id for f in results]
+
+
+def test_decimal_range(tmp_path: Path) -> None:
+    assert converted(tmp_path, " +4 ") == ["CG-039"]
