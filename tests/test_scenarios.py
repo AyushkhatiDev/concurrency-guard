@@ -341,3 +341,7 @@ def test_numeric_profile_conversion(tmp_path: Path) -> None:
 
 def test_malformed_signs(tmp_path: Path) -> None:
     assert converted(tmp_path, "+-4") == []
+
+
+def test_shadowed_int(tmp_path: Path) -> None:
+    assert converted(tmp_path, "5", setup="int=vendor") == []
