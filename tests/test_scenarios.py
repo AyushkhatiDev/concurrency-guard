@@ -333,3 +333,7 @@ def test_decimal_range(tmp_path: Path) -> None:
 
 def test_negative_stride(tmp_path: Path) -> None:
     assert converted(tmp_path, "-2", "5, 0, int(raw)") == ["CG-039"]
+
+
+def test_numeric_profile_conversion(tmp_path: Path) -> None:
+    assert converted(tmp_path, 4) == ["CG-039"]

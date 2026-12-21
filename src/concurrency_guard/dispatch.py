@@ -260,6 +260,8 @@ class Analysis:
                 and qualified(expr.func, self.names) in {"int", "builtins.int"}
                 and len(expr.args) == 1 and not expr.keywords):
             choices = self.resolve(expr.args[0], state)
+            if scalar(choices) is not None:
+                return choices
             if len(choices) == 1:
                 text = next(iter(choices))
                 if text.startswith(PREFIX):
