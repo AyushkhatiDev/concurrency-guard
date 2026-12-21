@@ -64,3 +64,10 @@ def test_negative_repeat() -> None:
         import itertools
         for v in itertools.repeat("x",-2): asyncio.run(work())
         """)
+
+
+def test_unbounded_repeat_may_run() -> None:
+    assert runner("""
+        from itertools import repeat
+        for v in repeat(None): asyncio.run(work())
+        """)
