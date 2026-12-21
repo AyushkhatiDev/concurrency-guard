@@ -57,3 +57,10 @@ def test_two_values_form_one_pair() -> None:
         import itertools
         for v in itertools.pairwise([1,2]): asyncio.run(work())
         """)
+
+
+def test_negative_repeat() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.repeat("x",-2): asyncio.run(work())
+        """)
