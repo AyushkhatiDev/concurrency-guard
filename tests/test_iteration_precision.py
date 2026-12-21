@@ -441,3 +441,14 @@ def test_rectangle() -> None:
         key="run" if n==999999000000000000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_empty_rectangle_preserves_inner_target() -> None:
+    assert runner("""
+        n=15
+        j=8
+        for i in range(1000000):
+            for j in range(0): n+=i+j
+        key="run" if n==15 and j==8 and i==999999 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
