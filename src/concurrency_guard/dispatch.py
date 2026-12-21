@@ -284,7 +284,10 @@ class Analysis:
         if isinstance(expr, ast.Subscript):
             call = expr.value
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
-                    and call.func.attr in {"split", "rsplit"} and not call.keywords and len(call.args) in {1, 2}):
+                    and not call.keywords and (
+                        call.func.attr in {"split", "rsplit"} and len(call.args) in {1, 2}
+                        or call.func.attr in {"partition", "rpartition"} and len(call.args) == 1
+                    )):
                 delimiter = literal_key(call.args[0], self.names)
                 index = number(expr.slice, state.values)
                 limit = integer(call.args[1]) if len(call.args) == 2 else -1

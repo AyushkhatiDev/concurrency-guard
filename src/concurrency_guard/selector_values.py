@@ -33,7 +33,11 @@ def field(value: str, method: str, delimiter: str, index: int, limit: int) -> st
     if not value.startswith(PREFIX) or not delimiter or len(delimiter) > 128:
         return ""
     text = value[len(PREFIX):]
-    parts = text.split(delimiter, limit) if method == "split" else text.rsplit(delimiter, limit)
+    parts: list[str] | tuple[str, str, str]
+    if method in {"partition", "rpartition"}:
+        parts = text.partition(delimiter) if method == "partition" else text.rpartition(delimiter)
+    else:
+        parts = text.split(delimiter, limit) if method == "split" else text.rsplit(delimiter, limit)
     if not -len(parts) <= index < len(parts):
         return ""
     return PREFIX + parts[index]
