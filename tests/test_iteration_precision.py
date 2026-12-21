@@ -273,3 +273,12 @@ def test_literal_bytes() -> None:
         for i in b"BA": pass
         [safe,asyncio.run][i%2](work())
         """)
+
+
+def test_character_dispatch_order() -> None:
+    assert runner("""
+        key="sleep"
+        for ch in "xyz":
+            if ch=="z": key="run"
+        getattr(asyncio,key)(work())
+        """)
