@@ -178,14 +178,15 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
     guard = child.body[0]
     test = guard.test
     if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], ast.Assign)
-            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq)):
+            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS):
         return None
     write = guard.body[0]
     if (len(write.targets) != 1 or not isinstance(write.targets[0], ast.Name)
             or write.targets[0].id in {outer, inner, call.func.id} or not isinstance(write.value, ast.Constant)):
         return None
     pair, bound = test.left, test.comparators[0]
-    if isinstance(bound, ast.BinOp):
+    reversed_test = isinstance(bound, ast.BinOp)
+    if reversed_test:
         pair, bound = bound, pair
     target = integer(bound)
     if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, (ast.Add, ast.Sub))
@@ -199,5 +200,9 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
         high = span[-1]
         if pair.left.id == inner:
             low, high = -high, -low
-    hit = low <= target <= high
+    op = COMPARISONS[type(test.ops[0])]
+    if isinstance(test.ops[0], ast.Eq):
+        hit = low <= target <= high
+    else:
+        hit = any(op(target, endpoint) if reversed_test else op(endpoint, target) for endpoint in (low, high))
     return inner, last, write if hit else None

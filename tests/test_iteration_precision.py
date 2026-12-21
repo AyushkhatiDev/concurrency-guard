@@ -591,3 +591,13 @@ def test_inclusive_triangle_reaches_diagonal() -> None:
                 if j-i==0: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triangle_order() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(i):
+                if 1999996 < i+j: key="run"
+        getattr(asyncio,key)(work())
+        """)
