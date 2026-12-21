@@ -44,6 +44,38 @@ def total(samples: list[int], count: int) -> int:
     return result
 
 
+def coupled(stmt: ast.For, span: range, values: Bindings) -> dict[str, int] | None:
+    """Compute a prefix sum of the first counter after each update."""
+    if not span or not isinstance(stmt.target, ast.Name) or len(stmt.body) != 2:
+        return None
+    first, second = stmt.body
+    if (not isinstance(first, ast.AugAssign) or not isinstance(second, ast.AugAssign)
+            or not isinstance(first.target, ast.Name) or not isinstance(second.target, ast.Name)
+            or not isinstance(first.op, (ast.Add, ast.Sub)) or not isinstance(second.op, (ast.Add, ast.Sub))
+            or not isinstance(second.value, ast.Name) or second.value.id != first.target.id):
+        return None
+    index, x, y = stmt.target.id, first.target.id, second.target.id
+    if len({index, x, y}) != 3:
+        return None
+    a, b = scalar(values.get(x)), scalar(values.get(y))
+    degree = polynomial(first.value, {index})
+    if a is None or b is None or degree is None:
+        return None
+    count = (span[-1] - span[0]) // span.step + 1
+    changes = []
+    for pos in range(min(degree+2, count)):
+        step = number(first.value, {index: frozenset({f"scalar:{span[pos]}"})})
+        if step is None:
+            return None
+        changes.append(step if isinstance(first.op, ast.Add) else -step)
+    final = a + total(changes, count)
+    weighted = a*count + total([(count-i)*d for i, d in enumerate(changes)], count)
+    result = b + (weighted if isinstance(second.op, ast.Add) else -weighted)
+    if max(final.bit_length(), result.bit_length()) > 512:
+        return None
+    return {x: final, y: result, index: span[-1]}
+
+
 def accumulate(stmt: ast.For, span: range, values: Bindings) -> dict[str, int] | None:
     if not span or not isinstance(stmt.target, ast.Name) or len(stmt.body) != 1:
         return None

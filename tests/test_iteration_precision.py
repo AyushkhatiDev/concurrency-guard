@@ -369,3 +369,15 @@ def test_polynomial_rejections() -> None:
         stmt = ast.parse(f"for i in xs: n+={expression}").body[0]
         assert isinstance(stmt, ast.For)
         assert accumulate(stmt, range(5), {"n": frozenset({"scalar:0"})}) is None
+
+
+def test_coupled_prefix() -> None:
+    assert runner("""
+        x=0
+        y=0
+        for i in range(1000000):
+            x+=1
+            y+=x
+        key="run" if y==500000500000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)

@@ -14,13 +14,14 @@ from concurrency_guard.iterations import (
     empty_builtin,
     guard_indices,
     integer,
+    invalid_range,
     islice_bounds,
     iterator_name,
-    invalid_range,
     repeats_fixed_writes,
     static_range,
     strict_mismatch,
 )
+from concurrency_guard.loop_summaries import accumulate, coupled
 from concurrency_guard.loop_values import (
     compare,
     counter_update,
@@ -603,6 +604,13 @@ class Analysis:
                 self.sources[name] = stmt.body[0]
                 self.forget(state, stmt.target.id)
                 state.values[stmt.target.id] = self.samples([sequence[-1]])
+                return []
+            updates = accumulate(stmt, sequence, state.values) or coupled(stmt, sequence, state.values)
+            if updates is not None:
+                for binding, amount in updates.items():
+                    self.forget(state, binding)
+                    state.values[binding] = self.samples([amount])
+                    self.sources[binding] = stmt.body[0]
                 return []
         if (sequence is not None and isinstance(stmt.target, ast.Name)
                 and repeats_fixed_writes(stmt.body, self.names)):
