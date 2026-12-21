@@ -492,3 +492,14 @@ def test_decreasing_width_matches_reversed_triangle() -> None:
         key="run" if n==500000500000 and j==0 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_trailing_empty_row_retains_last_live_index() -> None:
+    assert runner("""
+        j=9
+        n=0
+        for i in range(4):
+            for j in range(3-i): n+=1
+        key="run" if n==6 and j==0 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
