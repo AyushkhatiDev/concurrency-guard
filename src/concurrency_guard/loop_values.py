@@ -38,6 +38,13 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
             return None
         return -operand if isinstance(expr.op, ast.USub) else operand
     if isinstance(expr, ast.BinOp):
+        if isinstance(expr.op, ast.Pow):
+            exponent = integer(expr.right)
+            base = number(expr.left, values, depth + 1)
+            if base is None or exponent is None or exponent not in {2, 3}:
+                return None
+            power: int = base ** exponent
+            return power if power.bit_length() <= 512 else None
         op = OPS.get(type(expr.op))
         if op is None:
             return None

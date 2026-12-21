@@ -309,3 +309,12 @@ def test_signed_square() -> None:
         key="run" if n==-8999955000050000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_square_power() -> None:
+    assert runner("""
+        n=0
+        for i in range(300000): n+=i**2
+        key="run" if n==8999955000050000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)

@@ -22,6 +22,10 @@ def polynomial(expr: ast.expr, variables: set[str], depth: int = 0) -> int | Non
         return None
     left = polynomial(expr.left, variables, depth + 1)
     right = polynomial(expr.right, variables, depth + 1)
+    if isinstance(expr.op, ast.Pow) and left is not None:
+        exponent = integer(expr.right)
+        if exponent in {2, 3} and exponent is not None and left * exponent <= 3:
+            return left * exponent
     if left is None or right is None:
         return None
     if isinstance(expr.op, (ast.Add, ast.Sub)):
