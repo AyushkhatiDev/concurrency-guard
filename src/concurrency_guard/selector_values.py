@@ -1,0 +1,14 @@
+"""Bounded operations on abstract scalar and literal selector values."""
+from __future__ import annotations
+
+import ast
+
+from concurrency_guard.runtime_keys import PREFIX
+
+
+def truth_of(value: str) -> bool | None:
+    if value == "scalar:True":
+        return True
+    if value in {"scalar:False", "scalar:None"}:
+        return False
+    return None

@@ -31,6 +31,7 @@ from concurrency_guard.loop_values import (
     triangle,
 )
 from concurrency_guard.runtime_keys import PREFIX, literal_key
+from concurrency_guard.selector_values import truth_of
 
 MAX_VALUES = 32
 MAX_ITERATIONS = 262144
@@ -74,6 +75,11 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         return
     if isinstance(test, (ast.Name, ast.BinOp)) and (concrete := number(test, state.values)) is not None:
         state.reachable &= bool(concrete) == truth
+        return
+    if isinstance(test, ast.Name) and test.id in state.values:
+        possible = state.values[test.id]
+        state.values[test.id] = frozenset(v for v in possible if truth_of(v) in {truth, None})
+        state.reachable &= bool(state.values[test.id])
         return
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
         narrow(test.operand, state, not truth)

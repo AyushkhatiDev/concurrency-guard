@@ -541,7 +541,7 @@ def test_outer_else_runs_once_after_nested_summary() -> None:
 
 def test_nested_native_parity() -> None:
     for slope in range(-2, 4):
-        for offset in range(0, 6):
+        for offset in range(6):
             code = f"for i in seq:\n    for j in range({slope}*i+{offset}): n+=i*i*j-3*j+1"
             node = ast.parse(code).body[0]
             assert isinstance(node, ast.For)
@@ -619,5 +619,13 @@ def test_single_pair_inequality_excludes_equal() -> None:
         for i in range(2):
             for j in range(i):
                 if i+j!=1: key="run"
+        getattr(asyncio,key)(work())
+        """)
+
+
+def test_boolean_selector() -> None:
+    assert runner("""
+        enabled=True
+        key="run" if enabled else "sleep"
         getattr(asyncio,key)(work())
         """)
