@@ -670,3 +670,11 @@ def test_prefix_filter() -> None:
         if not key.startswith("r"): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_suffix_filter_removes_unsafe_target() -> None:
+    assert not runner("""
+        key="run" if flag else "sleep"
+        if key.endswith("un"): return
+        getattr(asyncio,key)(work())
+        """)
