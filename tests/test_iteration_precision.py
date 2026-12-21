@@ -282,3 +282,12 @@ def test_character_dispatch_order() -> None:
             if ch=="z": key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_sum_squares() -> None:
+    assert runner("""
+        n=0
+        for i in range(0, 300000): n+=i*i
+        key="run" if n==8999955000050000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
