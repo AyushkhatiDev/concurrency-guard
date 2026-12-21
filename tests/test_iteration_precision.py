@@ -337,3 +337,12 @@ def test_zero_length_sum_preserves_prior_values() -> None:
         key="run" if n==10 and i==4 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_modulo_is_not_polynomial() -> None:
+    assert runner("""
+        n=0
+        for i in range(20): n+=i%3
+        key="run" if n==19 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
