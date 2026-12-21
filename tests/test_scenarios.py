@@ -357,3 +357,7 @@ def test_split_count(tmp_path: Path) -> None:
 
 def test_explicit_base(tmp_path: Path) -> None:
     assert converted(tmp_path, "10", "int(raw, 2)") == []
+
+
+def test_converted_stop_exclusive(tmp_path: Path) -> None:
+    assert converted(tmp_path, "3") == []
