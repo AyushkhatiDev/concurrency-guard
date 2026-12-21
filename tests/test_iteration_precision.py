@@ -1,6 +1,8 @@
 """Regression cases for iteration reachability and dependent state."""
+import ast
 from textwrap import dedent, indent
 
+from concurrency_guard.loop_summaries import accumulate, total
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -346,3 +348,17 @@ def test_modulo_is_not_polynomial() -> None:
         key="run" if n==19 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_polynomial_parity() -> None:
+    assert total([0, 1, 4], 4) == 14
+    for power in (2, 3):
+        stmt = ast.parse(f"for i in xs: s-=i**{power}+2*i-9").body[0]
+        assert isinstance(stmt, ast.For)
+        for start in range(-8, 9):
+            for stop in range(-9, 10):
+                for step in (-5, -2, -1, 1, 2, 5):
+                    span = range(start, stop, step)
+                    result = accumulate(stmt, span, {"s": frozenset({"scalar:11"})})
+                    expected = 11 - sum(i**power+2*i-9 for i in span)
+                    assert result == ({"s": expected, "i": span[-1]} if span else None)
