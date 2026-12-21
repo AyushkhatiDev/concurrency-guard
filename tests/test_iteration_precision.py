@@ -2,6 +2,8 @@
 import ast
 from textwrap import dedent, indent
 
+import pytest
+
 from concurrency_guard.loop_summaries import accumulate, coupled, nested, total
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
@@ -552,3 +554,10 @@ def test_nested_native_parity() -> None:
                 else:
                     count = 8 + sum(i*i*j-3*j+1 for i in span for j in range(slope*i+offset))
                     assert result == {"i": size-1, "j": last-1, "n": count}
+
+
+@pytest.mark.parametrize("update", ["n+=i*n", "n+=external(i)", "n+=other", "i+=j", "j+=i"])
+def test_nested_reject_aliased_or_dynamic(update: str) -> None:
+    node = ast.parse(f"for i in seq:\n    for j in range(i): {update}").body[0]
+    assert isinstance(node, ast.For)
+    assert nested(node, range(7), {"n": frozenset({"scalar:3"})}, {}) is None
