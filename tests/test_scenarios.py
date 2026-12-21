@@ -278,3 +278,7 @@ def profile_keys(tmp_path: Path, expression: str, value: object) -> list[str]:
 
 def test_split_selector(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.split(":")[-1]', 'task:run') == ["CG-039"]
+
+
+def test_rsplit_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rsplit("/",1)[1]', 'api/v1/run') == ["CG-039"]
