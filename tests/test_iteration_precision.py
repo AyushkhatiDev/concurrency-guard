@@ -362,3 +362,10 @@ def test_polynomial_parity() -> None:
                     result = accumulate(stmt, span, {"s": frozenset({"scalar:11"})})
                     expected = 11 - sum(i**power+2*i-9 for i in span)
                     assert result == ({"s": expected, "i": span[-1]} if span else None)
+
+
+def test_polynomial_rejections() -> None:
+    for expression in ("i**99999999", "i**4", "i*i*i*i", "i*n", "other(i)", "i/2", "int(i)", "i<<1"):
+        stmt = ast.parse(f"for i in xs: n+={expression}").body[0]
+        assert isinstance(stmt, ast.For)
+        assert accumulate(stmt, range(5), {"n": frozenset({"scalar:0"})}) is None
