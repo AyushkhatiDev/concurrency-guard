@@ -38,8 +38,36 @@ def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
     return range(*(a for a in args if a is not None))
 
 
+def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
+    """Require a real import binding, including from-import aliases."""
+    fn = call.func
+    if isinstance(fn, ast.Name):
+        return names.get(fn.id, "")
+    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and names.get(fn.value.id) == "itertools":
+        return "itertools." + fn.attr
+    return ""
+
+
+def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
+    if isinstance(expr, (ast.Tuple, ast.List)) and not any(isinstance(v, ast.Starred) for v in expr.elts):
+        return len(expr.elts)
+    span = static_range(expr, names)
+    if span is not None:
+        return 0 if span == range(0) else (span[-1] - span[0]) // span.step + 1
+    return None
+
+
+def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
+    name = iterator_name(call, names)
+    if name == "itertools.product" and not call.keywords:
+        return any(cardinality(a, names) == 0 for a in call.args)
+    return False
+
+
 def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     """Only use definite zero-trip builtins with no dynamic arguments."""
+    if isinstance(expr, ast.Call) and empty_adapter(expr, names):
+        return True
     if isinstance(expr, ast.Subscript):
         return static_range(expr, names) == range(0)
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):

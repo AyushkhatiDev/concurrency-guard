@@ -1,0 +1,16 @@
+"""Regression cases for iteration reachability and dependent state."""
+from textwrap import dedent, indent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def runner(body: str) -> bool:
+    code = "import asyncio\nasync def job(flag):\n" + indent(dedent(body), "    ")
+    return any(f.rule_id == "CG-037" for f in scan_source_code(code))
+
+
+def test_empty_product() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.product([],range(5)): asyncio.run(work())
+        """)
