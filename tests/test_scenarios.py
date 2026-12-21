@@ -337,3 +337,7 @@ def test_negative_stride(tmp_path: Path) -> None:
 
 def test_numeric_profile_conversion(tmp_path: Path) -> None:
     assert converted(tmp_path, 4) == ["CG-039"]
+
+
+def test_malformed_signs(tmp_path: Path) -> None:
+    assert converted(tmp_path, "+-4") == []
