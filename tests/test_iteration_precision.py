@@ -233,3 +233,12 @@ def test_repeat_bound() -> None:
         for key in repeat("run",n): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_repeat_keeps_previous_binding_on_zero_count() -> None:
+    assert not runner("""
+        from itertools import repeat
+        key="sleep"
+        for key in repeat("run",0): pass
+        getattr(asyncio,key)(work())
+        """)
