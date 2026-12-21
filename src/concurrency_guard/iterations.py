@@ -190,6 +190,14 @@ def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | N
     return static_range(ast.Call(func=expr.func, args=args, keywords=[]), names) == range(0)
 
 
+def invalid_range(stmt: ast.For, names: dict[str, str]) -> bool:
+    call = stmt.iter
+    return (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+            and names.get(call.func.id, call.func.id) in {"range", "builtins.range"}
+            and not call.keywords and len(call.args) == 3 and integer(call.args[2]) == 0
+            and all(integer(arg) is not None for arg in call.args))
+
+
 def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
     """Only exhaustion raises for unequal strict inputs. A break can exit first."""
     call = stmt.iter

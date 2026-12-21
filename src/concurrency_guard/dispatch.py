@@ -12,6 +12,7 @@ from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_no
 from concurrency_guard.iterations import (
     empty_builtin,
     guard_indices,
+    invalid_range,
     integer,
     repeats_fixed_writes,
     static_range,
@@ -692,6 +693,9 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and invalid_range(stmt, self.names):
+                state.reachable = False
+                break
             if isinstance(stmt, ast.For) and strict_mismatch(stmt, self.names):
                 if not empty_builtin(stmt.iter, self.names):
                     self.invalidate_writes(stmt, state)

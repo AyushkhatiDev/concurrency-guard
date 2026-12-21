@@ -114,3 +114,10 @@ def test_empty_adapter_runs_else() -> None:
         for x in chain(): pass
         else: asyncio.run(work())
         """)
+
+
+def test_zero_step() -> None:
+    assert not runner("""
+        for i in range(1,2,0): asyncio.run(work())
+        else: asyncio.run(work())
+        """)
