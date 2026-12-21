@@ -150,3 +150,12 @@ def test_strict_text() -> None:
         for i,j in zip("ab","a",strict=True): pass
         else: asyncio.run(work())
         """)
+
+
+def test_strict_paired() -> None:
+    assert runner("""
+        key="sleep"
+        for i,j in zip(range(3),range(3),strict=True):
+            if i==j: key="run"
+        getattr(asyncio,key)(work())
+        """)

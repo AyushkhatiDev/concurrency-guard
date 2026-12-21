@@ -10,6 +10,7 @@ from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
 from concurrency_guard.iterations import (
+    cardinality,
     empty_builtin,
     guard_indices,
     integer,
@@ -466,6 +467,14 @@ class Analysis:
 
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
+        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
+                and qualified(source.func, self.names) in {"zip", "builtins.zip"}
+                and len(source.keywords) == 1 and source.keywords[0].arg == "strict"
+                and isinstance(source.keywords[0].value, ast.Constant)):
+            strict = source.keywords[0].value.value
+            sizes = {cardinality(arg, self.names) for arg in source.args}
+            if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
+                source = ast.Call(func=source.func, args=source.args, keywords=[])
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
             root = source.func.value if isinstance(source.func, ast.Attribute) else source.func
             if isinstance(root, ast.Name) and self.names.get(root.id):
