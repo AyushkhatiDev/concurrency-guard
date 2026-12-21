@@ -250,3 +250,11 @@ def test_chain_order() -> None:
         for key in it.chain(["sleep"],(),["run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_chain_does_not_trust_unknown_suffix() -> None:
+    assert not runner("""
+        from itertools import chain
+        for key in chain(["run"],vendor()): pass
+        getattr(asyncio,key)(work())
+        """)
