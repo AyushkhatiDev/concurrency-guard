@@ -99,3 +99,10 @@ def test_islice_past_end() -> None:
         from itertools import islice
         for x in islice(range(10),10,None): asyncio.run(work())
         """)
+
+
+def test_islice_unknown_stop_preserves_body() -> None:
+    assert runner("""
+        from itertools import islice
+        for x in islice(xs,flag): asyncio.run(work())
+        """)
