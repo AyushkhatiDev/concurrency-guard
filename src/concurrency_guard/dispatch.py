@@ -468,6 +468,9 @@ class Analysis:
         return stream()
 
     def pool(self, source: ast.expr, state: State) -> range | list[Values] | None:
+        if (isinstance(source, ast.Constant) and isinstance(source.value, (str, bytes))
+                and len(source.value) <= self.max_iterations):
+            return [self.samples([char]) for char in source.value]
         span = self.span(source, state)
         if span is not None:
             return span

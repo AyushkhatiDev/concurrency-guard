@@ -258,3 +258,11 @@ def test_chain_does_not_trust_unknown_suffix() -> None:
         for key in chain(["run"],vendor()): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_byte_indices() -> None:
+    assert not runner("""
+        from itertools import islice
+        for i in islice(b"AB",2): pass
+        [safe,asyncio.run][i%2](work())
+        """)
