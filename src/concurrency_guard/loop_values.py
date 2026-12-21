@@ -188,11 +188,16 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
     if isinstance(bound, ast.BinOp):
         pair, bound = bound, pair
     target = integer(bound)
-    if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, ast.Add)
+    if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, (ast.Add, ast.Sub))
             or not isinstance(pair.left, ast.Name) or not isinstance(pair.right, ast.Name)
             or {pair.left.id, pair.right.id} != {outer, inner}):
         return None
     # Each row i contributes the interval [i, 2*i-1]. Their union is contiguous.
     last = span[-1] if inclusive else span[-1] - 1
-    hit = (0 if inclusive else 1) <= target <= span[-1] + last
+    low, high = (0 if inclusive else 1), span[-1] + last
+    if isinstance(pair.op, ast.Sub):
+        high = span[-1]
+        if pair.left.id == inner:
+            low, high = -high, -low
+    hit = low <= target <= high
     return inner, last, write if hit else None

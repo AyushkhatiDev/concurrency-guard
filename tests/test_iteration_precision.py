@@ -561,3 +561,13 @@ def test_nested_reject_aliased_or_dynamic(update: str) -> None:
     node = ast.parse(f"for i in seq:\n    for j in range(i): {update}").body[0]
     assert isinstance(node, ast.For)
     assert nested(node, range(7), {"n": frozenset({"scalar:3"})}, {}) is None
+
+
+def test_triangle_difference() -> None:
+    assert runner("""
+        key="sleep"
+        for i in range(1000000):
+            for j in range(i):
+                if j-i==-999999: key="run"
+        getattr(asyncio,key)(work())
+        """)
