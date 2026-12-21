@@ -189,3 +189,11 @@ def test_islice_stride_keeps_last_selected_value() -> None:
         for key in itertools.islice(["run","run","sleep"],0,None,2): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_islice_skips_huge_range_prefix() -> None:
+    assert runner("""
+        from itertools import islice
+        for i in islice(range(1000000000),999999998,None): pass
+        [safe,asyncio.run][i%2](work())
+        """)
