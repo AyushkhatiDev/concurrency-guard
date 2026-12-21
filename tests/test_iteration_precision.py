@@ -21,3 +21,10 @@ def test_empty_repeated_pool() -> None:
         import itertools
         for v in itertools.product([],repeat=2): asyncio.run(work())
         """)
+
+
+def test_zero_repeat_emits_empty_tuple() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.product([],repeat=0): asyncio.run(work())
+        """)
