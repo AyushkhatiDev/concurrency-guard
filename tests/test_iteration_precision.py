@@ -242,3 +242,11 @@ def test_repeat_keeps_previous_binding_on_zero_count() -> None:
         for key in repeat("run",0): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_chain_order() -> None:
+    assert runner("""
+        import itertools as it
+        for key in it.chain(["sleep"],(),["run"]): pass
+        getattr(asyncio,key)(work())
+        """)
