@@ -215,3 +215,12 @@ def test_pairwise_tracks_left_neighbor() -> None:
         for key,other in pairwise(["sleep","run","sleep"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_pairwise_freezes_names_before_rebinding() -> None:
+    assert not runner("""
+        from itertools import pairwise
+        key="sleep"
+        for other,key in pairwise(["sleep","run",key]): pass
+        getattr(asyncio,key)(work())
+        """)
