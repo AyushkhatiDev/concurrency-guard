@@ -106,3 +106,11 @@ def test_islice_unknown_stop_preserves_body() -> None:
         from itertools import islice
         for x in islice(xs,flag): asyncio.run(work())
         """)
+
+
+def test_empty_adapter_runs_else() -> None:
+    assert runner("""
+        from itertools import chain
+        for x in chain(): pass
+        else: asyncio.run(work())
+        """)
