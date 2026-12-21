@@ -452,3 +452,13 @@ def test_empty_rectangle_preserves_inner_target() -> None:
         key="run" if n==15 and j==8 and i==999999 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_negative_inner_stride_preserves_final_indices() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(8,0,-3): n-=j
+        key="run" if n==-15000000 and j==2 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
