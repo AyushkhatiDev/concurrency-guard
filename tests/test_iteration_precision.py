@@ -129,3 +129,10 @@ def test_range_exception_handler_reachable() -> None:
             for i in range(1,2,0): pass
         except ValueError: asyncio.run(work())
         """)
+
+
+def test_custom_zero_step_range() -> None:
+    assert runner("""
+        range=vendor
+        for i in range(1,2,0): asyncio.run(work())
+        """)
