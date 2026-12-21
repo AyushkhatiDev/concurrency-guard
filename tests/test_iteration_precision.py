@@ -50,3 +50,10 @@ def test_pairwise_alias_over_single_range() -> None:
         from itertools import pairwise as pairs
         for v in pairs(range(4,6,2)): asyncio.run(work())
         """)
+
+
+def test_two_values_form_one_pair() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.pairwise([1,2]): asyncio.run(work())
+        """)
