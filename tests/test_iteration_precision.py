@@ -503,3 +503,13 @@ def test_trailing_empty_row_retains_last_live_index() -> None:
         key="run" if n==6 and j==0 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_mixed_negative_width_falls_back_to_iteration() -> None:
+    assert runner("""
+        n=0
+        for i in range(6):
+            for j in range(i-2): n+=1
+        key="run" if n==6 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
