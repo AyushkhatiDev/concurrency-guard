@@ -143,3 +143,10 @@ def test_pairwise_bytes() -> None:
         import itertools
         for v in itertools.pairwise(b"a"): asyncio.run(work())
         """)
+
+
+def test_strict_text() -> None:
+    assert not runner("""
+        for i,j in zip("ab","a",strict=True): pass
+        else: asyncio.run(work())
+        """)

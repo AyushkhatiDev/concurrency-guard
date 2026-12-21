@@ -211,11 +211,8 @@ def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
         return False
     sizes = set()
     for arg in call.args:
-        if isinstance(arg, (ast.Tuple, ast.List)) and not any(isinstance(x, ast.Starred) for x in arg.elts):
-            sizes.add(len(arg.elts))
-        else:
-            span = static_range(arg, names)
-            if span is None:
-                return False
-            sizes.add(0 if span == range(0) else (span[-1] - span[0]) // span.step + 1)
+        size = cardinality(arg, names)
+        if size is None:
+            return False
+        sizes.add(size)
     return len(sizes) > 1
