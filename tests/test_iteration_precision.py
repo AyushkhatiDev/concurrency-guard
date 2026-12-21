@@ -513,3 +513,14 @@ def test_mixed_negative_width_falls_back_to_iteration() -> None:
         key="run" if n==6 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_nested_else_mutations_are_not_folded() -> None:
+    assert runner("""
+        n=0
+        for i in range(4):
+            for j in range(i): n+=1
+            else: n+=10
+        key="run" if n==46 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
