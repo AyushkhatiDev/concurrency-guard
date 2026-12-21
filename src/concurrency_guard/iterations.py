@@ -59,6 +59,8 @@ def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
 
 def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
     name = iterator_name(call, names)
+    if name == "itertools.chain" and not call.keywords:
+        return all(cardinality(v, names) == 0 for v in call.args)
     if name == "itertools.repeat" and len(call.args) == 2 and not call.keywords:
         times = integer(call.args[1])
         return times is not None and times <= 0

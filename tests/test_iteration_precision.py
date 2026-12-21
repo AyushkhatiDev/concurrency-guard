@@ -71,3 +71,10 @@ def test_unbounded_repeat_may_run() -> None:
         from itertools import repeat
         for v in repeat(None): asyncio.run(work())
         """)
+
+
+def test_empty_chain() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.chain([], (), range(0)): asyncio.run(work())
+        """)
