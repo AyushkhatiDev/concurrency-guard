@@ -327,3 +327,13 @@ def test_nonlinear_counter_dependency_stays_unresolved() -> None:
         key="run" if n==1 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_zero_length_sum_preserves_prior_values() -> None:
+    assert runner("""
+        i=4
+        n=10
+        for i in range(10,1): n+=i*i
+        key="run" if n==10 and i==4 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
