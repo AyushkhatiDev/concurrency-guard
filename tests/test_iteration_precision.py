@@ -2,7 +2,7 @@
 import ast
 from textwrap import dedent, indent
 
-from concurrency_guard.loop_summaries import accumulate, coupled, total
+from concurrency_guard.loop_summaries import accumulate, coupled, nested, total
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -535,3 +535,20 @@ def test_outer_else_runs_once_after_nested_summary() -> None:
         key="run" if n==499999500001 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_nested_native_parity() -> None:
+    for slope in range(-2, 4):
+        for offset in range(0, 6):
+            code = f"for i in seq:\n    for j in range({slope}*i+{offset}): n+=i*i*j-3*j+1"
+            node = ast.parse(code).body[0]
+            assert isinstance(node, ast.For)
+            for size in range(1, 13):
+                span = range(size)
+                result = nested(node, span, {"n": frozenset({"scalar:8"})}, {})
+                last = slope*(size-1)+offset
+                if last <= 0:
+                    assert result is None
+                else:
+                    count = 8 + sum(i*i*j-3*j+1 for i in span for j in range(slope*i+offset))
+                    assert result == {"i": size-1, "j": last-1, "n": count}
