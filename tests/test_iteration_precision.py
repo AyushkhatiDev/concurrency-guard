@@ -207,3 +207,11 @@ def test_overlapping() -> None:
             if i+j==17: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_pairwise_tracks_left_neighbor() -> None:
+    assert runner("""
+        from itertools import pairwise
+        for key,other in pairwise(["sleep","run","sleep"]): pass
+        getattr(asyncio,key)(work())
+        """)
