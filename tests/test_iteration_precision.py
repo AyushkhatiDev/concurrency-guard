@@ -291,3 +291,12 @@ def test_sum_squares() -> None:
         key="run" if n==8999955000050000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_cubic_descending() -> None:
+    assert runner("""
+        n=0
+        for i in range(900000, 0, -3): n+=i*i*i-2*i+3
+        key="run" if n==54675364500337500000000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
