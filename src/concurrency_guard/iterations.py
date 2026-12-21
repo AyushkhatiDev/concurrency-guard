@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 
 
 def integer(node: ast.expr) -> int | None:
@@ -38,8 +39,70 @@ def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
     return range(*(a for a in args if a is not None))
 
 
+def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
+    """Require a real import binding, including from-import aliases."""
+    fn = call.func
+    if isinstance(fn, ast.Name):
+        return names.get(fn.id, "")
+    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and names.get(fn.value.id) == "itertools":
+        return "itertools." + fn.attr
+    return ""
+
+
+def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, (str, bytes)):
+        return len(expr.value)
+    if isinstance(expr, (ast.Tuple, ast.List)) and not any(isinstance(v, ast.Starred) for v in expr.elts):
+        return len(expr.elts)
+    span = static_range(expr, names)
+    if span is not None:
+        return 0 if span == range(0) else (span[-1] - span[0]) // span.step + 1
+    return None
+
+
+def islice_bounds(args: list[ast.expr]) -> slice | None:
+    if not 2 <= len(args) <= 4:
+        return None
+    bounds: list[int | None] = []
+    for arg in args[1:]:
+        if isinstance(arg, ast.Constant) and arg.value is None:
+            bounds.append(None)
+        else:
+            value = integer(arg)
+            if value is None or not 0 <= value <= sys.maxsize:
+                return None
+            bounds.append(value)
+    if len(bounds) == 3 and bounds[-1] == 0:
+        return None
+    return slice(*bounds)
+
+
+def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
+    name = iterator_name(call, names)
+    if name == "itertools.islice" and not call.keywords:
+        bounds = islice_bounds(call.args)
+        if bounds is not None:
+            start = bounds.start or 0
+            size = cardinality(call.args[0], names)
+            return (bounds.stop is not None and start >= bounds.stop) or (size is not None and start >= size)
+    if name == "itertools.chain" and not call.keywords:
+        return all(cardinality(v, names) == 0 for v in call.args)
+    if name == "itertools.repeat" and len(call.args) == 2 and not call.keywords:
+        times = integer(call.args[1])
+        return times is not None and times <= 0
+    if name == "itertools.pairwise" and len(call.args) == 1 and not call.keywords:
+        return cardinality(call.args[0], names) in {0, 1}
+    if name == "itertools.product" and (not call.keywords or (
+        len(call.keywords) == 1 and call.keywords[0].arg == "repeat" and (integer(call.keywords[0].value) or 0) > 0
+    )):
+        return any(cardinality(a, names) == 0 for a in call.args)
+    return False
+
+
 def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     """Only use definite zero-trip builtins with no dynamic arguments."""
+    if isinstance(expr, ast.Call) and empty_adapter(expr, names):
+        return True
     if isinstance(expr, ast.Subscript):
         return static_range(expr, names) == range(0)
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
@@ -129,6 +192,14 @@ def empty_named_range(expr: ast.expr, names: dict[str, str], prior: ast.stmt | N
     return static_range(ast.Call(func=expr.func, args=args, keywords=[]), names) == range(0)
 
 
+def invalid_range(stmt: ast.For, names: dict[str, str]) -> bool:
+    call = stmt.iter
+    return (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+            and names.get(call.func.id, call.func.id) in {"range", "builtins.range"}
+            and not call.keywords and len(call.args) == 3 and integer(call.args[2]) == 0
+            and all(integer(arg) is not None for arg in call.args))
+
+
 def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
     """Only exhaustion raises for unequal strict inputs. A break can exit first."""
     call = stmt.iter
@@ -140,11 +211,8 @@ def strict_mismatch(stmt: ast.For, names: dict[str, str]) -> bool:
         return False
     sizes = set()
     for arg in call.args:
-        if isinstance(arg, (ast.Tuple, ast.List)) and not any(isinstance(x, ast.Starred) for x in arg.elts):
-            sizes.add(len(arg.elts))
-        else:
-            span = static_range(arg, names)
-            if span is None:
-                return False
-            sizes.add(0 if span == range(0) else (span[-1] - span[0]) // span.step + 1)
+        size = cardinality(arg, names)
+        if size is None:
+            return False
+        sizes.add(size)
     return len(sizes) > 1

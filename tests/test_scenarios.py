@@ -225,7 +225,7 @@ def test_reject_blended_scenarios(tmp_path: Path) -> None:
         load_examples(sample(tmp_path, parameters={"n": [1]}, scenarios=[{"parameters": {"n": [2]}}]), tmp_path)
 
 
-def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 262144) -> list[str]:
+def correlated(tmp_path: Path, pairs: list[tuple[int, int]], cap: int = 524288) -> list[str]:
     scenarios = [{"parameters": {"n": [n], "k": [k]}} for n, k in pairs]
     cfg = CGuardConfig(review_dispatch=True, max_loop_iterations=cap, runtime_examples=load_examples(
         sample(tmp_path, scenarios=scenarios), tmp_path))
@@ -267,3 +267,97 @@ def test_scenario_fingerprint_privacy(tmp_path: Path) -> None:
     original = config("private-case")
     assert "private-case" not in repr(original)
     assert original.deterministic_hash() != config("changed").deterministic_hash()
+
+
+def profile_keys(tmp_path: Path, expression: str, value: object) -> list[str]:
+    cfg = CGuardConfig(review_dispatch=True, runtime_examples=load_examples(
+        sample(tmp_path, parameters={"raw": [value]}), tmp_path))
+    source = f"class Worker:\n    async def run(self, raw):\n        getattr(asyncio,{expression})(work())"
+    return [f.rule_id for f in scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)]
+
+
+def test_split_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(":")[-1]', 'task:run') == ["CG-039"]
+
+
+def test_rsplit_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rsplit("/",1)[1]', 'api/v1/run') == ["CG-039"]
+
+
+def test_absent_field(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(":")[1]', 'run') == []
+
+
+def test_bad_separator(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split("")[0]', 'run') == []
+
+
+def test_partition_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.partition(".")[2].lower()', 'asyncio.RUN') == ["CG-039"]
+
+
+def test_rpartition_absent(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rpartition(":")[2]', 'run') == ["CG-039"]
+
+
+def test_replace_selector(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.replace("-", "")', 'r-u-n') == ["CG-039"]
+
+
+def test_limited_replace(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.replace("-", "", 1)', 'r-u-n') == []
+
+
+def test_unknown_replacement(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.replace(vendor(), "")', 'run') == []
+
+
+def converted(tmp_path: Path, raw: object, expr: str = "int(raw)", setup: str = "pass",
+              review: bool = True) -> list[str]:
+    cfg = CGuardConfig(review_dispatch=review, runtime_examples=load_examples(
+        sample(tmp_path, parameters={"raw": [raw]}), tmp_path))
+    source = f"""class Worker:
+    async def run(self, raw):
+        {setup}
+        key="sleep"
+        for i in range({expr}):
+            if i==3: key="run"
+        getattr(asyncio,key)(work())"""
+    results = scan_source_code(source, filename=str(tmp_path / "service.py"), config=cfg)
+    return [f.rule_id for f in results]
+
+
+def test_decimal_range(tmp_path: Path) -> None:
+    assert converted(tmp_path, " +4 ") == ["CG-039"]
+
+
+def test_negative_stride(tmp_path: Path) -> None:
+    assert converted(tmp_path, "-2", "5, 0, int(raw)") == ["CG-039"]
+
+
+def test_numeric_profile_conversion(tmp_path: Path) -> None:
+    assert converted(tmp_path, 4) == ["CG-039"]
+
+
+def test_malformed_signs(tmp_path: Path) -> None:
+    assert converted(tmp_path, "+-4") == []
+
+
+def test_shadowed_int(tmp_path: Path) -> None:
+    assert converted(tmp_path, "5", setup="int=vendor") == []
+
+
+def test_default_scan_excludes_profiles(tmp_path: Path) -> None:
+    assert converted(tmp_path, "5", review=False) == []
+
+
+def test_split_count(tmp_path: Path) -> None:
+    assert converted(tmp_path, "count:5", "int(raw.split(':')[1])") == ["CG-039"]
+
+
+def test_explicit_base(tmp_path: Path) -> None:
+    assert converted(tmp_path, "10", "int(raw, 2)") == []
+
+
+def test_converted_stop_exclusive(tmp_path: Path) -> None:
+    assert converted(tmp_path, "3") == []

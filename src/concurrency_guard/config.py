@@ -65,7 +65,7 @@ class CGuardConfig:
     config_source: Optional[Path] = None
     sync_callbacks: dict[str, Union[int, str]] = field(default_factory=dict)
     review_dispatch: bool = False
-    max_loop_iterations: int = 262144
+    max_loop_iterations: int = 524288
     runtime_examples: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
     def deterministic_hash(self) -> str:
@@ -266,7 +266,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     if confidence not in {"low", "medium", "high"}:
         raise ValueError("confidence must be low, medium or high")
 
-    cap = raw.get("max_loop_iterations", 262144)
+    cap = raw.get("max_loop_iterations", 524288)
     if type(cap) is not int or not 1 <= cap <= 1048576:
         raise ValueError("max_loop_iterations must be an integer from 1 to 1048576")
     jobs_val = raw.get("jobs")

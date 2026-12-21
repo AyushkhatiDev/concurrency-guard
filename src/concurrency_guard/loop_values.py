@@ -38,6 +38,13 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
             return None
         return -operand if isinstance(expr.op, ast.USub) else operand
     if isinstance(expr, ast.BinOp):
+        if isinstance(expr.op, ast.Pow):
+            exponent = integer(expr.right)
+            base = number(expr.left, values, depth + 1)
+            if base is None or exponent is None or exponent not in {2, 3}:
+                return None
+            power: int = base ** exponent
+            return power if power.bit_length() <= 512 else None
         op = OPS.get(type(expr.op))
         if op is None:
             return None
@@ -171,21 +178,31 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
     guard = child.body[0]
     test = guard.test
     if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], ast.Assign)
-            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq)):
+            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS):
         return None
     write = guard.body[0]
     if (len(write.targets) != 1 or not isinstance(write.targets[0], ast.Name)
             or write.targets[0].id in {outer, inner, call.func.id} or not isinstance(write.value, ast.Constant)):
         return None
     pair, bound = test.left, test.comparators[0]
-    if isinstance(bound, ast.BinOp):
+    reversed_test = isinstance(bound, ast.BinOp)
+    if reversed_test:
         pair, bound = bound, pair
     target = integer(bound)
-    if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, ast.Add)
+    if (target is None or not isinstance(pair, ast.BinOp) or not isinstance(pair.op, (ast.Add, ast.Sub))
             or not isinstance(pair.left, ast.Name) or not isinstance(pair.right, ast.Name)
             or {pair.left.id, pair.right.id} != {outer, inner}):
         return None
     # Each row i contributes the interval [i, 2*i-1]. Their union is contiguous.
     last = span[-1] if inclusive else span[-1] - 1
-    hit = (0 if inclusive else 1) <= target <= span[-1] + last
+    low, high = (0 if inclusive else 1), span[-1] + last
+    if isinstance(pair.op, ast.Sub):
+        high = span[-1]
+        if pair.left.id == inner:
+            low, high = -high, -low
+    op = COMPARISONS[type(test.ops[0])]
+    if isinstance(test.ops[0], ast.Eq):
+        hit = low <= target <= high
+    else:
+        hit = any(op(target, endpoint) if reversed_test else op(endpoint, target) for endpoint in (low, high))
     return inner, last, write if hit else None

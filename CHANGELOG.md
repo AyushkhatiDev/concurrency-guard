@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.17.0
+
+- Raise the default shared loop budget to 524,288 visits. Compute supported polynomial sums, coupled counters and triangular sums directly.
+- Trace bounded iterator adapters and skip unreachable work in empty iterators and invalid literal ranges.
+- Refine truth and string guards. Follow split, partition, replacement and decimal counts in offline review. Runtime examples remain advisory.
+- Invalidate cached findings from earlier dispatch analysis.
+
 ## 4.16.0
 
 - Increase the default shared loop budget to 262,144. Configure it with --max-loop-iterations or max_loop_iterations in TOML.

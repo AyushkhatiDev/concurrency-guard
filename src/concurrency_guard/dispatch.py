@@ -10,13 +10,18 @@ from typing import Any, Union, cast
 
 from concurrency_guard.async_scope import _TRACKED, _member, qualified, scope_nodes, stable_names
 from concurrency_guard.iterations import (
+    cardinality,
     empty_builtin,
     guard_indices,
     integer,
+    invalid_range,
+    islice_bounds,
+    iterator_name,
     repeats_fixed_writes,
     static_range,
     strict_mismatch,
 )
+from concurrency_guard.loop_summaries import accumulate, coupled, nested
 from concurrency_guard.loop_values import (
     compare,
     counter_update,
@@ -26,10 +31,12 @@ from concurrency_guard.loop_values import (
     triangle,
 )
 from concurrency_guard.runtime_keys import PREFIX, literal_key
+from concurrency_guard.selector_values import field as selector_field
+from concurrency_guard.selector_values import string_guard, truth_of
 
 MAX_VALUES = 32
-MAX_ITERATIONS = 262144
-MAX_DISPATCH_STEPS = 2097152
+MAX_ITERATIONS = 524288
+MAX_DISPATCH_STEPS = 4194304
 MAX_ENTRIES = 256
 MAX_STATES = 128
 UNKNOWN = frozenset({""})
@@ -69,6 +76,17 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         return
     if isinstance(test, (ast.Name, ast.BinOp)) and (concrete := number(test, state.values)) is not None:
         state.reachable &= bool(concrete) == truth
+        return
+    if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute) and isinstance(test.func.value, ast.Name):
+        owner = test.func.value.id
+        if owner in state.values:
+            state.values[owner] = string_guard(test, state.values[owner], truth)
+            state.reachable &= bool(state.values[owner])
+        return
+    if isinstance(test, ast.Name) and test.id in state.values:
+        possible = state.values[test.id]
+        state.values[test.id] = frozenset(v for v in possible if truth_of(v) in {truth, None})
+        state.reachable &= bool(state.values[test.id])
         return
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
         narrow(test.operand, state, not truth)
@@ -115,6 +133,13 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
                 if truth == matches:
                     keep.add(value)
             state.restrict(left.id, frozenset(keep), True)
+    if isinstance(op, (ast.Is, ast.IsNot)):
+        if isinstance(right, ast.Name):
+            left, right = right, left
+        if (isinstance(left, ast.Name) and isinstance(right, ast.Constant)
+                and (right.value is None or type(right.value) is bool)):
+            state.restrict(left.id, frozenset({"scalar:" + repr(right.value)}), truth == isinstance(op, ast.Is))
+        return
     if isinstance(op, (ast.Eq, ast.NotEq)):
         if isinstance(right, ast.Name):
             left, right = right, left
@@ -231,6 +256,19 @@ class Analysis:
             sample = self.example(expr)
             if sample is not None:
                 return sample
+        if (self.review and self.examples and isinstance(expr, ast.Call)
+                and qualified(expr.func, self.names) in {"int", "builtins.int"}
+                and len(expr.args) == 1 and not expr.keywords):
+            numeric_choices = self.resolve(expr.args[0], state)
+            if scalar(numeric_choices) is not None:
+                return numeric_choices
+            if len(numeric_choices) == 1:
+                numeric_text = next(iter(numeric_choices))
+                if numeric_text.startswith(PREFIX):
+                    digits = numeric_text[len(PREFIX):].strip()
+                    if len(digits) <= 128 and digits.isascii() and (digits[1:] if digits.startswith(("+", "-")) else digits).isdecimal():
+                        return self.samples([int(digits)])
+            return UNKNOWN
         if isinstance(expr, ast.Name) and expr.id in state.values:
             return state.values[expr.id]
         if self.review and isinstance(expr, ast.Attribute) and expr.attr == "value" and isinstance(expr.value, ast.Attribute):
@@ -257,6 +295,18 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
+            call = expr.value
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and not call.keywords and (
+                        call.func.attr in {"split", "rsplit"} and len(call.args) in {1, 2}
+                        or call.func.attr in {"partition", "rpartition"} and len(call.args) == 1
+                    )):
+                delimiter = literal_key(call.args[0], self.names)
+                index = number(expr.slice, state.values)
+                limit = integer(call.args[1]) if len(call.args) == 2 else -1
+                if delimiter and index is not None and limit is not None and -1 <= limit <= 128:
+                    return frozenset(selector_field(v, call.func.attr, delimiter, index, limit)
+                                     for v in self.resolve(call.func.value, state))
             if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
                     and self.resolve(expr.slice, state) == UNKNOWN and len(expr.value.elts) <= MAX_VALUES
                     and not any(isinstance(i, ast.Starred) for i in expr.value.elts)):
@@ -286,6 +336,20 @@ class Analysis:
             if entries is not None:
                 return self.lookup(entries, expr.slice, state)
         if isinstance(expr, ast.Call):
+            if (isinstance(expr.func, ast.Attribute) and expr.func.attr == "replace"
+                    and len(expr.args) in {2, 3} and not expr.keywords):
+                old = literal_key(expr.args[0], self.names)
+                new = literal_key(expr.args[1], self.names)
+                times = integer(expr.args[2]) if len(expr.args) == 3 else -1
+                if old is not None and new is not None and times is not None and -1 <= times <= 128:
+                    updated = set()
+                    for option in self.resolve(expr.func.value, state):
+                        if option.startswith(PREFIX):
+                            replaced = option[len(PREFIX):].replace(old, new, times)
+                            updated.add(PREFIX + replaced if len(replaced) <= 128 else "")
+                        else:
+                            updated.add("")
+                    return frozenset(updated)
             if (isinstance(expr.func, ast.Attribute) and len(expr.args) == 1 and not expr.keywords
                     and expr.func.attr in {"removeprefix", "removesuffix"}):
                 fragment = literal_key(expr.args[0], self.names)
@@ -404,7 +468,7 @@ class Analysis:
         for arg in expr.args:
             value = number(arg, state.values)
             if value is None and self.review and self.examples:
-                example = self.example(arg)
+                example = self.resolve(arg, state)
                 if example:
                     value = scalar(example)
             if value is None:
@@ -463,8 +527,71 @@ class Analysis:
 
         return stream()
 
+    def pool(self, source: ast.expr, state: State) -> range | list[Values] | None:
+        if (isinstance(source, ast.Constant) and isinstance(source.value, (str, bytes))
+                and len(source.value) <= self.max_iterations):
+            return [self.samples([char]) for char in source.value]
+        span = self.span(source, state)
+        if span is not None:
+            return span
+        if (isinstance(source, (ast.Tuple, ast.List)) and len(source.elts) <= self.max_iterations
+                and all(isinstance(n, (ast.Name, ast.Attribute, ast.Constant)) for n in source.elts)):
+            return [self.resolve(n, state) for n in source.elts]
+        return None
+
+    def pool_values(self, pool: range | list[Values]) -> Iterable[Values]:
+        for item in pool:
+            yield self.samples([item]) if isinstance(item, int) else item
+
+    def adapter_rows(self, stmt: ast.For, source: ast.Call, state: State) -> Iterable[dict[str, Values]] | None:
+        api = iterator_name(source, self.names)
+        args = source.args
+        if source.keywords or any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt)):
+            return None
+        if (api == "itertools.pairwise" and len(args) == 1 and isinstance(stmt.target, (ast.List, ast.Tuple))
+                and len(stmt.target.elts) == 2 and all(isinstance(e, ast.Name) for e in stmt.target.elts)):
+            pool = self.pool(args[0], state)
+            if pool is not None:
+                first, second = (e.id for e in stmt.target.elts if isinstance(e, ast.Name))
+                return ({first: a, second: b} for a, b in zip(self.pool_values(pool), self.pool_values(pool[1:])))
+        if not isinstance(stmt.target, ast.Name):
+            return None
+        slot = stmt.target.id
+        if api == "itertools.repeat" and len(args) == 2 and not any(isinstance(a, ast.Starred) for a in args):
+            count = number(args[1], state.values)
+            if count is not None:
+                repeated = self.resolve(args[0], state)
+                return ({slot: repeated} for _ in range(count))
+        if api == "itertools.chain" and len(args) <= 32:
+            groups: list[range | list[Values]] = []
+            for arg in args:
+                part = self.pool(arg, state)
+                if part is None:
+                    return None
+                groups.append(part)
+            return ({slot: item} for group in groups for item in self.pool_values(group))
+        if api == "itertools.islice":
+            bounds = islice_bounds(args)
+            if bounds is not None:
+                pool = self.pool(args[0], state)
+                if pool is not None:
+                    return ({slot: item} for item in self.pool_values(pool[bounds]))
+        return None
+
     def rows(self, stmt: ast.For, state: State) -> Iterable[dict[str, Values]] | None:
         source = stmt.iter
+        if (isinstance(source, ast.Call) and isinstance(source.func, ast.Name)
+                and qualified(source.func, self.names) in {"zip", "builtins.zip"}
+                and len(source.keywords) == 1 and source.keywords[0].arg == "strict"
+                and isinstance(source.keywords[0].value, ast.Constant)):
+            strict = source.keywords[0].value.value
+            sizes = {cardinality(arg, self.names) for arg in source.args}
+            if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
+                source = ast.Call(func=source.func, args=source.args, keywords=[])
+        if isinstance(source, ast.Call) and iterator_name(source, self.names) in {
+            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain"
+        }:
+            return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
             root = source.func.value if isinstance(source.func, ast.Attribute) else source.func
             if isinstance(root, ast.Name) and self.names.get(root.id):
@@ -537,6 +664,14 @@ class Analysis:
                 self.forget(state, stmt.target.id)
                 state.values[stmt.target.id] = self.samples([sequence[-1]])
                 return []
+            updates = (accumulate(stmt, sequence, state.values) or coupled(stmt, sequence, state.values)
+                       or nested(stmt, sequence, state.values, self.names))
+            if updates is not None:
+                for binding, amount in updates.items():
+                    self.forget(state, binding)
+                    state.values[binding] = self.samples([amount])
+                    self.sources[binding] = stmt.body[0]
+                return []
         if (sequence is not None and isinstance(stmt.target, ast.Name)
                 and repeats_fixed_writes(stmt.body, self.names)):
             if sequence == range(0):
@@ -556,6 +691,11 @@ class Analysis:
                 slot = stmt.target.id
                 return ({slot: self.samples([i])} for i in sequence)
             return None
+        if (isinstance(stmt.iter, ast.Constant) and isinstance(stmt.target, ast.Name)
+                and isinstance(stmt.iter.value, (str, bytes))
+                and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+            text_slot = stmt.target.id
+            return ({text_slot: self.samples([char])} for char in stmt.iter.value)
         if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > self.max_iterations:
             return None
         if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
@@ -692,6 +832,9 @@ class Analysis:
                 self.block(attempt.orelse, state.copy())
                 self.block(attempt.finalbody, state.copy())
                 continue
+            if isinstance(stmt, ast.For) and invalid_range(stmt, self.names):
+                state.reachable = False
+                break
             if isinstance(stmt, ast.For) and strict_mismatch(stmt, self.names):
                 if not empty_builtin(stmt.iter, self.names):
                     self.invalidate_writes(stmt, state)

@@ -3002,7 +3002,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 for n in scope_nodes(node))
         if self.module_tree is not None and (review or dynamic):
             flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph,
-                            max_iterations=getattr(self.config, "max_loop_iterations", 262144))
+                            max_iterations=getattr(self.config, "max_loop_iterations", 524288))
             flow.block(node.body, State())
             if review:
                 self._review_dispatch(flow)

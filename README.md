@@ -144,7 +144,7 @@ Use *mutations* when a call like `configure(routes)` can change a local dictiona
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 2,097,152 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+Offline review can follow a decimal string through int(raw) into a range bound, or a name through raw.split(":")[-1], partition and replace with literal arguments. Supply one count per scenario. These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,194,304 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Correlated runtime examples
 
@@ -182,13 +182,28 @@ async def main():
 
 If the caller should wait for completion, replace the registration with *await refresh()*. For concurrent work, create and retain a task or use a TaskGroup. This decision stays manual. Run *cguard explain CG-040* for guidance.
 
-The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 262,144 items by default are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a default 262,144-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. More complex conditions use bounded simulation when their inputs are known. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
+The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on recognized loops. It follows direct callback aliases, simple forwarding helpers and selected partial applications. It tracks local dictionary writes, updates, deletion, pop, clear and setdefault. Literal lists and tuples of up to 524,288 items by default are analyzed in order, including key and callback pairs. The scanner also recognizes bounded ranges and simple enumerate, zip and reversed loops. Nested loops share a default 524,288-iteration budget, counting both outer and inner steps. For static ranges containing only constant assignments, pass statements and similarly simple nested ranges, the scanner computes the final bindings directly. For a single comparison of the loop index with an integer literal, the scanner can also summarize branches that write constants. It checks the endpoints and any matching interior index. More complex conditions use bounded simulation when their inputs are known. Dispatch tables support up to 256 entries. If exploration runs out of budget, the scanner discards incomplete dispatch proofs. The separate limit on alternative targets stays at 32. Unknown iteration counts invalidate bindings that may change. Use *--review-dispatch* to review conflicting targets.
 
 ### Choosing a loop budget
 
 Run *cguard scan . --max-loop-iterations 524288* for deeper simulation. To set the project default, put *max_loop_iterations = 524288* under *[tool.cguard]* in pyproject.toml. The CLI takes precedence. Values must be integers between 1 and 1,048,576. Larger caps can increase scan time. Independent limits on expression steps and branch states still apply.
 
-### Dependent loops in v4.16.0
+### Dependent loops in v4.17.0
+
+The scanner can compute some loop results without visiting every iteration. It handles integer sums of degree up to three, paired counters such as `x += i` followed by `y += x`, and rectangular or triangular sums with supported bounds. For example, this loop has nearly half a trillion inner iterations.
+
+~~~python
+async def handle():
+    n = 0
+    for i in range(1_000_000):
+        for j in range(i):
+            n += i * j
+    key = "run" if n > 0 else "sleep"
+    getattr(asyncio, key)(work())  # CG-037
+~~~
+
+For other loops, the scanner uses bounded simulation when possible. This includes selected forms of `itertools.chain`, `pairwise`, `repeat` and `islice` over known inputs. Here the final pair selects the unsafe runner.
+
 
 ~~~python
 async def handle():
