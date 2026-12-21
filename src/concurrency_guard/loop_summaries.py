@@ -5,7 +5,7 @@ import ast
 from math import comb
 
 from concurrency_guard.iterations import integer, static_range
-from concurrency_guard.loop_values import Bindings, number, scalar
+from concurrency_guard.loop_values import Bindings, affine, number, scalar
 
 
 def polynomial(expr: ast.expr, variables: set[str], depth: int = 0) -> int | None:
@@ -123,9 +123,13 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
     if initial is None or degree is None:
         return None
     fixed = static_range(call, names)
+    slope, offset = 0, 0
     if fixed is None:
-        if (len(call.args) != 1 or not isinstance(call.args[0], ast.Name) or call.args[0].id != i
-                or min(span[0], span[-1]) < 0 or span[-1] == 0):
+        terms = affine(call.args[0], i) if len(call.args) == 1 else None
+        if terms is None:
+            return None
+        slope, offset = terms
+        if slope*span[0] + offset < 0 or slope*span[-1] + offset <= 0:
             return None
     elif not fixed:
         return {i: span[-1]}
@@ -133,7 +137,7 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
     sums = []
     for pos in range(min(count, degree+2)):
         outer = span[pos]
-        inner = fixed if fixed is not None else range(outer)
+        inner = fixed if fixed is not None else range(slope*outer + offset)
         length = (inner[-1]-inner[0]) // inner.step + 1 if inner else 0
         samples = []
         for k in range(min(length, degree+1)):
@@ -147,4 +151,4 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
     result = initial + (delta if isinstance(update.op, ast.Add) else -delta)
     if result.bit_length() > 512:
         return None
-    return {i: span[-1], j: fixed[-1] if fixed is not None else span[-1]-1, target: result}
+    return {i: span[-1], j: fixed[-1] if fixed is not None else slope*span[-1]+offset-1, target: result}

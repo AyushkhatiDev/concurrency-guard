@@ -472,3 +472,13 @@ def test_triangle_sum() -> None:
         key="run" if n==499999500000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_affine_width() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(2*i+1): n+=1
+        key="run" if n==1000000000000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
