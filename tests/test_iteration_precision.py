@@ -78,3 +78,10 @@ def test_empty_chain() -> None:
         import itertools
         for v in itertools.chain([], (), range(0)): asyncio.run(work())
         """)
+
+
+def test_unknown_chain_pool_may_yield() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.chain([],vendor()): asyncio.run(work())
+        """)
