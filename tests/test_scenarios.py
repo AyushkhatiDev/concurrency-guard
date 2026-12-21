@@ -286,3 +286,7 @@ def test_rsplit_selector(tmp_path: Path) -> None:
 
 def test_absent_field(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.split(":")[1]', 'run') == []
+
+
+def test_bad_separator(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split("")[0]', 'run') == []
