@@ -159,3 +159,10 @@ def test_strict_paired() -> None:
             if i==j: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_non_strict_shortest_pool() -> None:
+    assert runner("""
+        for i,key in zip([1],["run","sleep"],strict=False): pass
+        getattr(asyncio,key)(work())
+        """)
