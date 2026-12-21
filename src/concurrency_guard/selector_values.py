@@ -16,3 +16,14 @@ def truth_of(value: str) -> bool | None:
     if value in {"scalar:False", "scalar:None"}:
         return False
     return None
+
+
+def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozenset[str]:
+    method = test.func
+    if (not isinstance(method, ast.Attribute) or method.attr not in {"startswith", "endswith"}
+            or len(test.args) != 1 or test.keywords or not isinstance(test.args[0], ast.Constant)
+            or not isinstance(test.args[0].value, str)):
+        return values
+    suffix = test.args[0].value
+    check = str.startswith if method.attr == "startswith" else str.endswith
+    return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffix) == truth)

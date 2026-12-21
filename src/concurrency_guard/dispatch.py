@@ -31,7 +31,7 @@ from concurrency_guard.loop_values import (
     triangle,
 )
 from concurrency_guard.runtime_keys import PREFIX, literal_key
-from concurrency_guard.selector_values import truth_of
+from concurrency_guard.selector_values import string_guard, truth_of
 
 MAX_VALUES = 32
 MAX_ITERATIONS = 262144
@@ -75,6 +75,12 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
         return
     if isinstance(test, (ast.Name, ast.BinOp)) and (concrete := number(test, state.values)) is not None:
         state.reachable &= bool(concrete) == truth
+        return
+    if isinstance(test, ast.Call) and isinstance(test.func, ast.Attribute) and isinstance(test.func.value, ast.Name):
+        owner = test.func.value.id
+        if owner in state.values:
+            state.values[owner] = string_guard(test, state.values[owner], truth)
+            state.reachable &= bool(state.values[owner])
         return
     if isinstance(test, ast.Name) and test.id in state.values:
         possible = state.values[test.id]

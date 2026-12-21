@@ -662,3 +662,11 @@ def test_boolean_identity_is_distinct_from_integer() -> None:
         key="run" if enabled is True else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_prefix_filter() -> None:
+    assert runner("""
+        key="run" if flag else "sleep"
+        if not key.startswith("r"): return
+        getattr(asyncio,key)(work())
+        """)
