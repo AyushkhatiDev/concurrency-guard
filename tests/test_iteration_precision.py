@@ -266,3 +266,10 @@ def test_byte_indices() -> None:
         for i in islice(b"AB",2): pass
         [safe,asyncio.run][i%2](work())
         """)
+
+
+def test_literal_bytes() -> None:
+    assert runner("""
+        for i in b"BA": pass
+        [safe,asyncio.run][i%2](work())
+        """)

@@ -623,6 +623,11 @@ class Analysis:
                 slot = stmt.target.id
                 return ({slot: self.samples([i])} for i in sequence)
             return None
+        if (isinstance(stmt.iter, ast.Constant) and isinstance(stmt.target, ast.Name)
+                and isinstance(stmt.iter.value, (str, bytes))
+                and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+            text_slot = stmt.target.id
+            return ({text_slot: self.samples([char])} for char in stmt.iter.value)
         if not isinstance(stmt.iter, (ast.Tuple, ast.List)) or len(stmt.iter.elts) > self.max_iterations:
             return None
         if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
