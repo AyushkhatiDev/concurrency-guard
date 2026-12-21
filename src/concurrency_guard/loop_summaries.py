@@ -16,6 +16,8 @@ def polynomial(expr: ast.expr, variables: set[str], depth: int = 0) -> int | Non
         return 0
     if isinstance(expr, ast.Name) and expr.id in variables:
         return 1
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.USub, ast.UAdd)):
+        return polynomial(expr.operand, variables, depth + 1)
     if not isinstance(expr, ast.BinOp):
         return None
     left = polynomial(expr.left, variables, depth + 1)

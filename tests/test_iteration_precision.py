@@ -300,3 +300,12 @@ def test_cubic_descending() -> None:
         key="run" if n==54675364500337500000000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_signed_square() -> None:
+    assert runner("""
+        n=0
+        for i in range(0, 300000): n+=-(i*i)
+        key="run" if n==-8999955000050000 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
