@@ -482,3 +482,13 @@ def test_affine_width() -> None:
         key="run" if n==1000000000000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_decreasing_width_matches_reversed_triangle() -> None:
+    assert runner("""
+        n=0
+        for i in range(1000000):
+            for j in range(1000000-i): n+=1
+        key="run" if n==500000500000 and j==0 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
