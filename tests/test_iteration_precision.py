@@ -637,3 +637,12 @@ def test_empty_text_branch() -> None:
         key="sleep" if token else "run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_mixed_truth() -> None:
+    assert not runner("""
+        i=0 if flag else 1
+        key="sleep" if i else "run"
+        if i: return
+        getattr(asyncio,key)(work())
+        """)
