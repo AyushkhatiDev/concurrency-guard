@@ -2,7 +2,7 @@
 import ast
 from textwrap import dedent, indent
 
-from concurrency_guard.loop_summaries import accumulate, total
+from concurrency_guard.loop_summaries import accumulate, coupled, total
 from concurrency_guard.scanner.ast_rules import scan_source_code
 
 
@@ -416,3 +416,18 @@ def test_coupled_alias_uses_normal_simulation() -> None:
         key="run" if x==22 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_coupled_differential() -> None:
+    stmt = ast.parse("for i in seq:\n    x-=i**3+1\n    y+=x").body[0]
+    assert isinstance(stmt, ast.For)
+    for start in range(-6, 7):
+        for stop in range(-8, 9):
+            for step in (1, 2, -3):
+                seq = range(start, stop, step)
+                x, y = 4, -8
+                for i in seq:
+                    x -= i**3+1
+                    y += x
+                actual = coupled(stmt, seq, {"x": frozenset({"scalar:4"}), "y": frozenset({"scalar:-8"})})
+                assert actual == ({"x": x, "y": y, "i": seq[-1]} if seq else None)
