@@ -381,3 +381,15 @@ def test_coupled_prefix() -> None:
         key="run" if y==500000500000 else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_coupled_updates_observe_post_increment() -> None:
+    assert runner("""
+        x=2
+        y=5
+        for i in range(3):
+            x+=i
+            y-=x
+        key="run" if y==-5 else "sleep"
+        getattr(asyncio,key)(work())
+        """)
