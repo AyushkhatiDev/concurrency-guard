@@ -7,6 +7,8 @@ from concurrency_guard.runtime_keys import PREFIX
 
 
 def truth_of(value: str) -> bool | None:
+    if value.startswith(PREFIX):
+        return len(value) > len(PREFIX)
     if value == "scalar:True":
         return True
     if value in {"scalar:False", "scalar:None"}:

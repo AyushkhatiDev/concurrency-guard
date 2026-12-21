@@ -629,3 +629,11 @@ def test_boolean_selector() -> None:
         key="run" if enabled else "sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_empty_text_branch() -> None:
+    assert runner("""
+        token=""
+        key="sleep" if token else "run"
+        getattr(asyncio,key)(work())
+        """)
