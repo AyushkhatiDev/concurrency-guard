@@ -421,3 +421,7 @@ def test_reverse_name(tmp_path: Path) -> None:
 
 def test_stride_name(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw[::2]', 'r.u.n') == ["CG-039"]
+
+
+def test_unknown_selector_bound(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[flag:]', 'run') == []
