@@ -268,3 +268,10 @@ def test_reverse_selector_slice() -> None:
         for key in ["run","sleep"][::-1]: pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_step_over_unsafe_entry() -> None:
+    assert not runner("""
+        for key in ["sleep","run","sleep"][::2]: pass
+        getattr(asyncio,key)(work())
+        """)
