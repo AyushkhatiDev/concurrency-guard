@@ -248,3 +248,9 @@ def test_chained_slice_nonempty() -> None:
     assert runner("""
         for v in "abc"[::-1][1:]: asyncio.run(work())
         """)
+
+
+def test_unknown_slice_preserves_body() -> None:
+    assert runner("""
+        for v in [1][flag:]: asyncio.run(work())
+        """)
