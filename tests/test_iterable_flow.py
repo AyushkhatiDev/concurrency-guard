@@ -334,3 +334,10 @@ def test_enumerate_reused_binding() -> None:
         for key,key in enumerate(["run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_mixed_zip() -> None:
+    assert runner("""
+        for i,key in zip(range(2),["sleep","run"]): pass
+        getattr(asyncio,key)(work())
+        """)

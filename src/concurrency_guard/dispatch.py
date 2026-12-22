@@ -622,18 +622,11 @@ class Analysis:
                             return ({left: self.samples([i]), right: item}
                                     for i, item in enumerate(self.pool_values(pool), start))
                     if api in {"zip", "builtins.zip"} and len(source.args) == 2:
-                        first = self.span(source.args[0], state)
-                        second = self.span(source.args[1], state)
-                        if first is not None and second is not None and (
-                            first[self.max_iterations:] == range(0) or second[self.max_iterations:] == range(0)
-                        ):
-                            return ({left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second))
-                    if (api in {"zip", "builtins.zip"} and len(source.args) == 2
-                            and isinstance(source.args[0], (ast.List, ast.Tuple))
-                            and isinstance(source.args[1], (ast.List, ast.Tuple))
-                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= self.max_iterations):
-                        return [{left: self.resolve(a, state), right: self.resolve(b, state)}
-                                for a, b in zip(source.args[0].elts, source.args[1].elts)]
+                        first = self.pool(source.args[0], state)
+                        second = self.pool(source.args[1], state)
+                        if first is not None and second is not None:
+                            return ({left: a, right: b}
+                                    for a, b in zip(self.pool_values(first), self.pool_values(second)))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
                     reverse_span = self.span(source.args[0], state)
