@@ -14,3 +14,9 @@ def test_enumerate_empty_text() -> None:
         import itertools
         for v in enumerate(""): asyncio.run(work())
         """)
+
+
+def test_reverse_empty_bytes() -> None:
+    assert not runner("""
+        for v in reversed(b""): asyncio.run(work())
+        """)
