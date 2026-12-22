@@ -49,6 +49,12 @@ def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
     fn = call.func
     if isinstance(fn, ast.Name):
         return names.get(fn.id, "")
+    if isinstance(fn, ast.Attribute) and fn.attr == "from_iterable":
+        owner = fn.value
+        if (isinstance(owner, ast.Name) and names.get(owner.id) == "itertools.chain"
+                or isinstance(owner, ast.Attribute) and owner.attr == "chain"
+                and isinstance(owner.value, ast.Name) and names.get(owner.value.id) == "itertools"):
+            return "itertools.chain.from_iterable"
     if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and names.get(fn.value.id) == "itertools":
         return "itertools." + fn.attr
     return ""
@@ -120,6 +126,9 @@ def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
         len(call.args) == 2 and not call.keywords
     ):
         return cardinality(call.args[1], names) == 0
+    if (name == "itertools.chain.from_iterable" and len(call.args) == 1 and not call.keywords
+            and isinstance(call.args[0], (ast.List, ast.Tuple))):
+        return all(cardinality(v, names) == 0 for v in call.args[0].elts)
     if name == "itertools.islice" and not call.keywords:
         bounds = islice_bounds(call.args)
         if bounds is not None:

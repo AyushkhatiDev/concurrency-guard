@@ -577,3 +577,10 @@ def test_compress_budget_stops_before_large_mask() -> None:
             key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_empty_flattened_chain() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.chain.from_iterable([[],[]]): asyncio.run(work())
+        """)
