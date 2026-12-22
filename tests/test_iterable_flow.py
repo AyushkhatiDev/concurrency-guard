@@ -69,3 +69,10 @@ def test_iter_sentinel_is_unknown() -> None:
     assert runner("""
         for v in iter(read, b""): asyncio.run(work())
         """)
+
+
+def test_empty_cycle() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.cycle([]): asyncio.run(work())
+        """)
