@@ -549,3 +549,11 @@ def test_compressed_unknown_mask() -> None:
         for key in itertools.compress(["run"],[flag]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_compress_shorter_mask() -> None:
+    assert runner("""
+        from itertools import compress
+        for key in compress(["run","sleep"],b"\x01"): pass
+        getattr(asyncio,key)(work())
+        """)
