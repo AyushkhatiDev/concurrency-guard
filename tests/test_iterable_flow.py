@@ -132,3 +132,10 @@ def test_false_mask() -> None:
         import itertools
         for v in itertools.compress(["x"],[False]): asyncio.run(work())
         """)
+
+
+def test_opaque_mask_bit() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.compress(["x"],[flag]): asyncio.run(work())
+        """)
