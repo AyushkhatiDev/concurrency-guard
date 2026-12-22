@@ -584,3 +584,10 @@ def test_empty_flattened_chain() -> None:
         import itertools
         for v in itertools.chain.from_iterable([[],[]]): asyncio.run(work())
         """)
+
+
+def test_empty_flattened_chain_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.chain.from_iterable([[],[1]]): asyncio.run(work())
+        """)
