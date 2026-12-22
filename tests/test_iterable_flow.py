@@ -188,3 +188,10 @@ def test_empty_groupby() -> None:
         import itertools
         for v in itertools.groupby(""): asyncio.run(work())
         """)
+
+
+def test_empty_groupby_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.groupby("aa"): asyncio.run(work())
+        """)
