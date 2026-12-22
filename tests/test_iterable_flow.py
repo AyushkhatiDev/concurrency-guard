@@ -436,3 +436,11 @@ def test_digits_guard() -> None:
         if key.isdigit(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_decimal_guard() -> None:
+    assert runner("""
+        key="run" if flag else "١٢"
+        if key.isdecimal(): return
+        getattr(asyncio,key)(work())
+        """)
