@@ -49,3 +49,10 @@ def test_empty_constructor() -> None:
         import itertools
         for v in list(): asyncio.run(work())
         """)
+
+
+def test_constructor_rebinding() -> None:
+    assert runner("""
+        list=vendor
+        for v in list(): asyncio.run(work())
+        """)
