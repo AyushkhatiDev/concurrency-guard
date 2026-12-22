@@ -139,3 +139,10 @@ def test_opaque_mask_bit() -> None:
         import itertools
         for v in itertools.compress(["x"],[flag]): asyncio.run(work())
         """)
+
+
+def test_oversized_permutations() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.permutations([1],2): asyncio.run(work())
+        """)
