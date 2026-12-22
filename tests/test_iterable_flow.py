@@ -348,3 +348,10 @@ def test_zip_stops_with_shorter_range() -> None:
         for i,key in zip(range(1),["sleep","run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_zip_strict_equal_mixed() -> None:
+    assert runner("""
+        for i,key in zip("ab",["sleep","run"],strict=True): pass
+        getattr(asyncio,key)(work())
+        """)
