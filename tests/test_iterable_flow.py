@@ -195,3 +195,10 @@ def test_empty_groupby_retains_live_case() -> None:
         import itertools
         for v in itertools.groupby("aa"): asyncio.run(work())
         """)
+
+
+def test_empty_predicate_inputs() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.dropwhile(pred,[]): asyncio.run(work())
+        """)
