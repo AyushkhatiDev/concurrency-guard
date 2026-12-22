@@ -607,3 +607,12 @@ def test_flatten_unknown_tail() -> None:
         for key in itertools.chain.from_iterable([["run"],flag]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_flatten_shadowed_chain() -> None:
+    assert not runner("""
+        from itertools import chain
+        chain=vendor
+        for key in chain.from_iterable([["run"]]): pass
+        getattr(asyncio,key)(work())
+        """)
