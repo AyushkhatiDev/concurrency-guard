@@ -53,6 +53,104 @@ CG-031 shows where the session came from and which two tasks share it. JSON and 
 
 ![ConcurrencyGuard terminal demo](https://raw.githubusercontent.com/AyushkhatiDev/concurrency-guard/main/demo.gif)
 
+## What it catches
+
+| Area | Example findings |
+| --- | --- |
+| Database writes | Missing row locks, incomplete locking across branches, and check-then-insert races |
+| Deadlocks | Functions in different files acquire the same locks in opposite orders |
+| Async Python | Shared state changes across an `await`, blocking calls in coroutines, and orphaned tasks |
+| Redis and background jobs | Non-atomic check-then-set operations, unsafe lock release, and retry or transaction hazards |
+
+The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, asyncio, Redis, and Celery.
+
+CG-028 finds branch paths that can mutate and commit without the lock held on another path. CG-029 traces cross-file lock-order cycles to their acquisition sites. CG-030 detects when a coroutine reads shared module or class state, awaits, and then writes to it without continuous lock protection.
+
+```sh
+cguard scan . --select-rule CG-028,CG-029,CG-030
+```
+
+CG-031 requires evidence that a shared value is an `AsyncSession`, such as a type annotation or a recognized session factory. Untyped parameters named `db` or `session` alone do not trigger the rule.
+
+### Keep tasks inside the session scope
+
+CG-034 flags a task that can keep using an async database session after its context exits. Keep the task group inside the session scope so it joins before the session closes, or open a separate session inside the task.
+
+```python
+async with session_factory() as db:
+    async with asyncio.TaskGroup() as group:
+        group.create_task(load(db))
+```
+
+Run `cguard explain CG-034` for a paired example and remediation guidance.
+
+## CI and reports
+
+```sh
+# Export findings for GitHub Code Scanning
+cguard scan . --format sarif --output cguard.sarif
+
+# Open an HTML audit report in your browser
+cguard report . --format html --output cguard-report.html
+```
+
+The scan exits with status 1 when it reports findings. For a GitHub Actions setup, see the [example Code Scanning workflow](./examples/github-code-scanning.yml). Use `cguard scan . --base-ref origin/main` to scan changed files. Use `cguard scan . --diff-base origin/main` to include transitive importers of committed changes.
+
+Deadlock checks resolve local functions and methods by their receiver and class. Redis checks distinguish Redis operations from generic file-cache calls and match the receiver and key.
+
+When scanning this repository, `examples/` and `tests/` include intentional unsafe code used to demonstrate and verify findings. Run `cguard scan src/` to audit the scanner implementation.
+
+The scanner recognizes simple repeated database status assignments in retryable tasks and keeps retry warnings when `acks_late=True` is the only safeguard. Arithmetic writes, inserts, state-dependent transitions, and unknown side-effect calls retain their diagnostics.
+
+## More commands
+
+| Command | When to use it |
+| --- | --- |
+| `cguard verify --help` | Run a concurrency stress test against supported targets |
+| `cguard simulate --help` | Explore a possible execution order behind a finding |
+| `cguard baseline --help` | Track existing findings so CI can focus on new ones |
+| `cguard watch --help` | Rescan while you edit |
+| `cguard lsp --help` | Set up editor diagnostics |
+
+Run `cguard --help` for the full command list.
+
+## Async checks
+
+| Rule | What to review | CWE |
+| --- | --- | --- |
+| CG-031 | Multiple coroutines in `asyncio.gather` or a `TaskGroup` use one async database session. Give each task its own session. | CWE-362 |
+| CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
+| CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
+
+Use `cguard fix . --dry-run --format json` to inspect each file. The `fixed_rules` list identifies rules with verified edits in the preview. Check `skipped` for other sites that need review, including sites under the same rule. Project selection, ignored rules and per-file ignores apply to writes.
+
+For Django, an atomic field increment alone cannot protect a balance check made before the update. CG-016 can still report that race after a CG-017 rewrite. Review the transaction boundary or enforce the balance condition in the database update. Repeated saves and later use of a model instance require care because an assigned expression can persist across saves. [Django expression documentation](https://docs.djangoproject.com/en/5.2/ref/models/expressions/#f-assignments-persist-after-model-save)
+
+Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`. Broad handlers with cleanup and explicit cancellation handlers require manual review.
+
+### Scan changes and their callers
+
+Run `cguard scan . --diff-base origin/main` to check committed Python changes since the merge base and the files that transitively import them. Fetch the base ref in CI before scanning. The scanner builds the import graph before running rules on the selected files.
+
+### Add a local rule
+
+Declare workspace-relative Python files in `pyproject.toml`.
+
+```toml
+[tool.cguard]
+plugins = ["rules/my_rule.py"]
+```
+
+Export a `PLUGIN` instance implementing `CGuardRulePlugin` from `cguard.plugins`. Provide a unique uppercase `rule_id`, a `severity` of `HIGH`, `MEDIUM`, or `LOW`, a `cwe` such as `CWE-362`, and a `check(module)` method returning `ASTFinding` values with the same rule ID. The `ParsedModule` gives the rule the file path, source text, and parsed AST.
+
+Run `cguard scan . --allow-plugins` for projects whose Python plugins you trust. Plugins run as Python code with the scanner process's permissions.
+
+## Analysis limits and advanced examples
+
+A clean scan covers the supported patterns in the files analyzed. Unknown runtime values, external mutations and complex callbacks can leave targets unresolved. Use advisory review for ambiguous dispatch and check partial-analysis warnings before relying on a result.
+
+The scanner follows mixed ranges, strings and literal lists in zip calls with up to eight positions. It can track literal slices, known compression masks and flat groups passed to itertools.chain.from_iterable. A zero-trip loop skips its body, but its else clause can still run. Rejected mask entries count toward the shared work budget.
+
 ### Checking async code
 
 CG-025 detects blocking calls through imports such as `import time as t` and `from time import sleep as pause`. For an async delay, use `await asyncio.sleep(seconds)`. For blocking work, pass the callable and arguments separately to `asyncio.to_thread` so the worker runs the call.
@@ -121,7 +219,7 @@ async def schedule(refresh, choice):
 
 For an unknown key, the scanner checks whether all possible targets agree. Default scans skip conflicting targets and tables that escape to unknown code. Generated keys are limited to 128 characters and 12 levels of expression nesting. Arbitrary callbacks and runtime inputs can still hide calls. The scanner never evaluates user code to discover a key.
 
-### Review dispatch choices with v4.9.0
+### Review dispatch choices
 
 A guard such as *if key == "run"* lets the scanner resolve a dynamic lookup on that path. It also follows simple return helpers up to three calls deep. Mixed targets stay quiet during ordinary scans.
 
@@ -168,7 +266,7 @@ Use *mutations* when a call like `configure(routes)` can change a local dictiona
 
 Paths are relative to the scan root or the parent of a single scanned file. Use dotted names for methods. Local line numbers identify reads. Environment examples match os.getenv and os.environ. Use config or settings, request, and args or cli as field roots. Examples can include up to 32 scalar alternatives per field, with strings up to 128 characters. The JSON file is limited to 1 MiB and 1,024 entries. Use synthetic data. The scanner does not read live selector values or execute the scanned module to resolve them.
 
-Offline review can follow a decimal string through int(raw) into a range bound, or a name through raw.split(":")[-1], partition and replace with literal arguments. Supply one count per scenario. These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,194,304 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
+Offline review can follow a decimal string through int(raw) into a range bound, or a name through raw.split(":")[-1], partition and replace with literal arguments. It also supports whitespace splitting, literal slices and directional trimming such as raw.lstrip("-"). Supply one count per scenario. These examples never replace code-derived findings. The analysis limits each function to 128 branch states and 4,194,304 dispatch steps. It warns when a budget is exceeded. Opaque mutations, arbitrary wrappers and correlated inputs can remain unresolved.
 
 ### Correlated runtime examples
 
@@ -190,7 +288,7 @@ Use *scenarios* when inputs belong together. For example, these records keep eac
 
 The scanner never combines count 4 with index 2 across these records. Include 1–16 independent records per function and place all example fields inside them. Use one value for each correlated field. Records share a review budget in input order. A partial-analysis warning means later scenarios may be incomplete. Repeated hits produce one advisory per call site.
 
-### Check callbacks and registration loops in v4.10.0
+### Check callbacks and registration loops
 
 CG-040 flags an async function passed to a synchronous event-loop callback API. The loop calls the function and leaves the returned coroutine unawaited. It also flags attempts to start another loop from these callbacks.
 
@@ -212,7 +310,7 @@ The scanner checks call_soon, call_later, call_at and call_soon_threadsafe on re
 
 Run *cguard scan . --max-loop-iterations 524288* for deeper simulation. To set the project default, put *max_loop_iterations = 524288* under *[tool.cguard]* in pyproject.toml. The CLI takes precedence. Values must be integers between 1 and 1,048,576. Larger caps can increase scan time. Independent limits on expression steps and branch states still apply.
 
-### Dependent loops in v4.17.0
+### Dependent loops
 
 The scanner can compute some loop results without visiting every iteration. It handles integer sums of degree up to three, paired counters such as `x += i` followed by `y += x`, and rectangular or triangular sums with supported bounds. For example, this loop has nearly half a trillion inner iterations.
 
@@ -243,7 +341,7 @@ The inner loop visits 79,800 pairs. Only the last pair selects the nested event 
 
 The scanner follows imported itertools.product calls with up to eight positions over known ranges and simple literal sequences. For range loops, a deterministic break or continue guard may follow simple assignments. Strict zip inputs of different known lengths prevent normal exhaustion when there is no break.
 
-### Review ambiguous callbacks in v4.14.0
+### Review ambiguous callbacks
 
 ~~~python
 import atexit
@@ -280,7 +378,7 @@ CG-037 flags synchronous loop entry inside an async function. For example, `retu
 
 CG-026 recognizes that a TaskGroup retains its tasks. CG-036 also follows coroutine consumption through `asyncio.shield`, `asyncio.ensure_future`, and awaited `asyncio.wait_for` calls. When several callers need the same result, retain a task and await that task.
 
-### Example
+### SQLAlchemy example
 
 Two requests can read the same wallet balance, each subtract an amount, and then overwrite each other’s update:
 
@@ -293,67 +391,6 @@ async def withdraw(session, wallet_id, amount):
 
 `cguard scan` reports **CG-001** at the database read. Depending on the database and transaction, a row lock or an atomic SQL update can protect the operation.
 
-## What it catches
-
-| Area | Example findings |
-| --- | --- |
-| Database writes | Missing row locks, incomplete locking across branches, and check-then-insert races |
-| Deadlocks | Functions in different files acquire the same locks in opposite orders |
-| Async Python | Shared state changes across an `await`, blocking calls in coroutines, and orphaned tasks |
-| Redis and background jobs | Non-atomic check-then-set operations, unsafe lock release, and retry or transaction hazards |
-
-The scanner includes checks for SQLAlchemy, SQLModel, Django ORM, Tortoise ORM, asyncio, Redis, and Celery.
-
-**New in 3.9.0:** CG-028 finds branch paths that can mutate and commit without the lock held on another path. CG-029 traces cross-file lock-order cycles to their acquisition sites. CG-030 detects when a coroutine reads shared module or class state, awaits, and then writes to it without continuous lock protection.
-
-```sh
-cguard scan . --select-rule CG-028,CG-029,CG-030
-```
-
-CG-031 requires evidence that a shared value is an `AsyncSession`, such as a type annotation or a recognized session factory. Untyped parameters named `db` or `session` alone do not trigger the rule.
-
-### Keep tasks inside the session scope
-
-CG-034 flags a task that can keep using an async database session after its context exits. Keep the task group inside the session scope so it joins before the session closes, or open a separate session inside the task.
-
-```python
-async with session_factory() as db:
-    async with asyncio.TaskGroup() as group:
-        group.create_task(load(db))
-```
-
-Run `cguard explain CG-034` for a paired example and remediation guidance.
-
-## CI and reports
-
-```sh
-# Export findings for GitHub Code Scanning
-cguard scan . --format sarif --output cguard.sarif
-
-# Open an HTML audit report in your browser
-cguard report . --format html --output cguard-report.html
-```
-
-The scan exits with status 1 when it reports findings. For a GitHub Actions setup, see the [example Code Scanning workflow](./examples/github-code-scanning.yml). Use `cguard scan . --base-ref origin/main` to scan changed files. Use `cguard scan . --diff-base origin/main` to include transitive importers of committed changes.
-
-Version 3.9.1 improves self-scan accuracy. Deadlock checks resolve local functions and methods by their receiver and class. Redis checks distinguish Redis operations from generic file-cache calls and match the receiver and key.
-
-When scanning this repository, `examples/` and `tests/` include intentional unsafe code used to demonstrate and verify findings. Run `cguard scan src/` to audit the scanner implementation.
-
-Version 3.9.2 recognizes simple repeated database status assignments in retryable tasks and keeps retry warnings when `acks_late=True` is the only safeguard. Arithmetic writes, inserts, state-dependent transitions, and unknown side-effect calls retain their diagnostics.
-
-## More commands
-
-| Command | When to use it |
-| --- | --- |
-| `cguard verify --help` | Run a concurrency stress test against supported targets |
-| `cguard simulate --help` | Explore a possible execution order behind a finding |
-| `cguard baseline --help` | Track existing findings so CI can focus on new ones |
-| `cguard watch --help` | Rescan while you edit |
-| `cguard lsp --help` | Set up editor diagnostics |
-
-Run `cguard --help` for the full command list.
-
 ## Contributing
 
 ```sh
@@ -364,34 +401,3 @@ mypy --strict .
 ```
 
 Browse the [example projects](./examples), [open an issue](https://github.com/AyushkhatiDev/concurrency-guard/issues), or review the [release history on PyPI](https://pypi.org/project/concurrency-guard/#history).
-
-## Async checks
-
-| Rule | What to review | CWE |
-| --- | --- | --- |
-| CG-031 | Multiple coroutines in `asyncio.gather` or a `TaskGroup` use one async database session. Give each task its own session. | CWE-362 |
-| CG-032 | An async lock is acquired again inside its own context, directly or by an awaited helper. | CWE-833 |
-| CG-033 | A broad or explicit cancellation handler can swallow cancellation. Re-raise it after any required cleanup. | CWE-662 |
-
-Use `cguard fix . --dry-run --format json` to inspect each file. The `fixed_rules` list identifies rules with verified edits in the preview. Check `skipped` for other sites that need review, including sites under the same rule. Project selection, ignored rules and per-file ignores apply to writes.
-
-For Django, an atomic field increment alone cannot protect a balance check made before the update. CG-016 can still report that race after a CG-017 rewrite. Review the transaction boundary or enforce the balance condition in the database update. Repeated saves and later use of a model instance require care because an assigned expression can persist across saves. [Django expression documentation](https://docs.djangoproject.com/en/5.2/ref/models/expressions/#f-assignments-persist-after-model-save)
-
-Preview the cancellation fix with `cguard fix . --rule CG-033 --diff`. Broad handlers with cleanup and explicit cancellation handlers require manual review.
-
-### Scan changes and their callers
-
-Run `cguard scan . --diff-base origin/main` to check committed Python changes since the merge base and the files that transitively import them. Fetch the base ref in CI before scanning. The scanner builds the import graph before running rules on the selected files.
-
-### Add a local rule
-
-Declare workspace-relative Python files in `pyproject.toml`.
-
-```toml
-[tool.cguard]
-plugins = ["rules/my_rule.py"]
-```
-
-Export a `PLUGIN` instance implementing `CGuardRulePlugin` from `cguard.plugins`. Provide a unique uppercase `rule_id`, a `severity` of `HIGH`, `MEDIUM`, or `LOW`, a `cwe` such as `CWE-362`, and a `check(module)` method returning `ASTFinding` values with the same rule ID. The `ParsedModule` gives the rule the file path, source text, and parsed AST.
-
-Run `cguard scan . --allow-plugins` for projects whose Python plugins you trust. Plugins run as Python code with the scanner process's permissions.
