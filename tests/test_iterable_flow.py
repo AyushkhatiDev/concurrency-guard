@@ -209,3 +209,10 @@ def test_empty_predicate_inputs_retains_live_case() -> None:
         import itertools
         for v in itertools.filterfalse(pred,[1]): asyncio.run(work())
         """)
+
+
+def test_shortest_map_input() -> None:
+    assert not runner("""
+        import itertools
+        for v in map(fn,[1],[]): asyncio.run(work())
+        """)
