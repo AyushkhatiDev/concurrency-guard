@@ -358,8 +358,16 @@ class Analysis:
                     trim = str.removeprefix if expr.func.attr == "removeprefix" else str.removesuffix
                     return frozenset(PREFIX + trim(text[len(PREFIX):], fragment) if text.startswith(PREFIX) else ""
                                      for text in self.resolve(expr.func.value, state))
+            if (isinstance(expr.func, ast.Attribute) and not expr.keywords
+                    and expr.func.attr in {"strip", "lstrip", "rstrip"} and len(expr.args) <= 1):
+                chars = literal_key(expr.args[0], self.names) if expr.args else None
+                if expr.args and chars is None:
+                    return UNKNOWN
+                trim_side = {"strip": str.strip, "lstrip": str.lstrip, "rstrip": str.rstrip}[expr.func.attr]
+                return frozenset(PREFIX + trim_side(raw[len(PREFIX):], chars) if raw.startswith(PREFIX) else ""
+                                 for raw in self.resolve(expr.func.value, state))
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
-                    and expr.func.attr in {"strip", "lower", "casefold"}):
+                    and expr.func.attr in {"lower", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
                 for raw_text in inputs:
@@ -367,9 +375,7 @@ class Analysis:
                         normalized.add("")
                         continue
                     source_text = raw_text[len(PREFIX):]
-                    if expr.func.attr == "strip":
-                        cleaned = source_text.strip()
-                    elif expr.func.attr == "lower":
+                    if expr.func.attr == "lower":
                         cleaned = source_text.lower()
                     else:
                         cleaned = source_text.casefold()

@@ -361,3 +361,7 @@ def test_explicit_base(tmp_path: Path) -> None:
 
 def test_converted_stop_exclusive(tmp_path: Path) -> None:
     assert converted(tmp_path, "3") == []
+
+
+def test_strip_chars(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip("-.")', '.-run-.') == ["CG-039"]
