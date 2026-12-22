@@ -21,14 +21,19 @@ def integer(node: ast.expr) -> int | None:
     return None
 
 
+def literal_slice(node: ast.Slice) -> slice | None:
+    limits = (node.lower, node.upper, node.step)
+    if any(n is not None and integer(n) is None for n in limits):
+        return None
+    bounds = slice(*(integer(n) if n is not None else None for n in limits))
+    return bounds if bounds.step != 0 else None
+
+
 def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
     if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice) and isinstance(expr.value, ast.Call):
         base = static_range(expr.value, names)
-        limits = (expr.slice.lower, expr.slice.upper, expr.slice.step)
-        if base is None or any(n is not None and integer(n) is None for n in limits):
-            return None
-        bounds = slice(*(integer(n) if n is not None else None for n in limits))
-        return base[bounds] if bounds.step != 0 else None
+        bounds = literal_slice(expr.slice)
+        return base[bounds] if base is not None and bounds is not None else None
     if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
             or names.get(expr.func.id, expr.func.id) not in {"range", "builtins.range"}
             or expr.keywords or not 1 <= len(expr.args) <= 3):
