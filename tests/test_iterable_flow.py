@@ -355,3 +355,10 @@ def test_zip_strict_equal_mixed() -> None:
         for i,key in zip("ab",["sleep","run"],strict=True): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_zip_strict_false_uses_prefix() -> None:
+    assert runner("""
+        for i,key in zip("ab",["run"],strict=False): pass
+        getattr(asyncio,key)(work())
+        """)
