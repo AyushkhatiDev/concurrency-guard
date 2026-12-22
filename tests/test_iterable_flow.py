@@ -362,3 +362,10 @@ def test_zip_strict_false_uses_prefix() -> None:
         for i,key in zip("ab",["run"],strict=False): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_zip_ignores_unvisited_huge_tail() -> None:
+    assert runner("""
+        for i,key in zip(range(10**3),["run"]): pass
+        getattr(asyncio,key)(work())
+        """)
