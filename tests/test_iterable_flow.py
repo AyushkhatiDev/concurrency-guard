@@ -540,3 +540,12 @@ def test_compression_order() -> None:
         for key in itertools.compress(["run","sleep"],[1,0]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_compressed_unknown_mask() -> None:
+    assert not runner("""
+        import itertools
+        key="sleep"
+        for key in itertools.compress(["run"],[flag]): pass
+        getattr(asyncio,key)(work())
+        """)
