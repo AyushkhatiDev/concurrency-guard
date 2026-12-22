@@ -167,3 +167,10 @@ def test_combination_without_width() -> None:
         import itertools
         for v in itertools.combinations("",0): asyncio.run(work())
         """)
+
+
+def test_replacement_without_pool() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.combinations_with_replacement([],1): asyncio.run(work())
+        """)
