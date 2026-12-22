@@ -532,3 +532,11 @@ def test_predicate_unknown_receiver() -> None:
         if not key.isidentifier(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_compression_order() -> None:
+    assert runner("""
+        import itertools
+        for key in itertools.compress(["run","sleep"],[1,0]): pass
+        getattr(asyncio,key)(work())
+        """)

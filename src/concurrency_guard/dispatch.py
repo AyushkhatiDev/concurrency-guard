@@ -578,6 +578,26 @@ class Analysis:
         if not isinstance(stmt.target, ast.Name):
             return None
         slot = stmt.target.id
+        if api == "itertools.compress" and len(args) == 2:
+            data = self.pool(args[0], state)
+            mask = self.pool(args[1], state)
+            if data is None or mask is None:
+                return None
+            # Count rejected rows too. A huge mask must not bypass the work budget.
+            remaining = self.max_iterations - self.iterations
+            if data[remaining:] and mask[remaining:]:
+                self.limit()
+                return None
+            selected = []
+            for item, bits in zip(self.pool_values(data), self.pool_values(mask)):
+                choices = {truth_of(bit) for bit in bits}
+                if choices == {True}:
+                    selected.append({slot: item})
+                elif choices == {False}:
+                    self.iterations += 1
+                else:
+                    return None
+            return selected
         if api == "itertools.repeat" and len(args) == 2 and not any(isinstance(a, ast.Starred) for a in args):
             count = number(args[1], state.values)
             if count is not None:
@@ -610,7 +630,7 @@ class Analysis:
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
         if isinstance(source, ast.Call) and iterator_name(source, self.names) in {
-            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain"
+            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain", "itertools.compress"
         }:
             return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
