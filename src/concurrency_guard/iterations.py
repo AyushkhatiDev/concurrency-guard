@@ -124,8 +124,7 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
         arg = expr.args[0]
         return cardinality(arg, names) == 0
     if name == "zip":
-        return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts
-                                    or static_range(arg, names) == range(0) for arg in expr.args)
+        return not expr.args or any(cardinality(arg, names) == 0 for arg in expr.args)
     return False
 
 

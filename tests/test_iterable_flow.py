@@ -20,3 +20,10 @@ def test_reverse_empty_bytes() -> None:
     assert not runner("""
         for v in reversed(b""): asyncio.run(work())
         """)
+
+
+def test_zip_empty_byte_pool() -> None:
+    assert not runner("""
+        import itertools
+        for v in zip(range(3),b""): asyncio.run(work())
+        """)
