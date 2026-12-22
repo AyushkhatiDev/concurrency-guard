@@ -100,6 +100,8 @@ def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
     if name == "itertools.combinations_with_replacement" and len(call.args) == 2 and not call.keywords:
         width = integer(call.args[1])
         return cardinality(call.args[0], names) == 0 and width is not None and 0 < width <= sys.maxsize
+    if name == "itertools.groupby" and len(call.args) == 1 and not call.keywords:
+        return cardinality(call.args[0], names) == 0
     if name == "itertools.islice" and not call.keywords:
         bounds = islice_bounds(call.args)
         if bounds is not None:

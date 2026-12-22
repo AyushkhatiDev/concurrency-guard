@@ -181,3 +181,10 @@ def test_replacement_without_pool_retains_live_case() -> None:
         import itertools
         for v in itertools.combinations_with_replacement([1],4): asyncio.run(work())
         """)
+
+
+def test_empty_groupby() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.groupby(""): asyncio.run(work())
+        """)
