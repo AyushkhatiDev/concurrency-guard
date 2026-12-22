@@ -425,3 +425,7 @@ def test_stride_name(tmp_path: Path) -> None:
 
 def test_unknown_selector_bound(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw[flag:]', 'run') == []
+
+
+def test_zero_selector_stride(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[::0]', 'run') == []
