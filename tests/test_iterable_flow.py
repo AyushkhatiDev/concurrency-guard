@@ -428,3 +428,11 @@ def test_identifier_guard() -> None:
         if not key.isidentifier(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_digits_guard() -> None:
+    assert runner("""
+        key="run" if flag else "123"
+        if key.isdigit(): return
+        getattr(asyncio,key)(work())
+        """)
