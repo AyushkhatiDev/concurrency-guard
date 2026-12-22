@@ -88,6 +88,11 @@ def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
     )):
         return all(cardinality(arg, names) == 0 for arg in call.args)
     if name == "itertools.compress" and len(call.args) == 2 and not call.keywords:
+        mask = call.args[1]
+        if isinstance(mask, (ast.Tuple, ast.List)) and all(
+            isinstance(bit, ast.Constant) and not bit.value for bit in mask.elts
+        ):
+            return True
         return any(cardinality(arg, names) == 0 for arg in call.args)
     if name == "itertools.islice" and not call.keywords:
         bounds = islice_bounds(call.args)

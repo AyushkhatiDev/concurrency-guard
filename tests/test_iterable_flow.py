@@ -125,3 +125,10 @@ def test_empty_compression_pool_retains_live_case() -> None:
         import itertools
         for v in itertools.compress([1],[True]): asyncio.run(work())
         """)
+
+
+def test_false_mask() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.compress(["x"],[False]): asyncio.run(work())
+        """)
