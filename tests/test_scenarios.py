@@ -369,3 +369,7 @@ def test_strip_chars(tmp_path: Path) -> None:
 
 def test_lstrip_keeps_suffix(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.lstrip("-")', '-run-') == []
+
+
+def test_rstrip_normalized(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rstrip().lower()', 'RUN  ') == ["CG-039"]
