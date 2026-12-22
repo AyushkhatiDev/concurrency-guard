@@ -401,3 +401,7 @@ def test_split_preserves_remainder(tmp_path: Path) -> None:
 
 def test_blank_fields(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.split()[0]', '   ') == []
+
+
+def test_unknown_split_separator(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(flag)[0]', 'run') == []
