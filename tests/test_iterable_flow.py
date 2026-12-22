@@ -76,3 +76,10 @@ def test_empty_cycle() -> None:
         import itertools
         for v in itertools.cycle([]): asyncio.run(work())
         """)
+
+
+def test_empty_cycle_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.cycle([1]): asyncio.run(work())
+        """)
