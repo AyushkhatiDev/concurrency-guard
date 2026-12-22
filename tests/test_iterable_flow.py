@@ -111,3 +111,10 @@ def test_empty_longest_zip_retains_live_case() -> None:
         import itertools
         for v in itertools.zip_longest([],range(1)): asyncio.run(work())
         """)
+
+
+def test_empty_compression_pool() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.compress([], [True]): asyncio.run(work())
+        """)
