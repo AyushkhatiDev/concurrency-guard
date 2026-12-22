@@ -122,7 +122,7 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1
             or name == "enumerate" and len(expr.args) == 2 and integer(expr.args[1]) is not None):
         arg = expr.args[0]
-        return isinstance(arg, (ast.Tuple, ast.List)) and not arg.elts or static_range(arg, names) == range(0)
+        return cardinality(arg, names) == 0
     if name == "zip":
         return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts
                                     or static_range(arg, names) == range(0) for arg in expr.args)

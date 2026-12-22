@@ -1,0 +1,16 @@
+"""Check reachability and dispatch against concrete Python loop behavior."""
+from textwrap import dedent, indent
+
+from concurrency_guard.scanner.ast_rules import scan_source_code
+
+
+def runner(body: str) -> bool:
+    code = "import asyncio\nasync def job(flag):\n" + indent(dedent(body), "    ")
+    return any(f.rule_id == "CG-037" for f in scan_source_code(code))
+
+
+def test_enumerate_empty_text() -> None:
+    assert not runner("""
+        import itertools
+        for v in enumerate(""): asyncio.run(work())
+        """)
