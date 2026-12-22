@@ -18,8 +18,20 @@ def truth_of(value: str) -> bool | None:
     return None
 
 
+STRING_PREDICATES = {
+    "isalpha": str.isalpha, "isascii": str.isascii, "isdecimal": str.isdecimal,
+    "isdigit": str.isdigit, "isnumeric": str.isnumeric, "isalnum": str.isalnum,
+    "isidentifier": str.isidentifier, "isspace": str.isspace, "isprintable": str.isprintable,
+    "islower": str.islower, "isupper": str.isupper, "istitle": str.istitle,
+}
+
+
 def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozenset[str]:
     method = test.func
+    if (isinstance(method, ast.Attribute) and not test.args and not test.keywords
+            and method.attr in STRING_PREDICATES):
+        predicate = STRING_PREDICATES[method.attr]
+        return frozenset(v for v in values if not v.startswith(PREFIX) or predicate(v[len(PREFIX):]) == truth)
     if (not isinstance(method, ast.Attribute) or method.attr not in {"startswith", "endswith"}
             or len(test.args) != 1 or test.keywords or not isinstance(test.args[0], ast.Constant)
             or not isinstance(test.args[0].value, str)):
@@ -29,12 +41,14 @@ def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozens
     return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffix) == truth)
 
 
-def field(value: str, method: str, delimiter: str, index: int, limit: int) -> str:
-    if not value.startswith(PREFIX) or not delimiter or len(delimiter) > 128:
+def field(value: str, method: str, delimiter: str | None, index: int, limit: int) -> str:
+    if not value.startswith(PREFIX) or delimiter == "" or (delimiter is not None and len(delimiter) > 128):
         return ""
     text = value[len(PREFIX):]
     parts: list[str] | tuple[str, str, str]
     if method in {"partition", "rpartition"}:
+        if delimiter is None:
+            return ""
         parts = text.partition(delimiter) if method == "partition" else text.rpartition(delimiter)
     else:
         parts = text.split(delimiter, limit) if method == "split" else text.rsplit(delimiter, limit)

@@ -17,6 +17,7 @@ from concurrency_guard.iterations import (
     invalid_range,
     islice_bounds,
     iterator_name,
+    literal_slice,
     repeats_fixed_writes,
     static_range,
     strict_mismatch,
@@ -295,16 +296,24 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
+            if isinstance(expr.slice, ast.Slice):
+                bounds = literal_slice(expr.slice)
+                if bounds is not None:
+                    return frozenset(PREFIX + raw[len(PREFIX):][bounds] if raw.startswith(PREFIX) else ""
+                                     for raw in self.resolve(expr.value, state))
             call = expr.value
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and not call.keywords and (
-                        call.func.attr in {"split", "rsplit"} and len(call.args) in {1, 2}
+                        call.func.attr in {"split", "rsplit"} and len(call.args) <= 2
                         or call.func.attr in {"partition", "rpartition"} and len(call.args) == 1
                     )):
-                delimiter = literal_key(call.args[0], self.names)
+                whitespace = not call.args or (
+                    isinstance(call.args[0], ast.Constant) and call.args[0].value is None
+                )
+                delimiter = None if whitespace else literal_key(call.args[0], self.names)
                 index = number(expr.slice, state.values)
                 limit = integer(call.args[1]) if len(call.args) == 2 else -1
-                if delimiter and index is not None and limit is not None and -1 <= limit <= 128:
+                if (whitespace or delimiter) and index is not None and limit is not None and -1 <= limit <= 128:
                     return frozenset(selector_field(v, call.func.attr, delimiter, index, limit)
                                      for v in self.resolve(call.func.value, state))
             if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)
@@ -357,8 +366,16 @@ class Analysis:
                     trim = str.removeprefix if expr.func.attr == "removeprefix" else str.removesuffix
                     return frozenset(PREFIX + trim(text[len(PREFIX):], fragment) if text.startswith(PREFIX) else ""
                                      for text in self.resolve(expr.func.value, state))
+            if (isinstance(expr.func, ast.Attribute) and not expr.keywords
+                    and expr.func.attr in {"strip", "lstrip", "rstrip"} and len(expr.args) <= 1):
+                chars = literal_key(expr.args[0], self.names) if expr.args else None
+                if expr.args and chars is None:
+                    return UNKNOWN
+                trim_side = {"strip": str.strip, "lstrip": str.lstrip, "rstrip": str.rstrip}[expr.func.attr]
+                return frozenset(PREFIX + trim_side(raw[len(PREFIX):], chars) if raw.startswith(PREFIX) else ""
+                                 for raw in self.resolve(expr.func.value, state))
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
-                    and expr.func.attr in {"strip", "lower", "casefold"}):
+                    and expr.func.attr in {"lower", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
                 for raw_text in inputs:
@@ -366,9 +383,7 @@ class Analysis:
                         normalized.add("")
                         continue
                     source_text = raw_text[len(PREFIX):]
-                    if expr.func.attr == "strip":
-                        cleaned = source_text.strip()
-                    elif expr.func.attr == "lower":
+                    if expr.func.attr == "lower":
                         cleaned = source_text.lower()
                     else:
                         cleaned = source_text.casefold()
@@ -527,15 +542,21 @@ class Analysis:
 
         return stream()
 
-    def pool(self, source: ast.expr, state: State) -> range | list[Values] | None:
+    def pool(self, source: ast.expr, state: State, depth: int = 0) -> range | list[Values] | None:
+        if depth > 8:
+            return None
+        if isinstance(source, ast.Subscript) and isinstance(source.slice, ast.Slice):
+            bounds = literal_slice(source.slice)
+            base = self.pool(source.value, state, depth + 1)
+            return base[bounds] if bounds is not None and base is not None else None
         if (isinstance(source, ast.Constant) and isinstance(source.value, (str, bytes))
                 and len(source.value) <= self.max_iterations):
             return [self.samples([char]) for char in source.value]
         span = self.span(source, state)
         if span is not None:
             return span
-        if (isinstance(source, (ast.Tuple, ast.List)) and len(source.elts) <= self.max_iterations
-                and all(isinstance(n, (ast.Name, ast.Attribute, ast.Constant)) for n in source.elts)):
+        if (isinstance(source, (ast.List, ast.Tuple)) and len(source.elts) <= self.max_iterations
+                and not any(isinstance(n, ast.Starred) for n in source.elts)):
             return [self.resolve(n, state) for n in source.elts]
         return None
 
@@ -557,11 +578,35 @@ class Analysis:
         if not isinstance(stmt.target, ast.Name):
             return None
         slot = stmt.target.id
+        if api == "itertools.compress" and len(args) == 2:
+            data = self.pool(args[0], state)
+            mask = self.pool(args[1], state)
+            if data is None or mask is None:
+                return None
+            # Count rejected rows too. A huge mask must not bypass the work budget.
+            remaining = self.max_iterations - self.iterations
+            if data[remaining:] and mask[remaining:]:
+                self.limit()
+                return None
+            selected = []
+            for item, bits in zip(self.pool_values(data), self.pool_values(mask)):
+                choices = {truth_of(bit) for bit in bits}
+                if choices == {True}:
+                    selected.append({slot: item})
+                elif choices == {False}:
+                    self.iterations += 1
+                else:
+                    return None
+            return selected
         if api == "itertools.repeat" and len(args) == 2 and not any(isinstance(a, ast.Starred) for a in args):
             count = number(args[1], state.values)
             if count is not None:
                 repeated = self.resolve(args[0], state)
                 return ({slot: repeated} for _ in range(count))
+        if (api == "itertools.chain.from_iterable" and len(args) == 1
+                and isinstance(args[0], (ast.Tuple, ast.List))):
+            args = args[0].elts
+            api = "itertools.chain"
         if api == "itertools.chain" and len(args) <= 32:
             groups: list[range | list[Values]] = []
             for arg in args:
@@ -589,7 +634,8 @@ class Analysis:
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
         if isinstance(source, ast.Call) and iterator_name(source, self.names) in {
-            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain"
+            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain", "itertools.compress",
+            "itertools.chain.from_iterable",
         }:
             return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":
@@ -605,45 +651,38 @@ class Analysis:
             if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
                 if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
                     return None
+                if (api in {"zip", "builtins.zip"} and isinstance(stmt.target, (ast.List, ast.Tuple))
+                        and 1 <= len(source.args) == len(stmt.target.elts) <= 8
+                        and all(isinstance(e, ast.Name) for e in stmt.target.elts)):
+                    targets = [e.id for e in stmt.target.elts if isinstance(e, ast.Name)]
+                    streams = []
+                    for arg in source.args:
+                        part = self.pool(arg, state)
+                        if part is None:
+                            return None
+                        streams.append(self.pool_values(part))
+                    return (dict(zip(targets, row)) for row in zip(*streams))
                 if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
                     if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
-                        span = self.span(source.args[0], state)
-                        start_index = number(source.args[1], state.values) if len(source.args) == 2 else 0
-                        if span is not None and start_index is not None and span[self.max_iterations:] == range(0):
-                            return ({left: self.samples([i]), right: self.samples([x])}
-                                    for i, x in enumerate(span, start_index))
-                    if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
-                            and isinstance(source.args[0], (ast.Tuple, ast.List))
-                            and len(source.args[0].elts) <= self.max_iterations):
+                        pool = self.pool(source.args[0], state)
                         start = number(source.args[1], state.values) if len(source.args) == 2 else 0
-                        if start is not None:
-                            return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
-                                    for i, v in enumerate(source.args[0].elts, start)]
-                    if api in {"zip", "builtins.zip"} and len(source.args) == 2:
-                        first = self.span(source.args[0], state)
-                        second = self.span(source.args[1], state)
-                        if first is not None and second is not None and (
-                            first[self.max_iterations:] == range(0) or second[self.max_iterations:] == range(0)
-                        ):
-                            return ({left: self.samples([i]), right: self.samples([j])} for i, j in zip(first, second))
-                    if (api in {"zip", "builtins.zip"} and len(source.args) == 2
-                            and isinstance(source.args[0], (ast.List, ast.Tuple))
-                            and isinstance(source.args[1], (ast.List, ast.Tuple))
-                            and max(len(source.args[0].elts), len(source.args[1].elts)) <= self.max_iterations):
-                        return [{left: self.resolve(a, state), right: self.resolve(b, state)}
-                                for a, b in zip(source.args[0].elts, source.args[1].elts)]
+                        if pool is not None and start is not None:
+                            return ({left: self.samples([i]), right: item}
+                                    for i, item in enumerate(self.pool_values(pool), start))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
-                    reverse_span = self.span(source.args[0], state)
-                    if reverse_span is not None and reverse_span[self.max_iterations:] == range(0):
+                    reverse_pool = self.pool(source.args[0], state)
+                    if reverse_pool is not None:
                         reverse_slot = stmt.target.id
-                        return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
-                if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
-                        and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
-                        and len(source.args[0].elts) <= self.max_iterations):
-                    return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
+                        return ({reverse_slot: item} for item in self.pool_values(reverse_pool[::-1]))
+        if (isinstance(source, ast.Subscript) and isinstance(stmt.target, ast.Name)
+                and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+            sliced = self.pool(source, state)
+            if isinstance(sliced, list):
+                target = stmt.target.id
+                return ({target: item} for item in sliced)
         sequence = self.span(stmt.iter, state)
         if sequence is not None and isinstance(stmt.target, ast.Name):
             summary = triangle(stmt, sequence, self.names)

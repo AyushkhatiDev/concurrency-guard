@@ -21,14 +21,19 @@ def integer(node: ast.expr) -> int | None:
     return None
 
 
+def literal_slice(node: ast.Slice) -> slice | None:
+    limits = (node.lower, node.upper, node.step)
+    if any(n is not None and integer(n) is None for n in limits):
+        return None
+    bounds = slice(*(integer(n) if n is not None else None for n in limits))
+    return bounds if bounds.step != 0 else None
+
+
 def static_range(expr: ast.expr, names: dict[str, str]) -> range | None:
     if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice) and isinstance(expr.value, ast.Call):
         base = static_range(expr.value, names)
-        limits = (expr.slice.lower, expr.slice.upper, expr.slice.step)
-        if base is None or any(n is not None and integer(n) is None for n in limits):
-            return None
-        bounds = slice(*(integer(n) if n is not None else None for n in limits))
-        return base[bounds] if bounds.step != 0 else None
+        bounds = literal_slice(expr.slice)
+        return base[bounds] if base is not None and bounds is not None else None
     if (not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name)
             or names.get(expr.func.id, expr.func.id) not in {"range", "builtins.range"}
             or expr.keywords or not 1 <= len(expr.args) <= 3):
@@ -44,12 +49,27 @@ def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
     fn = call.func
     if isinstance(fn, ast.Name):
         return names.get(fn.id, "")
+    if isinstance(fn, ast.Attribute) and fn.attr == "from_iterable":
+        owner = fn.value
+        if (isinstance(owner, ast.Name) and names.get(owner.id) == "itertools.chain"
+                or isinstance(owner, ast.Attribute) and owner.attr == "chain"
+                and isinstance(owner.value, ast.Name) and names.get(owner.value.id) == "itertools"):
+            return "itertools.chain.from_iterable"
     if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and names.get(fn.value.id) == "itertools":
         return "itertools." + fn.attr
     return ""
 
 
-def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
+def cardinality(expr: ast.expr, names: dict[str, str], depth: int = 0) -> int | None:
+    if depth > 8:
+        return None
+    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice):
+        size = cardinality(expr.value, names, depth + 1)
+        bounds = literal_slice(expr.slice)
+        if size is None or bounds is None:
+            return None
+        selected = range(size)[bounds]
+        return (selected[-1] - selected[0]) // selected.step + 1 if selected else 0
     if isinstance(expr, ast.Constant) and isinstance(expr.value, (str, bytes)):
         return len(expr.value)
     if isinstance(expr, (ast.Tuple, ast.List)) and not any(isinstance(v, ast.Starred) for v in expr.elts):
@@ -79,6 +99,36 @@ def islice_bounds(args: list[ast.expr]) -> slice | None:
 
 def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
     name = iterator_name(call, names)
+    if name == "itertools.cycle" and len(call.args) == 1 and not call.keywords:
+        return cardinality(call.args[0], names) == 0
+    if name == "itertools.accumulate" and len(call.args) in {1, 2} and not call.keywords:
+        return cardinality(call.args[0], names) == 0
+    if name == "itertools.zip_longest" and (not call.keywords or (
+        len(call.keywords) == 1 and call.keywords[0].arg == "fillvalue"
+    )):
+        return all(cardinality(arg, names) == 0 for arg in call.args)
+    if name == "itertools.compress" and len(call.args) == 2 and not call.keywords:
+        mask = call.args[1]
+        if isinstance(mask, (ast.Tuple, ast.List)) and all(
+            isinstance(bit, ast.Constant) and not bit.value for bit in mask.elts
+        ):
+            return True
+        return any(cardinality(arg, names) == 0 for arg in call.args)
+    if name in {"itertools.permutations", "itertools.combinations"} and len(call.args) == 2 and not call.keywords:
+        size, width = cardinality(call.args[0], names), integer(call.args[1])
+        return size is not None and width is not None and size < width <= sys.maxsize
+    if name == "itertools.combinations_with_replacement" and len(call.args) == 2 and not call.keywords:
+        width = integer(call.args[1])
+        return cardinality(call.args[0], names) == 0 and width is not None and 0 < width <= sys.maxsize
+    if name == "itertools.groupby" and len(call.args) == 1 and not call.keywords:
+        return cardinality(call.args[0], names) == 0
+    if name in {"itertools.dropwhile", "itertools.takewhile", "itertools.filterfalse"} and (
+        len(call.args) == 2 and not call.keywords
+    ):
+        return cardinality(call.args[1], names) == 0
+    if (name == "itertools.chain.from_iterable" and len(call.args) == 1 and not call.keywords
+            and isinstance(call.args[0], (ast.List, ast.Tuple))):
+        return all(cardinality(v, names) == 0 for v in call.args[0].elts)
     if name == "itertools.islice" and not call.keywords:
         bounds = islice_bounds(call.args)
         if bounds is not None:
@@ -104,28 +154,34 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     if isinstance(expr, ast.Call) and empty_adapter(expr, names):
         return True
     if isinstance(expr, ast.Subscript):
-        return static_range(expr, names) == range(0)
+        return cardinality(expr, names) == 0
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
         return False
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
     if (name == "zip" and len(expr.keywords) == 1 and expr.keywords[0].arg == "strict"
             and isinstance(expr.keywords[0].value, ast.Constant) and type(expr.keywords[0].value.value) is bool):
-        return not expr.args or any(isinstance(a, (ast.Tuple, ast.List)) and not a.elts
-                                    or static_range(a, names) == range(0) for a in expr.args)
+        return not expr.args or any(cardinality(a, names) == 0 for a in expr.args)
     if expr.keywords and not (
         name == "enumerate" and len(expr.args) == len(expr.keywords) == 1
         and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
     ):
         return False
+    if name in {"list", "tuple", "set", "frozenset", "dict"} and not expr.args:
+        return True
+    if name in {"list", "tuple", "set", "frozenset", "dict", "iter", "sorted"} and len(expr.args) == 1:
+        return cardinality(expr.args[0], names) == 0
+    if name == "filter" and len(expr.args) == 2:
+        return cardinality(expr.args[1], names) == 0
+    if name == "map" and len(expr.args) >= 2:
+        return any(cardinality(arg, names) == 0 for arg in expr.args[1:])
     if name == "range":
         return static_range(expr, names) == range(0)
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1
             or name == "enumerate" and len(expr.args) == 2 and integer(expr.args[1]) is not None):
         arg = expr.args[0]
-        return isinstance(arg, (ast.Tuple, ast.List)) and not arg.elts or static_range(arg, names) == range(0)
+        return cardinality(arg, names) == 0
     if name == "zip":
-        return not expr.args or any(isinstance(arg, (ast.List, ast.Tuple)) and not arg.elts
-                                    or static_range(arg, names) == range(0) for arg in expr.args)
+        return not expr.args or any(cardinality(arg, names) == 0 for arg in expr.args)
     return False
 
 

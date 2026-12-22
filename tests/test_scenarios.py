@@ -361,3 +361,75 @@ def test_explicit_base(tmp_path: Path) -> None:
 
 def test_converted_stop_exclusive(tmp_path: Path) -> None:
     assert converted(tmp_path, "3") == []
+
+
+def test_strip_chars(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip("-.")', '.-run-.') == ["CG-039"]
+
+
+def test_lstrip_keeps_suffix(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.lstrip("-")', '-run-') == []
+
+
+def test_rstrip_normalized(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rstrip().lower()', 'RUN  ') == ["CG-039"]
+
+
+def test_unknown_strip_characters(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip(flag)', 'run') == []
+
+
+def test_empty_strip_set(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip("")', ' run') == []
+
+
+def test_split_whitespace(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split()[-1]', 'task  run ') == ["CG-039"]
+
+
+def test_split_unicode_space(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split()[1]', 'cmd\u2003run') == ["CG-039"]
+
+
+def test_rsplit_one(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rsplit(None,1)[-1]', 'one two run') == ["CG-039"]
+
+
+def test_split_preserves_remainder(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(None,1)[1]', 'cmd run now') == []
+
+
+def test_blank_fields(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split()[0]', '   ') == []
+
+
+def test_unknown_split_separator(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(flag)[0]', 'run') == []
+
+
+def test_partition_none(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.partition(None)[0]', 'run') == []
+
+
+def test_slice_name(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[4:]', 'cmd:run') == ["CG-039"]
+
+
+def test_reverse_name(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[::-1]', 'nur') == ["CG-039"]
+
+
+def test_stride_name(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[::2]', 'r.u.n') == ["CG-039"]
+
+
+def test_unknown_selector_bound(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[flag:]', 'run') == []
+
+
+def test_zero_selector_stride(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[::0]', 'run') == []
+
+
+def test_trim_then_slice(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip()[:-1]', ' run! ') == ["CG-039"]
