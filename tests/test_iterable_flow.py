@@ -27,3 +27,10 @@ def test_zip_empty_byte_pool() -> None:
         import itertools
         for v in zip(range(3),b""): asyncio.run(work())
         """)
+
+
+def test_empty_strict_prefix() -> None:
+    assert not runner("""
+        import itertools
+        for v in zip("",[1],strict=True): asyncio.run(work())
+        """)

@@ -110,8 +110,7 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")
     if (name == "zip" and len(expr.keywords) == 1 and expr.keywords[0].arg == "strict"
             and isinstance(expr.keywords[0].value, ast.Constant) and type(expr.keywords[0].value.value) is bool):
-        return not expr.args or any(isinstance(a, (ast.Tuple, ast.List)) and not a.elts
-                                    or static_range(a, names) == range(0) for a in expr.args)
+        return not expr.args or any(cardinality(a, names) == 0 for a in expr.args)
     if expr.keywords and not (
         name == "enumerate" and len(expr.args) == len(expr.keywords) == 1
         and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
