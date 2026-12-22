@@ -492,3 +492,11 @@ def test_alphanumeric_guard() -> None:
         if not key.isalnum(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_ascii_guard() -> None:
+    assert runner("""
+        key="run" if flag else "ß"
+        if not key.isascii(): return
+        getattr(asyncio,key)(work())
+        """)
