@@ -603,6 +603,10 @@ class Analysis:
             if count is not None:
                 repeated = self.resolve(args[0], state)
                 return ({slot: repeated} for _ in range(count))
+        if (api == "itertools.chain.from_iterable" and len(args) == 1
+                and isinstance(args[0], (ast.Tuple, ast.List))):
+            args = args[0].elts
+            api = "itertools.chain"
         if api == "itertools.chain" and len(args) <= 32:
             groups: list[range | list[Values]] = []
             for arg in args:
@@ -630,7 +634,8 @@ class Analysis:
             if strict is False or (strict is True and None not in sizes and len(sizes) == 1):
                 source = ast.Call(func=source.func, args=source.args, keywords=[])
         if isinstance(source, ast.Call) and iterator_name(source, self.names) in {
-            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain", "itertools.compress"
+            "itertools.islice", "itertools.pairwise", "itertools.repeat", "itertools.chain", "itertools.compress",
+            "itertools.chain.from_iterable",
         }:
             return self.adapter_rows(stmt, source, state)
         if isinstance(source, ast.Call) and qualified(source.func, self.names) == "itertools.product":

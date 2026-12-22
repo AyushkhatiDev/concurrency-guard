@@ -591,3 +591,11 @@ def test_empty_flattened_chain_retains_live_case() -> None:
         import itertools
         for v in itertools.chain.from_iterable([[],[1]]): asyncio.run(work())
         """)
+
+
+def test_flatten_alias() -> None:
+    assert runner("""
+        from itertools import chain as seq
+        for key in seq.from_iterable([["sleep"],[],["run"]]): pass
+        getattr(asyncio,key)(work())
+        """)
