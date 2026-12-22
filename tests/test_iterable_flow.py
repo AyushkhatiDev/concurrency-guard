@@ -385,3 +385,10 @@ def test_reverse_sliced_pool() -> None:
         for key in reversed(["skip","run","sleep"][1:]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triple_zip() -> None:
+    assert runner("""
+        for a,b,key in zip(range(2),"xy",["sleep","run"]): pass
+        getattr(asyncio,key)(work())
+        """)

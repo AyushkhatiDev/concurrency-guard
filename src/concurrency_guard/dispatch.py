@@ -612,6 +612,17 @@ class Analysis:
             if api in {"enumerate", "builtins.enumerate", "zip", "builtins.zip", "reversed", "builtins.reversed"}:
                 if any(isinstance(n, (ast.Break, ast.Continue, ast.Starred)) for n in ast.walk(stmt)):
                     return None
+                if (api in {"zip", "builtins.zip"} and isinstance(stmt.target, (ast.List, ast.Tuple))
+                        and 1 <= len(source.args) == len(stmt.target.elts) <= 8
+                        and all(isinstance(e, ast.Name) for e in stmt.target.elts)):
+                    targets = [e.id for e in stmt.target.elts if isinstance(e, ast.Name)]
+                    streams = []
+                    for arg in source.args:
+                        part = self.pool(arg, state)
+                        if part is None:
+                            return None
+                        streams.append(self.pool_values(part))
+                    return (dict(zip(targets, row)) for row in zip(*streams))
                 if (isinstance(stmt.target, (ast.List, ast.Tuple)) and len(stmt.target.elts) == 2
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
@@ -621,12 +632,6 @@ class Analysis:
                         if pool is not None and start is not None:
                             return ({left: self.samples([i]), right: item}
                                     for i, item in enumerate(self.pool_values(pool), start))
-                    if api in {"zip", "builtins.zip"} and len(source.args) == 2:
-                        first = self.pool(source.args[0], state)
-                        second = self.pool(source.args[1], state)
-                        if first is not None and second is not None:
-                            return ({left: a, right: b}
-                                    for a, b in zip(self.pool_values(first), self.pool_values(second)))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
                     reverse_pool = self.pool(source.args[0], state)
