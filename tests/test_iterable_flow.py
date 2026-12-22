@@ -420,3 +420,11 @@ def test_unresolved_zip_member() -> None:
         for a,b,key in zip(flag,"a",["run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_identifier_guard() -> None:
+    assert runner("""
+        key="run" if flag else "not-valid"
+        if not key.isidentifier(): return
+        getattr(asyncio,key)(work())
+        """)

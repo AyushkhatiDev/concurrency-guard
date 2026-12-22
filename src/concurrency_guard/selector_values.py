@@ -18,8 +18,20 @@ def truth_of(value: str) -> bool | None:
     return None
 
 
+STRING_PREDICATES = {
+    "isalpha": str.isalpha, "isascii": str.isascii, "isdecimal": str.isdecimal,
+    "isdigit": str.isdigit, "isnumeric": str.isnumeric, "isalnum": str.isalnum,
+    "isidentifier": str.isidentifier, "isspace": str.isspace, "isprintable": str.isprintable,
+    "islower": str.islower, "isupper": str.isupper, "istitle": str.istitle,
+}
+
+
 def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozenset[str]:
     method = test.func
+    if (isinstance(method, ast.Attribute) and not test.args and not test.keywords
+            and method.attr in STRING_PREDICATES):
+        predicate = STRING_PREDICATES[method.attr]
+        return frozenset(v for v in values if not v.startswith(PREFIX) or predicate(v[len(PREFIX):]) == truth)
     if (not isinstance(method, ast.Attribute) or method.attr not in {"startswith", "endswith"}
             or len(test.args) != 1 or test.keywords or not isinstance(test.args[0], ast.Constant)
             or not isinstance(test.args[0].value, str)):
