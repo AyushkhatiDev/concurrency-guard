@@ -516,3 +516,11 @@ def test_printable_guard() -> None:
         if not key.isprintable(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_predicate_mixed_targets() -> None:
+    assert not runner("""
+        key="run" if flag else "sleep"
+        if not key.isalpha(): return
+        getattr(asyncio,key)(work())
+        """)
