@@ -34,3 +34,11 @@ def test_empty_strict_prefix() -> None:
         import itertools
         for v in zip("",[1],strict=True): asyncio.run(work())
         """)
+
+
+def test_strict_zip_preserves_exception_path() -> None:
+    assert runner("""
+        try:
+            for v in zip("",[1],strict=True): pass
+        except ValueError: asyncio.run(work())
+        """)
