@@ -118,6 +118,8 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
         return False
     if name in {"list", "tuple", "set", "frozenset", "dict"} and not expr.args:
         return True
+    if name in {"list", "tuple", "set", "frozenset", "dict", "iter", "sorted"} and len(expr.args) == 1:
+        return cardinality(expr.args[0], names) == 0
     if name == "range":
         return static_range(expr, names) == range(0)
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1

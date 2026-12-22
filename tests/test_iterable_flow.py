@@ -56,3 +56,10 @@ def test_constructor_rebinding() -> None:
         list=vendor
         for v in list(): asyncio.run(work())
         """)
+
+
+def test_empty_sorted() -> None:
+    assert not runner("""
+        import itertools
+        for v in sorted(range(0)): asyncio.run(work())
+        """)
