@@ -174,3 +174,10 @@ def test_replacement_without_pool() -> None:
         import itertools
         for v in itertools.combinations_with_replacement([],1): asyncio.run(work())
         """)
+
+
+def test_replacement_without_pool_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.combinations_with_replacement([1],4): asyncio.run(work())
+        """)
