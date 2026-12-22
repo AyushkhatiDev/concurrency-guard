@@ -327,3 +327,10 @@ def test_enumerate_alias_snapshot() -> None:
         for i,key in enumerate(["sleep",a]): a="sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_enumerate_reused_binding() -> None:
+    assert runner("""
+        for key,key in enumerate(["run"]): pass
+        getattr(asyncio,key)(work())
+        """)
