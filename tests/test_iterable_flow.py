@@ -413,3 +413,10 @@ def test_triple_zip_strict_mismatch() -> None:
         for a,b,key in zip("a","bb",["run"],strict=True): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_unresolved_zip_member() -> None:
+    assert not runner("""
+        for a,b,key in zip(flag,"a",["run"]): pass
+        getattr(asyncio,key)(work())
+        """)
