@@ -409,3 +409,7 @@ def test_unknown_split_separator(tmp_path: Path) -> None:
 
 def test_partition_none(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.partition(None)[0]', 'run') == []
+
+
+def test_slice_name(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[4:]', 'cmd:run') == ["CG-039"]

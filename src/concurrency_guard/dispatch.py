@@ -296,6 +296,11 @@ class Analysis:
             return ((self.resolve(expr.body, yes) if yes.reachable else frozenset())
                     | (self.resolve(expr.orelse, no) if no.reachable else frozenset()))
         if isinstance(expr, ast.Subscript):
+            if isinstance(expr.slice, ast.Slice):
+                bounds = literal_slice(expr.slice)
+                if bounds is not None:
+                    return frozenset(PREFIX + raw[len(PREFIX):][bounds] if raw.startswith(PREFIX) else ""
+                                     for raw in self.resolve(expr.value, state))
             call = expr.value
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and not call.keywords and (
