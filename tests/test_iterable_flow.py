@@ -399,3 +399,10 @@ def test_singleton_zip_unpacking() -> None:
         for key, in zip(["run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_repeated_zip_target_last_write() -> None:
+    assert not runner("""
+        for key,num,key in zip(["run"],[0],["sleep"]): pass
+        getattr(asyncio,key)(work())
+        """)
