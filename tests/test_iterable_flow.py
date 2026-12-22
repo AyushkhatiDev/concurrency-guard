@@ -484,3 +484,11 @@ def test_alphabetic_guard() -> None:
         if not key.isalpha(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_alphanumeric_guard() -> None:
+    assert runner("""
+        key="run" if flag else "run-"
+        if not key.isalnum(): return
+        getattr(asyncio,key)(work())
+        """)
