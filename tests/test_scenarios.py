@@ -413,3 +413,7 @@ def test_partition_none(tmp_path: Path) -> None:
 
 def test_slice_name(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw[4:]', 'cmd:run') == ["CG-039"]
+
+
+def test_reverse_name(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw[::-1]', 'nur') == ["CG-039"]
