@@ -341,3 +341,10 @@ def test_mixed_zip() -> None:
         for i,key in zip(range(2),["sleep","run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_zip_stops_with_shorter_range() -> None:
+    assert not runner("""
+        for i,key in zip(range(1),["sleep","run"]): pass
+        getattr(asyncio,key)(work())
+        """)
