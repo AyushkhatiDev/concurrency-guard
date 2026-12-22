@@ -236,3 +236,9 @@ def test_exhausted_slice() -> None:
         import itertools
         for v in [1,2][2:]: asyncio.run(work())
         """)
+
+
+def test_negative_stride_empty() -> None:
+    assert not runner("""
+        for v in "abc"[0:2:-1]: asyncio.run(work())
+        """)
