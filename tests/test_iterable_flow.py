@@ -275,3 +275,11 @@ def test_step_over_unsafe_entry() -> None:
         for key in ["sleep","run","sleep"][::2]: pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_slice_alias_snapshot() -> None:
+    assert runner("""
+        name="run"
+        for key in ["sleep", name][1:]: name="sleep"
+        getattr(asyncio,key)(work())
+        """)
