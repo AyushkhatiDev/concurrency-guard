@@ -559,11 +559,21 @@ def test_compress_shorter_mask() -> None:
         """)
 
 
-def test_compress_oversized_stream() -> None:
+def test_compress_range_stream() -> None:
     assert runner("""
         import itertools
         key="sleep"
         for v in itertools.compress(range(10**3),range(10**3)):
             if v==999: key="run"
+        getattr(asyncio,key)(work())
+        """)
+
+
+def test_compress_budget_stops_before_large_mask() -> None:
+    assert not runner("""
+        import itertools
+        key="sleep"
+        for v in itertools.compress(range(10000000000),range(10000000000)):
+            key="run"
         getattr(asyncio,key)(work())
         """)
