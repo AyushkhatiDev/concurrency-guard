@@ -378,3 +378,10 @@ def test_reverse_bytes() -> None:
         if i==97: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_reverse_sliced_pool() -> None:
+    assert runner("""
+        for key in reversed(["skip","run","sleep"][1:]): pass
+        getattr(asyncio,key)(work())
+        """)
