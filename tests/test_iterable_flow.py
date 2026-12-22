@@ -508,3 +508,11 @@ def test_lowercase_guard() -> None:
         if not key.islower(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_printable_guard() -> None:
+    assert runner("""
+        key="run" if flag else "\t"
+        if not key.isprintable(): return
+        getattr(asyncio,key)(work())
+        """)
