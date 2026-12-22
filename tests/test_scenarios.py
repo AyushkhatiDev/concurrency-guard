@@ -377,3 +377,7 @@ def test_rstrip_normalized(tmp_path: Path) -> None:
 
 def test_unknown_strip_characters(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.strip(flag)', 'run') == []
+
+
+def test_empty_strip_set(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip("")', ' run') == []
