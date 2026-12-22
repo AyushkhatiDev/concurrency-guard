@@ -29,12 +29,14 @@ def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozens
     return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffix) == truth)
 
 
-def field(value: str, method: str, delimiter: str, index: int, limit: int) -> str:
-    if not value.startswith(PREFIX) or not delimiter or len(delimiter) > 128:
+def field(value: str, method: str, delimiter: str | None, index: int, limit: int) -> str:
+    if not value.startswith(PREFIX) or delimiter == "" or (delimiter is not None and len(delimiter) > 128):
         return ""
     text = value[len(PREFIX):]
     parts: list[str] | tuple[str, str, str]
     if method in {"partition", "rpartition"}:
+        if delimiter is None:
+            return ""
         parts = text.partition(delimiter) if method == "partition" else text.rpartition(delimiter)
     else:
         parts = text.split(delimiter, limit) if method == "split" else text.rsplit(delimiter, limit)

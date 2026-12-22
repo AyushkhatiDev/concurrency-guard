@@ -299,13 +299,16 @@ class Analysis:
             call = expr.value
             if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and not call.keywords and (
-                        call.func.attr in {"split", "rsplit"} and len(call.args) in {1, 2}
+                        call.func.attr in {"split", "rsplit"} and len(call.args) <= 2
                         or call.func.attr in {"partition", "rpartition"} and len(call.args) == 1
                     )):
-                delimiter = literal_key(call.args[0], self.names)
+                whitespace = not call.args or (
+                    isinstance(call.args[0], ast.Constant) and call.args[0].value is None
+                )
+                delimiter = None if whitespace else literal_key(call.args[0], self.names)
                 index = number(expr.slice, state.values)
                 limit = integer(call.args[1]) if len(call.args) == 2 else -1
-                if delimiter and index is not None and limit is not None and -1 <= limit <= 128:
+                if (whitespace or delimiter) and index is not None and limit is not None and -1 <= limit <= 128:
                     return frozenset(selector_field(v, call.func.attr, delimiter, index, limit)
                                      for v in self.resolve(call.func.value, state))
             if (self.review and isinstance(expr.value, (ast.List, ast.Tuple)) and isinstance(expr.slice, ast.Name)

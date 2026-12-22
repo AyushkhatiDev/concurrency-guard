@@ -381,3 +381,7 @@ def test_unknown_strip_characters(tmp_path: Path) -> None:
 
 def test_empty_strip_set(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.strip("")', ' run') == []
+
+
+def test_split_whitespace(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split()[-1]', 'task  run ') == ["CG-039"]
