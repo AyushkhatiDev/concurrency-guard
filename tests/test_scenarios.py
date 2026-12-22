@@ -385,3 +385,7 @@ def test_empty_strip_set(tmp_path: Path) -> None:
 
 def test_split_whitespace(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.split()[-1]', 'task  run ') == ["CG-039"]
+
+
+def test_split_unicode_space(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split()[1]', 'cmd\u2003run') == ["CG-039"]
