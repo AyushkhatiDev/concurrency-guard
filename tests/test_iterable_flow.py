@@ -599,3 +599,11 @@ def test_flatten_alias() -> None:
         for key in seq.from_iterable([["sleep"],[],["run"]]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_flatten_unknown_tail() -> None:
+    assert not runner("""
+        import itertools
+        for key in itertools.chain.from_iterable([["run"],flag]): pass
+        getattr(asyncio,key)(work())
+        """)
