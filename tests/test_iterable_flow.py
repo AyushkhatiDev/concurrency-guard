@@ -104,3 +104,10 @@ def test_empty_longest_zip() -> None:
         import itertools
         for v in itertools.zip_longest([],b"",fillvalue=0): asyncio.run(work())
         """)
+
+
+def test_empty_longest_zip_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.zip_longest([],range(1)): asyncio.run(work())
+        """)
