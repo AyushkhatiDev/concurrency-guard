@@ -393,3 +393,7 @@ def test_split_unicode_space(tmp_path: Path) -> None:
 
 def test_rsplit_one(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.rsplit(None,1)[-1]', 'one two run') == ["CG-039"]
+
+
+def test_split_preserves_remainder(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.split(None,1)[1]', 'cmd run now') == []
