@@ -2,19 +2,41 @@
 
 # ConcurrencyGuard
 
-**Find race conditions and deadlocks in Python.**
+**Catch the race before the merge.**
+
+Find race conditions, deadlocks and unsafe async code in Python.
 
 [![PyPI](https://img.shields.io/pypi/v/concurrency-guard)](https://pypi.org/project/concurrency-guard/)
 [![CI](https://github.com/AyushkhatiDev/concurrency-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/AyushkhatiDev/concurrency-guard/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-[Quick start](#quick-start) · [What it catches](#what-it-catches) · [CI and reports](#ci-and-reports) · [Interactive examples](https://concurrencyguard.dev)
-
-![ConcurrencyGuard terminal demo](./demo.gif)
+[Install on GitHub](https://github.com/apps/concurrencyguard/installations/new) · [Quick start](#quick-start) · [What it catches](#what-it-catches) · [CI and reports](#ci-and-reports) · [Interactive examples](https://concurrencyguard.dev)
 
 </div>
 
 ConcurrencyGuard (`cguard`) scans Python code for concurrency bugs that can be hard to spot in review. It reports the file, line, and rule ID, and suggests what to change. The static scan reads your source without running it.
+
+## See a race in a pull request
+
+Two requests each try to withdraw $80 from a wallet with $100. Both can read $100, pass the balance check and save $20. One deduction disappears.
+
+In [demo PR #3](https://github.com/AyushkhatiDev/concurrencyguard-demo/pull/3), **CGuard Cloud** flags the unlocked [read on line 17](https://github.com/AyushkhatiDev/concurrencyguard-demo/blob/510385ee1ba575436c9d39bba232d956e862ca04/app/wallet_service.py#L17). Open the [GitHub check](https://github.com/AyushkhatiDev/concurrencyguard-demo/runs/147648620804) to see the annotation.
+
+One way to protect this operation in Django is to check the balance and deduct the amount in one database update.
+
+~~~python
+from django.db.models import F
+
+updated = Wallet.objects.filter(
+    id=user_id, balance__gte=amount
+).update(balance=F("balance") - amount)
+if not updated:
+    raise InsufficientFunds()
+~~~
+
+This example assumes a positive amount and an existing wallet. Review transaction boundaries if other writes must succeed together.
+
+[Install the GitHub App](https://github.com/apps/concurrencyguard/installations/new) on selected repositories to review pull requests automatically, or use the CLI below.
 
 ## Quick start
 
@@ -28,6 +50,8 @@ Scan a single file by passing its path instead of `.`. To see what an available 
 ConcurrencyGuard supports Python 3.9 and newer. Run `cguard --version` to check which release your terminal is using. Run `cguard explain CG-031` to see why sharing one database session across concurrent tasks can fail and how to use a separate session per task.
 
 CG-031 shows where the session came from and which two tasks share it. JSON and HTML reports, editor diagnostics, and SARIF exports carry those locations in order. Use `cguard scan . --diff-base origin/main` in CI to check changed files and their callers with unchanged helpers available for analysis.
+
+![ConcurrencyGuard terminal demo](https://raw.githubusercontent.com/AyushkhatiDev/concurrency-guard/main/demo.gif)
 
 ### Checking async code
 
