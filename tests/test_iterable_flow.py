@@ -261,3 +261,10 @@ def test_strict_mismatch_after_slice() -> None:
         for v in zip("abc"[1:], [1], strict=True): pass
         asyncio.run(work())
         """)
+
+
+def test_reverse_selector_slice() -> None:
+    assert runner("""
+        for key in ["run","sleep"][::-1]: pass
+        getattr(asyncio,key)(work())
+        """)

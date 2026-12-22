@@ -17,6 +17,7 @@ from concurrency_guard.iterations import (
     invalid_range,
     islice_bounds,
     iterator_name,
+    literal_slice,
     repeats_fixed_writes,
     static_range,
     strict_mismatch,
@@ -527,7 +528,13 @@ class Analysis:
 
         return stream()
 
-    def pool(self, source: ast.expr, state: State) -> range | list[Values] | None:
+    def pool(self, source: ast.expr, state: State, depth: int = 0) -> range | list[Values] | None:
+        if depth > 8:
+            return None
+        if isinstance(source, ast.Subscript) and isinstance(source.slice, ast.Slice):
+            bounds = literal_slice(source.slice)
+            base = self.pool(source.value, state, depth + 1)
+            return base[bounds] if bounds is not None and base is not None else None
         if (isinstance(source, ast.Constant) and isinstance(source.value, (str, bytes))
                 and len(source.value) <= self.max_iterations):
             return [self.samples([char]) for char in source.value]
@@ -644,6 +651,12 @@ class Analysis:
                         and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
                         and len(source.args[0].elts) <= self.max_iterations):
                     return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
+        if (isinstance(source, ast.Subscript) and isinstance(stmt.target, ast.Name)
+                and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
+            sliced = self.pool(source, state)
+            if isinstance(sliced, list):
+                target = stmt.target.id
+                return ({target: item} for item in sliced)
         sequence = self.span(stmt.iter, state)
         if sequence is not None and isinstance(stmt.target, ast.Name):
             summary = triangle(stmt, sequence, self.names)
