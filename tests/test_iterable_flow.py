@@ -283,3 +283,12 @@ def test_slice_alias_snapshot() -> None:
         for key in ["sleep", name][1:]: name="sleep"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_sliced_bytes_guard() -> None:
+    assert runner("""
+        key="sleep"
+        for x in b"ab"[1:]:
+            if x==98: key="run"
+        getattr(asyncio,key)(work())
+        """)
