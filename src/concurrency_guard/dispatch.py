@@ -616,18 +616,11 @@ class Analysis:
                         and isinstance(stmt.target.elts[0], ast.Name) and isinstance(stmt.target.elts[1], ast.Name)):
                     left, right = stmt.target.elts[0].id, stmt.target.elts[1].id
                     if api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}:
-                        span = self.span(source.args[0], state)
-                        start_index = number(source.args[1], state.values) if len(source.args) == 2 else 0
-                        if span is not None and start_index is not None and span[self.max_iterations:] == range(0):
-                            return ({left: self.samples([i]), right: self.samples([x])}
-                                    for i, x in enumerate(span, start_index))
-                    if (api in {"enumerate", "builtins.enumerate"} and len(source.args) in {1, 2}
-                            and isinstance(source.args[0], (ast.Tuple, ast.List))
-                            and len(source.args[0].elts) <= self.max_iterations):
+                        pool = self.pool(source.args[0], state)
                         start = number(source.args[1], state.values) if len(source.args) == 2 else 0
-                        if start is not None:
-                            return [{left: frozenset({f"scalar:{i}"}), right: self.resolve(v, state)}
-                                    for i, v in enumerate(source.args[0].elts, start)]
+                        if pool is not None and start is not None:
+                            return ({left: self.samples([i]), right: item}
+                                    for i, item in enumerate(self.pool_values(pool), start))
                     if api in {"zip", "builtins.zip"} and len(source.args) == 2:
                         first = self.span(source.args[0], state)
                         second = self.span(source.args[1], state)

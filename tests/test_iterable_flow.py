@@ -301,3 +301,12 @@ def test_signed_slice() -> None:
             if x==-2: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_enumerate_text() -> None:
+    assert runner("""
+        key="sleep"
+        for i,c in enumerate("abc", start=2):
+            if i==4: key="run"
+        getattr(asyncio,key)(work())
+        """)
