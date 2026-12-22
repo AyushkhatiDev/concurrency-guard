@@ -468,3 +468,11 @@ def test_uppercase_guard() -> None:
         if key.isupper(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_titlecase_guard() -> None:
+    assert runner("""
+        key="run" if flag else "Run"
+        if key.istitle(): return
+        getattr(asyncio,key)(work())
+        """)
