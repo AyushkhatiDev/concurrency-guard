@@ -254,3 +254,10 @@ def test_unknown_slice_preserves_body() -> None:
     assert runner("""
         for v in [1][flag:]: asyncio.run(work())
         """)
+
+
+def test_strict_mismatch_after_slice() -> None:
+    assert not runner("""
+        for v in zip("abc"[1:], [1], strict=True): pass
+        asyncio.run(work())
+        """)
