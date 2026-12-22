@@ -310,3 +310,12 @@ def test_enumerate_text() -> None:
             if i==4: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_enumerate_signed_start() -> None:
+    assert runner("""
+        key="sleep"
+        for i,c in enumerate(b"a",-1):
+            if i==-1 and c==97: key="run"
+        getattr(asyncio,key)(work())
+        """)
