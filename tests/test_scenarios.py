@@ -429,3 +429,7 @@ def test_unknown_selector_bound(tmp_path: Path) -> None:
 
 def test_zero_selector_stride(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw[::0]', 'run') == []
+
+
+def test_trim_then_slice(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.strip()[:-1]', ' run! ') == ["CG-039"]
