@@ -83,6 +83,10 @@ def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
         return cardinality(call.args[0], names) == 0
     if name == "itertools.accumulate" and len(call.args) in {1, 2} and not call.keywords:
         return cardinality(call.args[0], names) == 0
+    if name == "itertools.zip_longest" and (not call.keywords or (
+        len(call.keywords) == 1 and call.keywords[0].arg == "fillvalue"
+    )):
+        return all(cardinality(arg, names) == 0 for arg in call.args)
     if name == "itertools.islice" and not call.keywords:
         bounds = islice_bounds(call.args)
         if bounds is not None:

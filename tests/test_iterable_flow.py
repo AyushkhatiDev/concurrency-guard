@@ -97,3 +97,10 @@ def test_empty_accumulation_retains_live_case() -> None:
         import itertools
         for v in itertools.accumulate([],initial=0): asyncio.run(work())
         """)
+
+
+def test_empty_longest_zip() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.zip_longest([],b"",fillvalue=0): asyncio.run(work())
+        """)
