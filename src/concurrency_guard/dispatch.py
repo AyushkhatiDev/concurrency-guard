@@ -629,14 +629,10 @@ class Analysis:
                                     for a, b in zip(self.pool_values(first), self.pool_values(second)))
                 if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
                         and isinstance(stmt.target, ast.Name)):
-                    reverse_span = self.span(source.args[0], state)
-                    if reverse_span is not None and reverse_span[self.max_iterations:] == range(0):
+                    reverse_pool = self.pool(source.args[0], state)
+                    if reverse_pool is not None:
                         reverse_slot = stmt.target.id
-                        return ({reverse_slot: self.samples([i])} for i in reversed(reverse_span))
-                if (api in {"reversed", "builtins.reversed"} and len(source.args) == 1
-                        and isinstance(stmt.target, ast.Name) and isinstance(source.args[0], (ast.List, ast.Tuple))
-                        and len(source.args[0].elts) <= self.max_iterations):
-                    return [{stmt.target.id: self.resolve(v, state)} for v in reversed(source.args[0].elts)]
+                        return ({reverse_slot: item} for item in self.pool_values(reverse_pool[::-1]))
         if (isinstance(source, ast.Subscript) and isinstance(stmt.target, ast.Name)
                 and not any(isinstance(n, (ast.Break, ast.Continue)) for n in ast.walk(stmt))):
             sliced = self.pool(source, state)

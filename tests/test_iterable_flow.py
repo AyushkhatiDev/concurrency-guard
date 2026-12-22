@@ -369,3 +369,12 @@ def test_zip_ignores_unvisited_huge_tail() -> None:
         for i,key in zip(range(10**3),["run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_reverse_bytes() -> None:
+    assert runner("""
+        key="sleep"
+        for i in reversed(b"ab"): pass
+        if i==97: key="run"
+        getattr(asyncio,key)(work())
+        """)
