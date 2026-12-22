@@ -476,3 +476,11 @@ def test_titlecase_guard() -> None:
         if key.istitle(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_alphabetic_guard() -> None:
+    assert runner("""
+        key="run" if flag else "run1"
+        if not key.isalpha(): return
+        getattr(asyncio,key)(work())
+        """)
