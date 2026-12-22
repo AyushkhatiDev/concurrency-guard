@@ -319,3 +319,11 @@ def test_enumerate_signed_start() -> None:
             if i==-1 and c==97: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_enumerate_alias_snapshot() -> None:
+    assert runner("""
+        a="run"
+        for i,key in enumerate(["sleep",a]): a="sleep"
+        getattr(asyncio,key)(work())
+        """)
