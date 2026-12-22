@@ -557,3 +557,13 @@ def test_compress_shorter_mask() -> None:
         for key in compress(["run","sleep"],b"\x01"): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_compress_oversized_stream() -> None:
+    assert runner("""
+        import itertools
+        key="sleep"
+        for v in itertools.compress(range(10**3),range(10**3)):
+            if v==999: key="run"
+        getattr(asyncio,key)(work())
+        """)
