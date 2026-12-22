@@ -500,3 +500,11 @@ def test_ascii_guard() -> None:
         if not key.isascii(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_lowercase_guard() -> None:
+    assert runner("""
+        key="run" if flag else "RUN"
+        if not key.islower(): return
+        getattr(asyncio,key)(work())
+        """)
