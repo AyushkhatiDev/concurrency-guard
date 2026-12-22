@@ -460,3 +460,11 @@ def test_whitespace_guard() -> None:
         if key.isspace(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_uppercase_guard() -> None:
+    assert runner("""
+        key="run" if flag else "RUN"
+        if key.isupper(): return
+        getattr(asyncio,key)(work())
+        """)
