@@ -42,3 +42,10 @@ def test_strict_zip_preserves_exception_path() -> None:
             for v in zip("",[1],strict=True): pass
         except ValueError: asyncio.run(work())
         """)
+
+
+def test_empty_constructor() -> None:
+    assert not runner("""
+        import itertools
+        for v in list(): asyncio.run(work())
+        """)

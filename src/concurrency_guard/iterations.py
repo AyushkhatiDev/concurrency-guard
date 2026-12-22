@@ -116,6 +116,8 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
         and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
     ):
         return False
+    if name in {"list", "tuple", "set", "frozenset", "dict"} and not expr.args:
+        return True
     if name == "range":
         return static_range(expr, names) == range(0)
     if (name in {"enumerate", "reversed"} and len(expr.args) == 1
