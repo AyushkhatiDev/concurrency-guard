@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.18.0
+
+- Skip unreachable work in empty built-in and itertools loops, including fully masked compress inputs and impossible combinations.
+- Track mixed zip inputs with up to eight bindings, literal slices, compressed values and flattened chain inputs.
+- Follow string predicates and extend selector review to whitespace splitting, directional trims and literal slices.
+- Refresh cached analysis and document the GitHub check workflow with a Django wallet example.
+
 ## 4.17.0
 
 - Raise the default shared loop budget to 524,288 visits. Compute supported polynomial sums, coupled counters and triangular sums directly.
