@@ -160,3 +160,10 @@ def test_oversized_combinations() -> None:
         import itertools
         for v in itertools.combinations("ab",3): asyncio.run(work())
         """)
+
+
+def test_combination_without_width() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.combinations("",0): asyncio.run(work())
+        """)
