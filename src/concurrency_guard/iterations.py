@@ -94,7 +94,7 @@ def empty_adapter(call: ast.Call, names: dict[str, str]) -> bool:
         ):
             return True
         return any(cardinality(arg, names) == 0 for arg in call.args)
-    if name == "itertools.permutations" and len(call.args) == 2 and not call.keywords:
+    if name in {"itertools.permutations", "itertools.combinations"} and len(call.args) == 2 and not call.keywords:
         size, width = cardinality(call.args[0], names), integer(call.args[1])
         return size is not None and width is not None and size < width <= sys.maxsize
     if name == "itertools.islice" and not call.keywords:
