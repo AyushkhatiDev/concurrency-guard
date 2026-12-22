@@ -406,3 +406,10 @@ def test_repeated_zip_target_last_write() -> None:
         for key,num,key in zip(["run"],[0],["sleep"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_triple_zip_strict_mismatch() -> None:
+    assert not runner("""
+        for a,b,key in zip("a","bb",["run"],strict=True): pass
+        getattr(asyncio,key)(work())
+        """)
