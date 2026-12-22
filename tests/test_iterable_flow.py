@@ -63,3 +63,9 @@ def test_empty_sorted() -> None:
         import itertools
         for v in sorted(range(0)): asyncio.run(work())
         """)
+
+
+def test_iter_sentinel_is_unknown() -> None:
+    assert runner("""
+        for v in iter(read, b""): asyncio.run(work())
+        """)
