@@ -242,3 +242,9 @@ def test_negative_stride_empty() -> None:
     assert not runner("""
         for v in "abc"[0:2:-1]: asyncio.run(work())
         """)
+
+
+def test_chained_slice_nonempty() -> None:
+    assert runner("""
+        for v in "abc"[::-1][1:]: asyncio.run(work())
+        """)
