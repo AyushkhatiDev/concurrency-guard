@@ -222,3 +222,10 @@ def test_filter_empty_bytes() -> None:
     assert not runner("""
         for v in filter(None,b""): asyncio.run(work())
         """)
+
+
+def test_shadowed_map() -> None:
+    assert runner("""
+        map=vendor
+        for v in map(fn,[]): asyncio.run(work())
+        """)
