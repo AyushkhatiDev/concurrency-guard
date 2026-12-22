@@ -392,3 +392,10 @@ def test_triple_zip() -> None:
         for a,b,key in zip(range(2),"xy",["sleep","run"]): pass
         getattr(asyncio,key)(work())
         """)
+
+
+def test_singleton_zip_unpacking() -> None:
+    assert runner("""
+        for key, in zip(["run"]): pass
+        getattr(asyncio,key)(work())
+        """)
