@@ -524,3 +524,11 @@ def test_predicate_mixed_targets() -> None:
         if not key.isalpha(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_predicate_unknown_receiver() -> None:
+    assert not runner("""
+        key="run" if flag else vendor()
+        if not key.isidentifier(): return
+        getattr(asyncio,key)(work())
+        """)
