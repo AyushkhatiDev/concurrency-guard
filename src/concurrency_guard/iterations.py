@@ -54,7 +54,16 @@ def iterator_name(call: ast.Call, names: dict[str, str]) -> str:
     return ""
 
 
-def cardinality(expr: ast.expr, names: dict[str, str]) -> int | None:
+def cardinality(expr: ast.expr, names: dict[str, str], depth: int = 0) -> int | None:
+    if depth > 8:
+        return None
+    if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice):
+        size = cardinality(expr.value, names, depth + 1)
+        bounds = literal_slice(expr.slice)
+        if size is None or bounds is None:
+            return None
+        selected = range(size)[bounds]
+        return (selected[-1] - selected[0]) // selected.step + 1 if selected else 0
     if isinstance(expr, ast.Constant) and isinstance(expr.value, (str, bytes)):
         return len(expr.value)
     if isinstance(expr, (ast.Tuple, ast.List)) and not any(isinstance(v, ast.Starred) for v in expr.elts):
@@ -136,7 +145,7 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     if isinstance(expr, ast.Call) and empty_adapter(expr, names):
         return True
     if isinstance(expr, ast.Subscript):
-        return static_range(expr, names) == range(0)
+        return cardinality(expr, names) == 0
     if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Name):
         return False
     name = names.get(expr.func.id, expr.func.id).removeprefix("builtins.")

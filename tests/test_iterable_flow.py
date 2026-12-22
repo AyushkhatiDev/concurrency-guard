@@ -229,3 +229,10 @@ def test_shadowed_map() -> None:
         map=vendor
         for v in map(fn,[]): asyncio.run(work())
         """)
+
+
+def test_exhausted_slice() -> None:
+    assert not runner("""
+        import itertools
+        for v in [1,2][2:]: asyncio.run(work())
+        """)
