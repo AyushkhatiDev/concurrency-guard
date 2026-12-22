@@ -216,3 +216,9 @@ def test_shortest_map_input() -> None:
         import itertools
         for v in map(fn,[1],[]): asyncio.run(work())
         """)
+
+
+def test_filter_empty_bytes() -> None:
+    assert not runner("""
+        for v in filter(None,b""): asyncio.run(work())
+        """)
