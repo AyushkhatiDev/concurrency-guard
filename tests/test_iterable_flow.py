@@ -83,3 +83,10 @@ def test_empty_cycle_retains_live_case() -> None:
         import itertools
         for v in itertools.cycle([1]): asyncio.run(work())
         """)
+
+
+def test_empty_accumulation() -> None:
+    assert not runner("""
+        import itertools
+        for v in itertools.accumulate([]): asyncio.run(work())
+        """)
