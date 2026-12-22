@@ -365,3 +365,7 @@ def test_converted_stop_exclusive(tmp_path: Path) -> None:
 
 def test_strip_chars(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.strip("-.")', '.-run-.') == ["CG-039"]
+
+
+def test_lstrip_keeps_suffix(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.lstrip("-")', '-run-') == []
