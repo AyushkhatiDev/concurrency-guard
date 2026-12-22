@@ -452,3 +452,11 @@ def test_numeric_guard() -> None:
         if key.isnumeric(): return
         getattr(asyncio,key)(work())
         """)
+
+
+def test_whitespace_guard() -> None:
+    assert runner("""
+        key="run" if flag else "  "
+        if key.isspace(): return
+        getattr(asyncio,key)(work())
+        """)
