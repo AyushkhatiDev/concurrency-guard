@@ -292,3 +292,12 @@ def test_sliced_bytes_guard() -> None:
             if x==98: key="run"
         getattr(asyncio,key)(work())
         """)
+
+
+def test_signed_slice() -> None:
+    assert runner("""
+        key="sleep"
+        for x in [-2, 2][0:1]:
+            if x==-2: key="run"
+        getattr(asyncio,key)(work())
+        """)

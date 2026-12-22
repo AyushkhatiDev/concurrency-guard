@@ -541,8 +541,8 @@ class Analysis:
         span = self.span(source, state)
         if span is not None:
             return span
-        if (isinstance(source, (ast.Tuple, ast.List)) and len(source.elts) <= self.max_iterations
-                and all(isinstance(n, (ast.Name, ast.Attribute, ast.Constant)) for n in source.elts)):
+        if (isinstance(source, (ast.List, ast.Tuple)) and len(source.elts) <= self.max_iterations
+                and not any(isinstance(n, ast.Starred) for n in source.elts)):
             return [self.resolve(n, state) for n in source.elts]
         return None
 
