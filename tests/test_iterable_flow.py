@@ -146,3 +146,10 @@ def test_oversized_permutations() -> None:
         import itertools
         for v in itertools.permutations([1],2): asyncio.run(work())
         """)
+
+
+def test_oversized_permutations_retains_live_case() -> None:
+    assert runner("""
+        import itertools
+        for v in itertools.permutations([],0): asyncio.run(work())
+        """)
