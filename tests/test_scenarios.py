@@ -389,3 +389,7 @@ def test_split_whitespace(tmp_path: Path) -> None:
 
 def test_split_unicode_space(tmp_path: Path) -> None:
     assert profile_keys(tmp_path, 'raw.split()[1]', 'cmd\u2003run') == ["CG-039"]
+
+
+def test_rsplit_one(tmp_path: Path) -> None:
+    assert profile_keys(tmp_path, 'raw.rsplit(None,1)[-1]', 'one two run') == ["CG-039"]
