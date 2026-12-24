@@ -591,13 +591,17 @@ def _catches_integrity_error(try_node: ast.Try) -> bool:
     return False
 
 
-def _is_commit_protected(node: ast.AsyncFunctionDef) -> bool:
-    """Check if any commit call is wrapped in a try/except catching IntegrityError."""
+def _is_commit_protected(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
+    """Check if any commit or flush call is wrapped in a try/except catching IntegrityError."""
     for child in _walk_local_nodes(node):
         if isinstance(child, ast.Try) and _catches_integrity_error(child):
             for stmt in child.body:
                 for sub in _walk_local_nodes(stmt):
-                    if _is_commit_call(sub):
+                    if _is_commit_call(sub) or (
+                        isinstance(sub, ast.Call)
+                        and isinstance(sub.func, ast.Attribute)
+                        and sub.func.attr == "flush"
+                    ):
                         return True
     return False
 
@@ -1684,7 +1688,14 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             first_add = add_calls[0]
             last_commit = commit_calls[-1]
 
-            if first_query.lineno <= first_add.lineno and not _is_commit_protected(node):
+            has_atomic_upsert = any(
+                isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr in ("on_conflict_do_nothing", "on_conflict_do_update", "get_or_create")
+                for n in local_nodes
+            )
+
+            if first_query.lineno <= first_add.lineno and not has_atomic_upsert and not _is_commit_protected(node):
                 lock_spans = _get_lock_spans(node, custom_lock_names=self.custom_lock_names)
                 is_safely_locked = any(
                     s <= first_query.lineno and last_commit.lineno <= e
