@@ -233,13 +233,13 @@ class ProjectSymbolGraph:
         for resolved_path, (tree, _) in parsed_mods.items():
             imports: dict[str, tuple[Path, str]] = {}
 
-            for stmt in tree.body:
+            for stmt in ast.walk(tree):
                 if isinstance(stmt, ast.Import):
                     for alias in stmt.names:
                         target = resolve_import(resolved_path, alias.name, 0)
                         if target is not None:
                             local_name = alias.asname or alias.name.split(".")[0]
-                            imports[local_name] = (target, "*")
+                            imports.setdefault(local_name, (target, "*"))
                             if alias.asname:
                                 imports[alias.asname] = (target, "*")
                             imports[alias.name] = (target, "*")
@@ -270,12 +270,24 @@ class ProjectSymbolGraph:
                     continue
                 tree, _ = parsed_mods[source_path]
 
-                for func_node in (n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
-                    summary = summaries.get(func_node.name)
+                target_nodes: list[tuple[str, Union[ast.FunctionDef, ast.AsyncFunctionDef]]] = []
+                for item in tree.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        target_nodes.append((item.name, item))
+                    elif isinstance(item, ast.ClassDef):
+                        for method in item.body:
+                            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                                target_nodes.append((f"{item.name}.{method.name}", method))
+
+                for summary_key, func_node in target_nodes:
+                    summary = summaries.get(summary_key)
                     if summary is None:
                         continue
 
-                    param_to_idx = {arg.arg: idx for idx, arg in enumerate(func_node.args.args)}
+                    pos_args = list(func_node.args.posonlyargs) + list(func_node.args.args)
+                    param_to_idx = {arg.arg: idx for idx, arg in enumerate(pos_args)}
+                    for kw_arg in func_node.args.kwonlyargs:
+                        param_to_idx.setdefault(kw_arg.arg, len(param_to_idx))
 
                     # Inspect calls within func_node
                     for call in (n for n in ast.walk(func_node) if isinstance(n, ast.Call)):
@@ -399,11 +411,23 @@ class ProjectSymbolGraph:
                 if target_symbol in summaries:
                     return summaries[target_symbol], target_file, full_dotted
 
-            # Check first component of prefix (e.g. `services.billing.debit` -> `services`)
-            first_component = prefix.split(".")[0]
-            if first_component in imports:
-                target_file, _ = imports[first_component]
+            # Match longest imported module prefix (e.g. app.repositories.wallet.WalletRepo.get_wallet)
+            prefix_parts = prefix.split(".") if prefix else []
+            for split_idx in range(len(prefix_parts), 0, -1):
+                mod_prefix = ".".join(prefix_parts[:split_idx])
+                if mod_prefix not in imports:
+                    continue
+                target_file, target_symbol = imports[mod_prefix]
                 summaries = self.file_summaries.get(target_file, {})
+                trailing = prefix_parts[split_idx:]
+                if trailing:
+                    cls_key = f"{'.'.join(trailing)}.{attr_name}"
+                    if cls_key in summaries:
+                        return summaries[cls_key], target_file, f"{prefix}.{attr_name}"
+                if target_symbol != "*":
+                    cls_method = f"{target_symbol}.{attr_name}"
+                    if cls_method in summaries:
+                        return summaries[cls_method], target_file, f"{prefix}.{attr_name}"
                 if attr_name in summaries:
                     return summaries[attr_name], target_file, f"{prefix}.{attr_name}"
 
