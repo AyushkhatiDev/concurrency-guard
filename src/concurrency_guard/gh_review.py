@@ -546,18 +546,30 @@ def is_duplicate_comment(comment: ReviewComment, existing_comments: list[dict[st
     """Determine whether an identical ConcurrencyGuard review comment already exists on the PR."""
     marker_match = re.search(r"<!-- cguard:finding:([^:]+):(\d+) -->", comment.body)
     rule_marker = marker_match.group(0) if marker_match else None
+    rule_id = marker_match.group(1) if marker_match else None
+    comment_path = _normalize_path(comment.path)
 
     for existing in existing_comments:
-        if existing.get("path") != comment.path:
+        existing_path = existing.get("path")
+        if not isinstance(existing_path, str) or _normalize_path(existing_path) != comment_path:
             continue
-        if existing.get("line") != comment.line:
+        existing_line = existing.get("line")
+        if existing_line is None:
+            existing_line = existing.get("original_line")
+        if existing_line != comment.line:
             continue
 
         existing_body = existing.get("body", "")
+        if not isinstance(existing_body, str):
+            continue
         if rule_marker and rule_marker in existing_body:
             return True
 
-        if "**ConcurrencyGuard Security Alert" in existing_body and marker_match and marker_match.group(1) in existing_body:
+        if (
+            "**ConcurrencyGuard Security Alert" in existing_body
+            and rule_id is not None
+            and re.search(rf"\(`?{re.escape(rule_id)}`?\)", existing_body)
+        ):
             return True
 
     return False
