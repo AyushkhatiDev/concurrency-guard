@@ -2110,26 +2110,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             is_lock_delete = False
-            for arg in stmt.args:
+            all_lock_args = list(stmt.args) + [kw.value for kw in stmt.keywords]
+            for arg in all_lock_args:
                 arg_name = _expr_name(arg).lower()
                 if "lock" in arg_name:
                     is_lock_delete = True
                     break
-                elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    if "lock" in arg.value.lower():
-                        is_lock_delete = True
-                        break
-                elif isinstance(arg, ast.BinOp):
-                    for child in ast.walk(arg):
-                        if (
-                            isinstance(child, ast.Constant) and isinstance(child.value, str) and "lock" in child.value.lower()
-                        ) or (
-                            isinstance(child, ast.Name) and "lock" in child.id.lower()
-                        ):
-                            is_lock_delete = True
-                            break
-                    if is_lock_delete:
-                        break
+                if any(
+                    (isinstance(child, ast.Constant) and isinstance(child.value, str) and "lock" in child.value.lower())
+                    or (isinstance(child, ast.Name) and "lock" in child.id.lower())
+                    for child in ast.walk(arg)
+                ):
+                    is_lock_delete = True
+                    break
 
             if is_lock_delete:
                 self._add(
@@ -2931,7 +2924,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             return base if "redis" in tokens or base in redis_receivers else ""
 
         def _is_redis_get(call: ast.Call) -> bool:
-            return isinstance(call.func, ast.Attribute) and call.func.attr == "get" and bool(_redis_receiver(call))
+            return (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr in {"get", "exists"}
+                and bool(_redis_receiver(call))
+            )
+
+        def _extract_key_arg(call: ast.Call) -> Optional[ast.AST]:
+            if call.args:
+                return call.args[0]
+            for kw in call.keywords:
+                if kw.arg in ("name", "key"):
+                    return kw.value
+            return None
 
         def _is_redis_set(call: ast.Call) -> bool:
             return (isinstance(call.func, ast.Attribute)
@@ -2961,13 +2966,18 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
         for get_call in redis_gets:
             get_line = getattr(get_call, "lineno", 0)
+            get_key = _extract_key_arg(get_call)
             for if_node in (n for n in local_nodes if isinstance(n, ast.If)):
                 if if_node.lineno >= get_line:
-                    for child in ast.walk(if_node):
+                    for child in _walk_local_nodes(if_node, include_self=False):
                         if (isinstance(child, ast.Call) and _is_redis_set(child)
                                 and _redis_receiver(child) == _redis_receiver(get_call)):
-                            if (get_call.args and child.args
-                                    and ast.dump(get_call.args[0]) != ast.dump(child.args[0])):
+                            set_key = _extract_key_arg(child)
+                            if (
+                                get_key is not None
+                                and set_key is not None
+                                and ast.dump(get_key) != ast.dump(set_key)
+                            ):
                                 continue
                             set_line = getattr(child, "lineno", 0)
                             if set_line < get_line:
