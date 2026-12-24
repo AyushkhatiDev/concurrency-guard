@@ -475,9 +475,17 @@ def github_api_request(
 
 def fetch_existing_pr_comments(repo: str, pr_number: int, token: str) -> list[dict[str, Any]]:
     """Retrieve all existing PR inline review comments to prevent duplicate posting."""
-    endpoint = f"/repos/{repo}/pulls/{pr_number}/comments"
-    res = github_api_request(endpoint, method="GET", token=token)
-    return res if isinstance(res, list) else []
+    all_comments: list[dict[str, Any]] = []
+    per_page = 100
+    for page in range(1, 51):
+        endpoint = f"/repos/{repo}/pulls/{pr_number}/comments?per_page={per_page}&page={page}"
+        res = github_api_request(endpoint, method="GET", token=token)
+        if not isinstance(res, list) or not res:
+            break
+        all_comments.extend(item for item in res if isinstance(item, dict))
+        if len(res) < per_page:
+            break
+    return all_comments
 
 
 def post_pr_review_comment(
