@@ -84,7 +84,6 @@ console = Console()
 
 
 @app.callback(invoke_without_command=True)
-@app.callback(invoke_without_command=True)
 def show_version(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show the installed version."),
 ) -> None:
@@ -95,6 +94,7 @@ def show_version(
 
 def main() -> None:
     """Deterministic AST + Runtime Concurrency & Idempotency Verifier."""
+    app()
 
 
 def _parse_cli_rules(raw_rules: Optional[list[str]]) -> list[str]:
@@ -1452,11 +1452,11 @@ def report(
         readable=True,
         help="Target Python file or directory to generate concurrency audit report for",
     ),
-    format: str = typer.Option(
-        "html",
+    format: Optional[str] = typer.Option(
+        None,
         "--format",
         "-f",
-        help="Report output format: 'html', 'markdown', or 'json'",
+        help="Report output format: 'html', 'markdown', or 'json' (inferred from --output suffix when omitted).",
     ),
     output: Optional[Path] = typer.Option(
         None,
@@ -1527,10 +1527,13 @@ def report(
         raise typer.Exit(code=0)
 
     # Executive Concurrency Health Report
-    cfg = load_cguard_config(
-        start_path=file_path if file_path.is_dir() else file_path.parent,
-        config_path=config_file,
-    )
+    try:
+        cfg = load_cguard_config(
+            start_path=file_path if file_path.is_dir() else file_path.parent,
+            config_path=config_file,
+        )
+    except (FileNotFoundError, ValueError) as err:
+        raise typer.BadParameter(str(err), param_hint="--config") from err
 
     if file_path.is_file():
         py_files = [file_path]
@@ -1563,7 +1566,14 @@ def report(
 
     metrics = compute_audit_metrics(findings, scanned_files=py_files)
 
-    fmt = format.lower().strip()
+    if format is not None:
+        fmt = format.lower().strip()
+    elif output is not None and output.suffix.lower() in {".md", ".markdown"}:
+        fmt = "markdown"
+    elif output is not None and output.suffix.lower() == ".json":
+        fmt = "json"
+    else:
+        fmt = "html"
     if fmt == "html":
         content = render_html_report(metrics, findings, scanned_files=py_files)
         target_out = output if output is not None else Path("cguard-report.html")
