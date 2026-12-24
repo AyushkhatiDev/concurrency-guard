@@ -2219,7 +2219,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_locked_context:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if isinstance(child, ast.Call) and is_network_call(child):
                     self._add(
                         "CG-020",
@@ -2247,7 +2247,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_lock:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if isinstance(child, (ast.Yield, ast.YieldFrom)):
                     self._add(
                         "CG-021",
@@ -2379,7 +2379,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 for item in with_stmt.items
             )
             if is_session_begin:
-                for child in ast.walk(with_stmt):
+                for child in _walk_local_nodes(with_stmt, include_self=False):
                     if (
                         isinstance(child, ast.Call)
                         and _is_task_dispatch(child)
@@ -2414,7 +2414,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_atomic:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if not isinstance(child, ast.Call):
                     continue
                 if not _is_task_dispatch(child) or id(child) in on_commit_calls:
@@ -2625,7 +2625,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_tx:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if (
                     isinstance(child, ast.Call)
                     and _is_network_call(child)
