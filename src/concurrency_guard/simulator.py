@@ -9,6 +9,7 @@ generates runnable pytest chaos reproduction test suites.
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
@@ -456,7 +457,9 @@ def generate_pytest_reproducer(
     workers: int = 2,
 ) -> str:
     """Generate self-contained, valid Python pytest code reproducing the concurrency finding."""
-    func_name = finding.function_name or "target_endpoint"
+    raw_name = finding.function_name or "target_endpoint"
+    func_name = re.sub(r"[^0-9A-Za-z_]+", "_", raw_name).strip("_") or "target_endpoint"
+    workers = max(2, workers)
     rule_id = finding.rule_id
 
     if rule_id == "CG-004":
@@ -729,7 +732,7 @@ async def test_safe_withdraw_with_lock() -> None:
     results = await asyncio.gather(*tasks)
 
     # Exactly 1 withdrawal succeeds, the other is rejected for insufficient funds
-    assert results == [True, False]
+    assert results == [True] + [False] * ({workers} - 1)
     assert account.balance == 20.0
 '''
 
