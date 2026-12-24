@@ -2584,15 +2584,33 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             "get", "post", "put", "delete", "patch", "head", "options", "request",
         })
 
+        http_clients: set[str] = set()
+        for n in local_nodes:
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call):
+                cname = _expr_name(n.value.func).lower()
+                if any(tok in cname for tok in ("httpx.", "aiohttp.", "requests.session")):
+                    for t in n.targets:
+                        if isinstance(t, ast.Name):
+                            http_clients.add(t.id.lower())
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                for item in n.items:
+                    if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name):
+                        cname = _expr_name(item.context_expr.func).lower()
+                        if any(tok in cname for tok in ("httpx.", "aiohttp.", "requests.session")):
+                            http_clients.add(item.optional_vars.id.lower())
+
         def _is_network_call(call_node: ast.Call) -> bool:
             if isinstance(call_node.func, ast.Attribute):
                 attr = call_node.func.attr.lower()
                 caller = _expr_name(call_node.func.value).lower()
                 if (
                     attr in _HTTP_METHODS
-                    and any(
-                        m in caller
-                        for m in ("requests", "httpx", "aiohttp", "urllib", "client", "http", "api")
+                    and (
+                        caller in http_clients
+                        or any(
+                            m in caller
+                            for m in ("requests", "httpx", "aiohttp", "urllib", "client", "http", "api")
+                        )
                     )
                     and not any(db_k in caller for db_k in ("db", "database", "sql"))
                 ):
@@ -2644,36 +2662,42 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         "scope, or use a two-phase commit / transactional outbox pattern.",
                     )
 
-        # Also check between with_for_update() and commit()
-        locked_query_lines: list[int] = []
-        for n in local_nodes:
-            if isinstance(n, ast.Call):
-                func_expr = _expr_name(n.func).lower()
-                if "with_for_update" in func_expr or "select_for_update" in func_expr:
-                    locked_query_lines.append(getattr(n, "lineno", 0))
+        # Pair each row-locked query with the next transaction boundary in line order
+        locked_spans: list[tuple[int, int]] = []
+        active_lock_line: Optional[int] = None
+        for n in sorted(local_nodes, key=lambda x: (getattr(x, "lineno", 0), getattr(x, "col_offset", 0))):
+            if not isinstance(n, ast.Call):
+                continue
+            ln = getattr(n, "lineno", 0)
+            func_expr = _expr_name(n.func).lower()
+            if "with_for_update" in func_expr or "select_for_update" in func_expr:
+                if active_lock_line is None:
+                    active_lock_line = ln
+            elif active_lock_line is not None and (
+                _is_commit_call(n)
+                or (isinstance(n.func, ast.Attribute) and n.func.attr in ("rollback", "close"))
+            ):
+                if active_lock_line < ln:
+                    locked_spans.append((active_lock_line, ln))
+                active_lock_line = None
 
-        commit_lines = [getattr(n, "lineno", 0) for n in local_nodes if _is_commit_call(n)]
-
-        if locked_query_lines and commit_lines:
-            q_line = min(locked_query_lines)
-            c_line = max(commit_lines)
-            if q_line < c_line:
-                for n in local_nodes:
-                    if isinstance(n, ast.Call) and _is_network_call(n):
-                        call_line = getattr(n, "lineno", 0)
-                        if q_line < call_line < c_line and id(n) not in reported_calls:
-                            reported_calls.add(id(n))
-                            self._add(
-                                "CG-024",
-                                n,
-                                node.name,
-                                "External network I/O inside open database transaction: HTTP/RPC "
-                                "call executed while holding database row locks or inside "
-                                "transaction.atomic()/session.begin() causes connection pool "
-                                "exhaustion and production deadlocks under network latency.",
-                                "Move the external HTTP/RPC call outside the database transaction "
-                                "scope, or use a two-phase commit / transactional outbox pattern.",
-                            )
+        if locked_spans:
+            for n in local_nodes:
+                if isinstance(n, ast.Call) and _is_network_call(n) and id(n) not in reported_calls:
+                    call_line = getattr(n, "lineno", 0)
+                    if any(q_line < call_line < c_line for q_line, c_line in locked_spans):
+                        reported_calls.add(id(n))
+                        self._add(
+                            "CG-024",
+                            n,
+                            node.name,
+                            "External network I/O inside open database transaction: HTTP/RPC "
+                            "call executed while holding database row locks or inside "
+                            "transaction.atomic()/session.begin() causes connection pool "
+                            "exhaustion and production deadlocks under network latency.",
+                            "Move the external HTTP/RPC call outside the database transaction "
+                            "scope, or use a two-phase commit / transactional outbox pattern.",
+                        )
 
     def _check_cg_025(self, node: ast.AsyncFunctionDef, local_nodes: list[ast.AST]) -> None:
         """Rule CG-025: Blocking Call Inside async def (Event-Loop Starvation).
