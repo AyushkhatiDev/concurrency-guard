@@ -3360,7 +3360,9 @@ def scan_source_code(
                 "operation before mutating the local reference."
             ),
         )
-        for finding in find_tainted_shared_state_mutations_in_source(source_code, filename)
+        for finding in find_tainted_shared_state_mutations_in_source(
+            source_code, filename, tree=parsed_tree
+        )
     ]
     raw_findings = visitor.findings + taint_findings + (_custom_rule_findings(parsed_tree, filename, custom_rules) if custom_rules else [])
     if config is not None and hasattr(config, "is_rule_enabled"):

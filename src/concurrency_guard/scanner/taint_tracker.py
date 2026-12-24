@@ -11,7 +11,7 @@ import ast
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 from concurrency_guard.scanner.call_graph import CallGraph, FunctionNode
 from concurrency_guard.source_io import read_python_source
@@ -258,13 +258,20 @@ def find_tainted_shared_state_mutations(files: list[Path], graph: CallGraph, tar
     return list(dict.fromkeys(findings))
 
 
-def find_tainted_shared_state_mutations_in_source(source: str, filename: str) -> list[TaintFinding]:
+def find_tainted_shared_state_mutations_in_source(
+    source: str,
+    filename: str,
+    *,
+    tree: Optional[ast.AST] = None,
+) -> list[TaintFinding]:
     """Analyze one in-memory module using the same forward-flow implementation."""
-    tree = ast.parse(source, filename=filename)
+    parsed_tree = tree if tree is not None else ast.parse(source, filename=filename)
+    if not isinstance(parsed_tree, ast.Module):
+        return []
     graph = CallGraph()
-    sources = _module_sources(tree)
+    sources = _module_sources(parsed_tree)
     findings: list[TaintFinding] = []
-    for node in tree.body:
+    for node in parsed_tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             graph.functions[node.name] = FunctionNode(node.name, filename, node.lineno, node.name, isinstance(node, ast.AsyncFunctionDef))
             findings.extend(_FunctionFlow(node, filename, sources).run())
