@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+from concurrency_guard.sarif import RULE_REGISTRY
 
 if TYPE_CHECKING:
     from concurrency_guard.scanner.ast_rules import ASTFinding
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 GITHUB_API_BASE = "https://api.github.com"
 USER_AGENT = f"ConcurrencyGuard-ReviewBot/{__version__}"
 
-RULE_EXPLANATIONS: dict[str, str] = {
+_CORE_EXPLANATIONS: dict[str, str] = {
     "CG-001": (
         "Unlocked Read-Modify-Write race condition detected. This query fetches an entity "
         "without row-level locking (`.with_for_update()`), leading to potential lost updates under concurrency."
@@ -40,6 +41,14 @@ RULE_EXPLANATIONS: dict[str, str] = {
         "Check-Then-Act (TOCTOU) race condition detected. An existence check is executed without atomic "
         "locking or unique constraints, allowing concurrent conflicting inserts."
     ),
+}
+
+RULE_EXPLANATIONS: dict[str, str] = {
+    rule_id: _CORE_EXPLANATIONS.get(
+        rule_id,
+        str(meta.get("fullDescription", {}).get("text") or meta.get("shortDescription", {}).get("text") or ""),
+    )
+    for rule_id, meta in RULE_REGISTRY.items()
 }
 
 HUNK_HEADER_RE = re.compile(r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$")
@@ -386,9 +395,10 @@ def format_suggestion_comment(
             f"{marker}"
         )
     else:
+        remediation = finding.suggested_fix_hint or "Guard state mutation with row locks or idempotency checks."
         comment_body = (
             f"⚠️ **ConcurrencyGuard Security Alert (`{finding.rule_id}`)**: {explanation}\n\n"
-            f"> **Remediation**: Guard state mutation with row locks or idempotency checks.\n\n"
+            f"> **Remediation**: {remediation}\n\n"
             f"{marker}"
         )
 
