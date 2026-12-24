@@ -509,9 +509,23 @@ def _has_idempotency_param(
     if local_nodes:
         for child in local_nodes:
             if (
-                isinstance(child, ast.Constant)
-                and isinstance(child.value, str)
-                and "idempotency" in child.value.lower()
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and "header" in _expr_name(child.func.value).lower()
+                and any(
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and "idempotency" in arg.value.lower()
+                    for arg in child.args
+                )
+            ):
+                return True
+            if (
+                isinstance(child, ast.Subscript)
+                and "header" in _expr_name(child.value).lower()
+                and isinstance(child.slice, ast.Constant)
+                and isinstance(child.slice.value, str)
+                and "idempotency" in child.slice.value.lower()
             ):
                 return True
 
@@ -2179,8 +2193,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
             passed_args = stmt.args[1:]
             found = False
-            for arg in passed_args:
-                if _is_session_arg(arg):
+            for passed_arg in passed_args:
+                if _is_session_arg(passed_arg):
                     self._add(
                         "CG-019",
                         stmt,
