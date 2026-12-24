@@ -2277,7 +2277,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         - Read-only function with no DB writes/commits
         """
         _DISPATCH_ATTRS: frozenset[str] = frozenset({
-            "delay", "apply_async", "send", "send_with_options",
+            "delay", "apply_async", "send", "send_with_options", "enqueue_job",
         })
         _DISPATCH_FUNCS: frozenset[str] = frozenset({
             "enqueue_job",
@@ -2342,22 +2342,32 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         dispatches = [n for n in local_nodes if _is_task_dispatch(n) and id(n) not in on_commit_calls]
 
         # Also detect entity attribute mutations (e.g. order.status = "paid")
-        has_entity_mutation = any(
-            isinstance(n, (ast.Assign, ast.AugAssign))
+        entity_mutation_nodes = [
+            n for n in local_nodes
+            if isinstance(n, (ast.Assign, ast.AugAssign))
             and (
                 (isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute))
                 or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Attribute) for t in n.targets))
             )
-            for n in local_nodes
+        ]
+        write_lines = sorted(
+            {getattr(n, "lineno", 0) for n in db_writes + entity_mutation_nodes}
         )
 
-        has_db_writes = bool(db_writes) or has_entity_mutation
-
-        if has_db_writes and commit_calls and dispatches:
-            first_commit_line = min(getattr(c, "lineno", 0) for c in commit_calls)
+        if write_lines and commit_calls and dispatches:
+            sorted_commits = sorted({getattr(c, "lineno", 0) for c in commit_calls})
+            first_commit_line = sorted_commits[0]
             for dispatch in dispatches:
                 dispatch_line = getattr(dispatch, "lineno", 0)
-                if dispatch_line < first_commit_line and id(dispatch) not in reported_dispatches:
+                if id(dispatch) in reported_dispatches:
+                    continue
+                is_premature = dispatch_line < first_commit_line
+                if not is_premature:
+                    prev_commit = max((c for c in sorted_commits if c <= dispatch_line), default=0)
+                    next_commit = min((c for c in sorted_commits if c > dispatch_line), default=None)
+                    if next_commit is not None:
+                        is_premature = any(prev_commit <= w <= dispatch_line < next_commit for w in write_lines)
+                if is_premature:
                     reported_dispatches.add(id(dispatch))
                     self._add(
                         "CG-022",
