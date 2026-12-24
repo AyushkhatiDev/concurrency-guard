@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -275,3 +276,89 @@ diff --git a/file2.py b/file2.py
     assert len(files["file2.py"].hunks) == 1
     assert files["file1.py"].hunks[0].new_start == 1
     assert files["file2.py"].hunks[0].new_start == 10
+
+
+def test_diff_parser_quoted_paths_and_stem_collision_prevention(tmp_path: Path) -> None:
+    diff_quoted = (
+        'diff --git "a/pkg/my routes.py" "b/pkg/my routes.py"\n'
+        '--- "a/pkg/my routes.py"\t2026-12-24 10:00:00\n'
+        '+++ "b/pkg/my routes.py"\t2026-12-24 10:05:00\n'
+        "@@ -5,0 +5,2 @@\n"
+        "+x = 1\n"
+        "+y = 2\n"
+        "\\ No newline at end of file\n"
+    )
+    parsed = parse_unified_diff(diff_quoted)
+    assert "pkg/my routes.py" in parsed
+    assert parsed["pkg/my routes.py"].hunks[0].modified_lines == {5, 6}
+
+    stem_diff = (
+        "diff --git a/app/a/routes.py b/app/a/routes.py\n"
+        "--- a/app/a/routes.py\n"
+        "+++ b/app/a/routes.py\n"
+        "@@ -10,2 +10,3 @@\n"
+        " def f():\n"
+        "+    x = 1\n"
+    )
+    finding_other_dir = ASTFinding(
+        rule_id="CG-001",
+        filename=str(tmp_path / "app" / "b" / "routes.py"),
+        lineno=11,
+        function_name="f",
+        message="msg",
+        suggested_fix_hint="hint",
+    )
+    assert map_finding_to_pr_diff(finding_other_dir, stem_diff, repo_root=tmp_path) is None
+
+    finding_same_dir = ASTFinding(
+        rule_id="CG-001",
+        filename=str(tmp_path / "app" / "a" / "routes.py"),
+        lineno=11,
+        function_name="f",
+        message="msg",
+        suggested_fix_hint="hint",
+    )
+    pos = map_finding_to_pr_diff(finding_same_dir, stem_diff, repo_root=tmp_path)
+    assert pos is not None
+    assert pos.path == "app/a/routes.py"
+
+
+@patch("concurrency_guard.gh_review.github_api_request")
+def test_fetch_existing_pr_comments_paginates_and_checks_exact_rule(mock_api: MagicMock) -> None:
+    from concurrency_guard.gh_review import (
+        RULE_EXPLANATIONS,
+        fetch_existing_pr_comments,
+    )
+
+    page1 = [{"id": i, "path": "a.py", "line": 1, "body": "x"} for i in range(100)]
+    page2 = [{"id": 100, "path": "a.py", "line": 2, "body": "y"}]
+    mock_api.side_effect = [page1, page2]
+
+    comments = fetch_existing_pr_comments("org/repo", 7, "tok")
+    assert len(comments) == 101
+    assert mock_api.call_count == 2
+
+    comment = ReviewComment(
+        path="app/views.py",
+        line=25,
+        body="⚠️ **ConcurrencyGuard Security Alert (`CG-001`)**\n<!-- cguard:finding:CG-001:25 -->",
+    )
+    # Different rule prefix must not false-match via substring
+    other_rule = [{"path": "app/views.py", "line": 25, "body": "⚠️ **ConcurrencyGuard Security Alert (`CG-0010`)**"}]
+    assert is_duplicate_comment(comment, other_rule) is False
+
+    # Outdated diff position may report line=None with original_line=25
+    original_line_match = [{"path": "app/views.py", "line": None, "original_line": 25, "body": "<!-- cguard:finding:CG-001:25 -->"}]
+    assert is_duplicate_comment(comment, original_line_match) is True
+
+    assert "CG-025" in RULE_EXPLANATIONS
+    f_manual = ASTFinding(
+        rule_id="CG-026",
+        filename="nonexistent.py",
+        lineno=4,
+        function_name="bg",
+        message="Orphan task",
+        suggested_fix_hint="Retain strong task reference in tasks.add().",
+    )
+    rendered = format_suggestion_comment(f_manual)
+    assert "Retain strong task reference in tasks.add()." in rendered
