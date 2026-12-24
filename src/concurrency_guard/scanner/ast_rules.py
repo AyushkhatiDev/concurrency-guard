@@ -2145,7 +2145,31 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         context has closed the database session. Passing a request-scoped db session causes
         connection pool errors and concurrent session use.
         """
-        session_var_names = {"db", "session", "db_session", "session_factory", "async_session", "session_maker"}
+        session_var_names = {"db", "session", "db_session", "async_session"}
+        bg_task_vars: set[str] = set()
+        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+            if arg.annotation and "backgroundtasks" in ast.unparse(arg.annotation).lower():
+                bg_task_vars.add(arg.arg.lower())
+        for stmt in local_nodes:
+            if (
+                isinstance(stmt, ast.Assign)
+                and isinstance(stmt.value, ast.Call)
+                and _expr_name(stmt.value.func).lower().endswith("backgroundtasks")
+            ):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        bg_task_vars.add(target.id.lower())
+
+        def _is_session_arg(arg_expr: ast.AST, kw_name: Optional[str] = None) -> bool:
+            name = _expr_name(arg_expr).lower()
+            if name.endswith(("factory", "maker", "sessionmaker")):
+                return False
+            if kw_name and kw_name.lower() in session_var_names:
+                return True
+            return name in session_var_names or name == "db" or (
+                "session" in name and not name.endswith(("id", "_id"))
+            )
+
         for stmt in local_nodes:
             if not isinstance(stmt, ast.Call):
                 continue
@@ -2153,14 +2177,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             caller_name = _expr_name(stmt.func.value).lower()
-            if not any(k in caller_name for k in ("background", "tasks", "task")):
+            if caller_name not in bg_task_vars and not any(k in caller_name for k in ("background", "tasks", "task")):
                 continue
 
             passed_args = stmt.args[1:]
             found = False
             for arg in passed_args:
-                name = _expr_name(arg).lower()
-                if name in session_var_names or "session" in name or name == "db":
+                if _is_session_arg(arg):
                     self._add(
                         "CG-019",
                         stmt,
@@ -2173,8 +2196,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
             if not found:
                 for kw in stmt.keywords:
-                    kw_val = _expr_name(kw.value).lower()
-                    if kw.arg in session_var_names or kw_val in session_var_names or "session" in kw_val:
+                    if _is_session_arg(kw.value, kw.arg):
                         self._add(
                             "CG-019",
                             stmt,
