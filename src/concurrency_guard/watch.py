@@ -31,6 +31,7 @@ class FileSnapshot:
     path: Path
     mtime_ns: int
     sha256: str
+    size: int = 0
 
 
 @dataclass
@@ -60,16 +61,21 @@ def _compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _snapshot_file(path: Path) -> Optional[FileSnapshot]:
-    """Create a snapshot of a file's current state."""
+def _snapshot_file(
+    path: Path,
+    previous: Optional[FileSnapshot] = None,
+) -> Optional[FileSnapshot]:
+    """Create a snapshot of a file's current state, skipping hashing if mtime and size match."""
     try:
         stat = os.stat(path)
     except OSError:
         return None
+    if previous is not None and previous.mtime_ns == stat.st_mtime_ns and previous.size == stat.st_size:
+        return previous
     sha = _compute_sha256(path)
     if not sha:
         return None
-    return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha)
+    return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha, size=stat.st_size)
 
 
 def _detect_changes(
@@ -84,12 +90,12 @@ def _detect_changes(
     current: dict[Path, FileSnapshot] = {}
 
     for path in py_files:
-        snap = _snapshot_file(path)
+        prev = previous.get(path)
+        snap = _snapshot_file(path, previous=prev)
         if snap is None:
             continue
         current[path] = snap
 
-        prev = previous.get(path)
         if prev is None:
             # New file
             changed.append(path)
