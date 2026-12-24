@@ -154,12 +154,16 @@ def _io_bindings(nodes: list[ast.stmt] | list[ast.AST]) -> dict[str, str]:
 
 _REQUEST_CALLS = {
     f"{prefix}.{method}"
-    for prefix in ("requests", "requests.api", "requests.Session", "requests.session")
+    for prefix in ("requests", "requests.api", "requests.Session", "requests.session", "httpx", "httpx.Client")
     for method in ("get", "post", "put", "delete", "patch", "request", "head", "options")
 }
 _PROCESS_CALLS = {
-    f"subprocess.{method}"
-    for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+    *{
+        f"subprocess.{method}"
+        for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+    },
+    "os.system",
+    "os.popen",
 }
 
 
