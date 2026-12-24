@@ -494,11 +494,12 @@ def _has_idempotency_param(node: ast.AsyncFunctionDef) -> bool:
 def _find_loop_execute_calls(node: ast.AST, in_loop: bool = False) -> list[ast.Call]:
     """Find db/session execute, exec, scalar, scalars, get, or Tortoise ORM query calls directly within loop bodies."""
     calls: list[ast.Call] = []
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPE_BOUNDARY_TYPES):
-            continue
 
-        if in_loop and isinstance(child, ast.Call):
+    def _visit_child(child: ast.AST, child_in_loop: bool) -> None:
+        if isinstance(child, _SCOPE_BOUNDARY_TYPES):
+            return
+
+        if child_in_loop and isinstance(child, ast.Call):
             matched = False
             if (
                 isinstance(child.func, ast.Attribute)
@@ -518,15 +519,38 @@ def _find_loop_execute_calls(node: ast.AST, in_loop: bool = False) -> list[ast.C
                     calls.extend(_find_loop_execute_calls(arg, in_loop=True))
                 for kw in child.keywords:
                     calls.extend(_find_loop_execute_calls(kw.value, in_loop=True))
-                continue
+                return
 
         if isinstance(child, (ast.For, ast.AsyncFor)):
+            _visit_child(child.iter, child_in_loop)
             for b in child.body:
-                calls.extend(_find_loop_execute_calls(b, in_loop=True))
+                _visit_child(b, True)
             for o in child.orelse:
-                calls.extend(_find_loop_execute_calls(o, in_loop=True))
+                _visit_child(o, True)
+        elif isinstance(child, ast.While):
+            _visit_child(child.test, True)
+            for b in child.body:
+                _visit_child(b, True)
+            for o in child.orelse:
+                _visit_child(o, True)
+        elif isinstance(child, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            for idx, gen in enumerate(child.generators):
+                _visit_child(gen.iter, child_in_loop if idx == 0 else True)
+                for if_expr in gen.ifs:
+                    _visit_child(if_expr, True)
+            _visit_child(child.elt, True)
+        elif isinstance(child, ast.DictComp):
+            for idx, gen in enumerate(child.generators):
+                _visit_child(gen.iter, child_in_loop if idx == 0 else True)
+                for if_expr in gen.ifs:
+                    _visit_child(if_expr, True)
+            _visit_child(child.key, True)
+            _visit_child(child.value, True)
         else:
-            calls.extend(_find_loop_execute_calls(child, in_loop=in_loop))
+            calls.extend(_find_loop_execute_calls(child, in_loop=child_in_loop))
+
+    for child in ast.iter_child_nodes(node):
+        _visit_child(child, in_loop)
     return calls
 
 
