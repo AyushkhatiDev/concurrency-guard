@@ -1039,6 +1039,16 @@ class AsyncSleepTransformer(cst.CSTTransformer):
     def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
         return updated_node.with_changes(value=self._rewrite_delay(original_node.value))
 
+    def leave_AnnAssign(self, original_node: cst.AnnAssign, updated_node: cst.AnnAssign) -> cst.AnnAssign:
+        if updated_node.value is None:
+            return updated_node
+        return updated_node.with_changes(value=self._rewrite_delay(updated_node.value))
+
+    def leave_Return(self, original_node: cst.Return, updated_node: cst.Return) -> cst.Return:
+        if updated_node.value is None:
+            return updated_node
+        return updated_node.with_changes(value=self._rewrite_delay(updated_node.value))
+
 
 class CancelledErrorReraiseTransformer(cst.CSTTransformer):
     """Preserve cancellation before reported broad exception handlers."""
