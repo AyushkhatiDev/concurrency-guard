@@ -305,6 +305,22 @@ def _extract_target_root_name(target: ast.AST) -> str:
     return ""
 
 
+def _iter_local_nodes(func_node: ast.AST) -> list[ast.AST]:
+    """Yield AST nodes within a single function scope in source order, skipping nested scopes."""
+    collected: list[ast.AST] = []
+
+    def _walk(node: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            collected.append(child)
+            _walk(child)
+
+    _walk(func_node)
+    collected.sort(key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
+    return collected
+
+
 def analyze_module_functions(
     tree: ast.Module,
     custom_lock_names: Optional[Union[list[str], set[str]]] = None,
@@ -336,9 +352,10 @@ def analyze_module_functions(
             if "atomic" in dec_name or "lock" in dec_name:
                 summary.acquires_lock_context = True
 
-        # Map function parameters
-        param_names: list[str] = [arg.arg for arg in func_node.args.args]
-        param_to_idx: dict[str, int] = {arg.arg: idx for idx, arg in enumerate(func_node.args.args)}
+        # Map function parameters (including posonlyargs and kwonlyargs)
+        pos_args = list(func_node.args.posonlyargs) + list(func_node.args.args)
+        param_names: list[str] = [arg.arg for arg in pos_args]
+        param_to_idx: dict[str, int] = {arg.arg: idx for idx, arg in enumerate(pos_args)}
         for kw_arg in func_node.args.kwonlyargs:
             param_names.append(kw_arg.arg)
             param_to_idx[kw_arg.arg] = len(param_names) - 1
@@ -349,8 +366,8 @@ def analyze_module_functions(
         # Track local variable query sources: var_name -> (is_query, is_locked)
         var_query_sources: dict[str, tuple[bool, bool]] = {}
 
-        # Scan function body for statements
-        for node in ast.walk(func_node):
+        # Scan function body statements within local scope only
+        for node in _iter_local_nodes(func_node):
             # Record local helper calls
             if isinstance(node, ast.Call):
                 call_name = _dotted_name(node.func)
@@ -470,7 +487,10 @@ def analyze_module_functions(
         changed = False
         for func_name, summary in summaries.items():
             func_node = function_nodes[func_name]
-            param_to_idx = {arg.arg: idx for idx, arg in enumerate(func_node.args.args)}
+            pos_args = list(func_node.args.posonlyargs) + list(func_node.args.args)
+            param_to_idx = {arg.arg: idx for idx, arg in enumerate(pos_args)}
+            for kw_arg in func_node.args.kwonlyargs:
+                param_to_idx.setdefault(kw_arg.arg, len(param_to_idx))
 
             for call in local_calls_by_func.get(func_name, []):
                 callee_name = _dotted_name(call.func)
@@ -507,7 +527,7 @@ def analyze_module_functions(
                             changed = True
 
             # Propagate return values if returning local helper call
-            for ret_node in (n for n in ast.walk(func_node) if isinstance(n, ast.Return)):
+            for ret_node in (n for n in _iter_local_nodes(func_node) if isinstance(n, ast.Return)):
                 if ret_node.value is not None:
                     val = ret_node.value.value if isinstance(ret_node.value, ast.Await) else ret_node.value
                     if isinstance(val, ast.Call):
