@@ -283,7 +283,13 @@ def scan_project_parallel(
                 raise PluginError(f"Rule plugin {plugin.rule_id} failed on {path}: {exc}") from exc
 
     if config is not None and hasattr(config, "is_rule_enabled"):
-        findings = [f for f in findings if config.is_rule_enabled(f.rule_id, file_path=f.filename)]
+        rule_root = roots[0] if roots else getattr(config, "config_source", None)
+        if rule_root is not None and hasattr(rule_root, "is_file") and rule_root.is_file():
+            rule_root = rule_root.parent
+        findings = [
+            f for f in findings
+            if config.is_rule_enabled(f.rule_id, file_path=f.filename, root_dir=rule_root)
+        ]
 
     # Step 6: Deterministic output ordering
     return sort_findings(findings)

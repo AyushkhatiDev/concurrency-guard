@@ -154,12 +154,16 @@ def _io_bindings(nodes: list[ast.stmt] | list[ast.AST]) -> dict[str, str]:
 
 _REQUEST_CALLS = {
     f"{prefix}.{method}"
-    for prefix in ("requests", "requests.api", "requests.Session", "requests.session")
+    for prefix in ("requests", "requests.api", "requests.Session", "requests.session", "httpx", "httpx.Client")
     for method in ("get", "post", "put", "delete", "patch", "request", "head", "options")
 }
 _PROCESS_CALLS = {
-    f"subprocess.{method}"
-    for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+    *{
+        f"subprocess.{method}"
+        for method in ("run", "call", "check_output", "check_call", "Popen", "getoutput", "getstatusoutput")
+    },
+    "os.system",
+    "os.popen",
 }
 
 
@@ -446,12 +450,23 @@ def _is_commit_call(node: ast.AST) -> bool:
     )
 
 
-def _is_post_route(node: ast.AsyncFunctionDef) -> bool:
-    """Check if function is decorated with @app.post or @router.post."""
+def _is_post_route(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
+    """Check if function is decorated with @app.post, @router.post, or POST api_route."""
     for dec in node.decorator_list:
         func = dec.func if isinstance(dec, ast.Call) else dec
         if isinstance(func, ast.Attribute) and func.attr == "post":
             return True
+        if isinstance(dec, ast.Call) and isinstance(func, ast.Attribute) and func.attr in {"route", "api_route"}:
+            for kw in dec.keywords:
+                if (
+                    kw.arg == "methods"
+                    and isinstance(kw.value, (ast.List, ast.Tuple, ast.Set))
+                    and any(
+                        isinstance(elt, ast.Constant) and str(elt.value).upper() == "POST"
+                        for elt in kw.value.elts
+                    )
+                ):
+                    return True
     return False
 
 
@@ -471,8 +486,11 @@ def _has_celery_decorator(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) ->
     return any(_is_celery_task(dec) for dec in node.decorator_list)
 
 
-def _has_idempotency_param(node: ast.AsyncFunctionDef) -> bool:
-    """Check if parameter list includes an idempotency_key parameter or header."""
+def _has_idempotency_param(
+    node: Union[ast.FunctionDef, ast.AsyncFunctionDef],
+    local_nodes: Optional[list[ast.AST]] = None,
+) -> bool:
+    """Check if parameter list or request header reads include an idempotency key."""
     all_args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
     for arg in all_args:
         name = arg.arg.lower()
@@ -488,17 +506,41 @@ def _has_idempotency_param(node: ast.AsyncFunctionDef) -> bool:
         if "idempotency" in ast.unparse(d).lower():
             return True
 
+    if local_nodes:
+        for child in local_nodes:
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and "header" in _expr_name(child.func.value).lower()
+                and any(
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and "idempotency" in arg.value.lower()
+                    for arg in child.args
+                )
+            ):
+                return True
+            if (
+                isinstance(child, ast.Subscript)
+                and "header" in _expr_name(child.value).lower()
+                and isinstance(child.slice, ast.Constant)
+                and isinstance(child.slice.value, str)
+                and "idempotency" in child.slice.value.lower()
+            ):
+                return True
+
     return False
 
 
 def _find_loop_execute_calls(node: ast.AST, in_loop: bool = False) -> list[ast.Call]:
     """Find db/session execute, exec, scalar, scalars, get, or Tortoise ORM query calls directly within loop bodies."""
     calls: list[ast.Call] = []
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPE_BOUNDARY_TYPES):
-            continue
 
-        if in_loop and isinstance(child, ast.Call):
+    def _visit_child(child: ast.AST, child_in_loop: bool) -> None:
+        if isinstance(child, _SCOPE_BOUNDARY_TYPES):
+            return
+
+        if child_in_loop and isinstance(child, ast.Call):
             matched = False
             if (
                 isinstance(child.func, ast.Attribute)
@@ -518,15 +560,38 @@ def _find_loop_execute_calls(node: ast.AST, in_loop: bool = False) -> list[ast.C
                     calls.extend(_find_loop_execute_calls(arg, in_loop=True))
                 for kw in child.keywords:
                     calls.extend(_find_loop_execute_calls(kw.value, in_loop=True))
-                continue
+                return
 
         if isinstance(child, (ast.For, ast.AsyncFor)):
+            _visit_child(child.iter, child_in_loop)
             for b in child.body:
-                calls.extend(_find_loop_execute_calls(b, in_loop=True))
+                _visit_child(b, True)
             for o in child.orelse:
-                calls.extend(_find_loop_execute_calls(o, in_loop=True))
+                _visit_child(o, True)
+        elif isinstance(child, ast.While):
+            _visit_child(child.test, True)
+            for b in child.body:
+                _visit_child(b, True)
+            for o in child.orelse:
+                _visit_child(o, True)
+        elif isinstance(child, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            for idx, gen in enumerate(child.generators):
+                _visit_child(gen.iter, child_in_loop if idx == 0 else True)
+                for if_expr in gen.ifs:
+                    _visit_child(if_expr, True)
+            _visit_child(child.elt, True)
+        elif isinstance(child, ast.DictComp):
+            for idx, gen in enumerate(child.generators):
+                _visit_child(gen.iter, child_in_loop if idx == 0 else True)
+                for if_expr in gen.ifs:
+                    _visit_child(if_expr, True)
+            _visit_child(child.key, True)
+            _visit_child(child.value, True)
         else:
-            calls.extend(_find_loop_execute_calls(child, in_loop=in_loop))
+            calls.extend(_find_loop_execute_calls(child, in_loop=child_in_loop))
+
+    for child in ast.iter_child_nodes(node):
+        _visit_child(child, in_loop)
     return calls
 
 
@@ -544,13 +609,17 @@ def _catches_integrity_error(try_node: ast.Try) -> bool:
     return False
 
 
-def _is_commit_protected(node: ast.AsyncFunctionDef) -> bool:
-    """Check if any commit call is wrapped in a try/except catching IntegrityError."""
+def _is_commit_protected(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
+    """Check if any commit or flush call is wrapped in a try/except catching IntegrityError."""
     for child in _walk_local_nodes(node):
         if isinstance(child, ast.Try) and _catches_integrity_error(child):
             for stmt in child.body:
                 for sub in _walk_local_nodes(stmt):
-                    if _is_commit_call(sub):
+                    if _is_commit_call(sub) or (
+                        isinstance(sub, ast.Call)
+                        and isinstance(sub.func, ast.Attribute)
+                        and sub.func.attr == "flush"
+                    ):
                         return True
     return False
 
@@ -1269,10 +1338,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             return []
 
         def _extract_query_execute(call_node: ast.AST) -> Optional[ast.Call]:
-            """Unwind result proxy method chain (.scalars().all(), .scalar_one(), .first(), etc.) to the underlying db.execute() or session.exec() call."""
+            """Unwind result proxy method chain (.scalars().all(), .scalar_one(), .first(), etc.) to the underlying db.execute()/scalars()/exec() call."""
             curr = call_node
             while isinstance(curr, ast.Call) and isinstance(curr.func, ast.Attribute):
-                if curr.func.attr in ("execute", "exec") and _is_db_or_session(curr.func.value):
+                if curr.func.attr in ("execute", "exec", "scalar", "scalars") and _is_db_or_session(curr.func.value):
                     return curr
                 if curr.func.attr in ("scalar", "scalars", "scalar_one", "scalar_one_or_none", "first", "one", "one_or_none", "all"):
                     inner = curr.func.value
@@ -1281,31 +1350,25 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     break
             return None
 
-        assignment_pairs: list[tuple[list[Any], ast.AST, int, int]] = []
-        for n in local_nodes:
-            lineno = getattr(n, "lineno", 0)
-            end_lineno = getattr(n, "end_lineno", lineno)
-            if isinstance(n, ast.Assign):
-                assignment_pairs.append((list(n.targets), n.value, lineno, end_lineno))
-            elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
-                assignment_pairs.append(([n.target], n.value, lineno, end_lineno))
+        reported_entities: set[tuple[str, int, int]] = set()
+        ordered_nodes = sorted(
+            local_nodes,
+            key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)),
+        )
 
-        assignment_pairs.sort(key=lambda x: x[2])
-
-        for targets, val, stmt_lineno, stmt_end_lineno in assignment_pairs:
-            if val is None:
-                continue
-
+        def _record_assignment(targets: list[Any], val: ast.AST, stmt_lineno: int, stmt_end_lineno: int) -> None:
             unwrapped = val.value if isinstance(val, ast.Await) else val
+            assigned_names = [name for t in targets for name in _extract_names(t)]
+            assigned_any = False
 
             # Check Tortoise ORM model queries (e.g. Model.get, Model.filter(...).first())
             is_tort, tort_locked = _is_tortoise_query(unwrapped)
             if is_tort:
                 q_line = getattr(unwrapped, "lineno", stmt_lineno)
                 q_end = max(getattr(unwrapped, "end_lineno", q_line), stmt_end_lineno)
-                for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = (unwrapped, q_line, q_end, tort_locked)
+                for name in assigned_names:
+                    entity_sources[name] = (unwrapped, q_line, q_end, tort_locked)
+                assigned_any = True
 
             # Check A0: Local or cross-file helper function returning locked or unlocked entity
             if isinstance(unwrapped, ast.Call):
@@ -1326,15 +1389,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     call_line = getattr(unwrapped, "lineno", stmt_lineno)
                     call_end = max(getattr(unwrapped, "end_lineno", call_line), stmt_end_lineno)
                     if callee_sum.returns_locked_entity:
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (unwrapped, call_line, call_end, True)
+                        for name in assigned_names:
+                            entity_sources[name] = (unwrapped, call_line, call_end, True)
+                        assigned_any = True
                     elif callee_sum.returns_unlocked_entity:
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (unwrapped, call_line, call_end, False)
-                                if origin_desc:
-                                    self.entity_origins[name] = origin_desc
+                        for name in assigned_names:
+                            entity_sources[name] = (unwrapped, call_line, call_end, False)
+                            if origin_desc:
+                                self.entity_origins[name] = origin_desc
+                        assigned_any = True
 
             # Check A: Assignment of a query, e.g. stmt = select(...)
             if any(_is_select_call(c) for c in ast.walk(unwrapped)):
@@ -1342,9 +1405,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 has_db_lock = _has_query_lock(unwrapped)
                 sel_line = getattr(select_call, "lineno", stmt_lineno)
                 sel_end = max(getattr(select_call, "end_lineno", sel_line), stmt_end_lineno)
-                for t in targets:
-                    for name in _extract_names(t):
-                        queries[name] = (select_call, sel_line, sel_end, has_db_lock)
+                for name in assigned_names:
+                    queries[name] = (select_call, sel_line, sel_end, has_db_lock)
 
             # Check B: Database fetch calls: db.scalar(...), db.scalars(...), db.get(...), db.execute(...)
             if isinstance(unwrapped, ast.Call) and isinstance(unwrapped.func, ast.Attribute):
@@ -1369,16 +1431,16 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             q_end_line = max(getattr(sel, "end_lineno", q_line), stmt_end_lineno)
                             q_db_locked = _has_query_lock(arg0)
 
-                    for t in targets:
-                        for name in _extract_names(t):
-                            entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    for name in assigned_names:
+                        entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    assigned_any = True
 
                 elif is_db and attr in ("get", "first", "one", "one_or_none"):
                     q_db_locked = _has_query_lock(unwrapped)
                     q_end = max(getattr(unwrapped, "end_lineno", stmt_lineno), stmt_end_lineno)
-                    for t in targets:
-                        for name in _extract_names(t):
-                            entity_sources[name] = (unwrapped, stmt_lineno, q_end, q_db_locked)
+                    for name in assigned_names:
+                        entity_sources[name] = (unwrapped, stmt_lineno, q_end, q_db_locked)
+                    assigned_any = True
 
                 elif is_db and attr in ("execute", "exec"):
                     q_node = unwrapped
@@ -1398,18 +1460,17 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             q_end_line = max(getattr(sel, "end_lineno", q_line), stmt_end_lineno)
                             q_db_locked = _has_query_lock(arg0)
 
-                    for t in targets:
-                        for name in _extract_names(t):
-                            result_proxies[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    for name in assigned_names:
+                        result_proxies[name] = (q_node, q_line, q_end_line, q_db_locked)
 
                 elif attr in ("scalar", "scalars", "scalar_one", "scalar_one_or_none", "first", "one", "one_or_none", "all"):
                     root_name = _target_root_name(unwrapped.func.value)
                     if root_name in result_proxies:
                         q_node, q_line, q_end_line, q_db_locked = result_proxies[root_name]
                         q_end_line = max(q_end_line, stmt_end_lineno)
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                        for name in assigned_names:
+                            entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                        assigned_any = True
 
             # Check C: Chained execute, e.g. user = (await session.execute(stmt)).scalar_one() or .scalars().all()
             exec_call = _extract_query_execute(unwrapped)
@@ -1429,30 +1490,49 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     q_line = stmt_lineno
                     q_end_line = stmt_end_lineno
                     q_db_locked = False
-                for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                for name in assigned_names:
+                    entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                assigned_any = True
 
-            # Check D: Aliasing, e.g. u = user
+            # Check D: Aliasing, e.g. u = user (preserve self-rebind like u = u)
             if isinstance(unwrapped, ast.Name) and unwrapped.id in entity_sources:
+                src_info = entity_sources[unwrapped.id]
+                for name in assigned_names:
+                    entity_sources[name] = src_info
+                assigned_any = True
+
+            if not assigned_any:
                 for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = entity_sources[unwrapped.id]
+                    if isinstance(t, ast.Name):
+                        entity_sources.pop(t.id, None)
 
-        if not entity_sources:
-            return
-
-        # 4. Strict Def-Use Verification: detect in-memory attribute mutations of fetched entities
-        # Each entry is (root_var, q_line, q_end_line)
-        reported_entities: set[tuple[str, int, int]] = set()
-
-        for stmt in local_nodes:
+        for stmt in ordered_nodes:
             stmt_line = getattr(stmt, "lineno", 0)
-            if id(stmt) not in live or id(stmt) in protected or id(stmt) in partial or is_locked_line(stmt_line):
-                continue
+            stmt_end_line = getattr(stmt, "end_lineno", stmt_line)
+
+            # Propagate query/entity bindings on loops (e.g. for w in await db.scalars(stmt):)
+            if isinstance(stmt, (ast.For, ast.AsyncFor)):
+                iter_unwrapped = stmt.iter.value if isinstance(stmt.iter, ast.Await) else stmt.iter
+                iter_root = _target_root_name(iter_unwrapped)
+                loop_names = _extract_names(stmt.target)
+                if isinstance(iter_unwrapped, ast.Name) and iter_unwrapped.id in entity_sources:
+                    for name in loop_names:
+                        entity_sources[name] = entity_sources[iter_unwrapped.id]
+                elif iter_root and iter_root in result_proxies:
+                    for name in loop_names:
+                        entity_sources[name] = result_proxies[iter_root]
+                elif isinstance(iter_unwrapped, ast.Call):
+                    _record_assignment([stmt.target], stmt.iter, stmt_line, stmt_end_line)
+
+            can_mutate = not (
+                id(stmt) not in live
+                or id(stmt) in protected
+                or id(stmt) in partial
+                or is_locked_line(stmt_line)
+            )
 
             # Case A: AugAssign, e.g. user.balance -= amount
-            if isinstance(stmt, ast.AugAssign):
+            if can_mutate and isinstance(stmt, ast.AugAssign):
                 root = _target_root_name(stmt.target)
                 if root in entity_sources:
                     _, q_line, q_end_line, q_db_locked = entity_sources[root]
@@ -1460,7 +1540,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         reported_entities.add((root, q_line, q_end_line))
 
             # Case B: Assign, e.g. user.balance = user.balance - amount or user.status = "active"
-            elif isinstance(stmt, ast.Assign):
+            elif can_mutate and isinstance(stmt, ast.Assign):
                 for target in stmt.targets:
                     if isinstance(target, (ast.Attribute, ast.Subscript)):
                         root = _target_root_name(target)
@@ -1479,7 +1559,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                     reported_entities.add((root, q_line, q_end_line))
 
             # Case C: Mutating method calls, e.g. user.tags.append(...)
-            elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            elif can_mutate and isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 if isinstance(call.func, ast.Attribute) and call.func.attr in {
                     "append", "extend", "update", "pop", "remove", "setdefault", "clear", "add"
@@ -1491,40 +1571,47 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             reported_entities.add((root, q_line, q_end_line))
 
             # Case D: Mutating helper calls, e.g. debit_account(user, 50) or await debit_account(user, 50)
-            call_obj: Optional[ast.Call] = None
-            if isinstance(stmt, ast.Expr):
-                expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
-                if isinstance(expr_val, ast.Call):
-                    call_obj = expr_val
-            elif isinstance(stmt, ast.Call):
-                call_obj = stmt
-            elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
-                call_obj = stmt.value
+            if can_mutate:
+                call_obj: Optional[ast.Call] = None
+                if isinstance(stmt, ast.Expr):
+                    expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
+                    if isinstance(expr_val, ast.Call):
+                        call_obj = expr_val
+                elif isinstance(stmt, ast.Call):
+                    call_obj = stmt
+                elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
+                    call_obj = stmt.value
 
-            if call_obj is not None:
-                callee_name = _helper_name(call_obj.func)
-                mut_callee_sum: Optional[FunctionSummary] = None
-                if self.project_graph is not None:
-                    pg_res = self.project_graph.resolve_call(self.filename, call_obj)
-                    if pg_res is not None:
-                        mut_callee_sum = pg_res[0]
-                if mut_callee_sum is None and callee_name in self.function_summaries:
-                    mut_callee_sum = self.function_summaries[callee_name]
+                if call_obj is not None:
+                    callee_name = _helper_name(call_obj.func)
+                    mut_callee_sum: Optional[FunctionSummary] = None
+                    if self.project_graph is not None:
+                        pg_res = self.project_graph.resolve_call(self.filename, call_obj)
+                        if pg_res is not None:
+                            mut_callee_sum = pg_res[0]
+                    if mut_callee_sum is None and callee_name in self.function_summaries:
+                        mut_callee_sum = self.function_summaries[callee_name]
 
-                if mut_callee_sum is not None and not mut_callee_sum.acquires_lock_context:
-                    for arg_idx, arg in enumerate(call_obj.args):
-                        root = _target_root_name(arg)
-                        if root in entity_sources and arg_idx in mut_callee_sum.mutated_param_indices:
-                            _, q_line, q_end_line, q_db_locked = entity_sources[root]
-                            if not q_db_locked or id(stmt) in unlocked:
-                                reported_entities.add((root, q_line, q_end_line))
-                    for kw in call_obj.keywords:
-                        if kw.arg:
-                            root = _target_root_name(kw.value)
-                            if root in entity_sources and kw.arg in mut_callee_sum.mutated_param_names:
+                    if mut_callee_sum is not None and not mut_callee_sum.acquires_lock_context:
+                        for arg_idx, arg in enumerate(call_obj.args):
+                            root = _target_root_name(arg)
+                            if root in entity_sources and arg_idx in mut_callee_sum.mutated_param_indices:
                                 _, q_line, q_end_line, q_db_locked = entity_sources[root]
                                 if not q_db_locked or id(stmt) in unlocked:
                                     reported_entities.add((root, q_line, q_end_line))
+                        for kw in call_obj.keywords:
+                            if kw.arg:
+                                root = _target_root_name(kw.value)
+                                if root in entity_sources and kw.arg in mut_callee_sum.mutated_param_names:
+                                    _, q_line, q_end_line, q_db_locked = entity_sources[root]
+                                    if not q_db_locked or id(stmt) in unlocked:
+                                        reported_entities.add((root, q_line, q_end_line))
+
+            # Record new bindings AFTER evaluating mutations on the same line (preserving RHS order)
+            if isinstance(stmt, ast.Assign):
+                _record_assignment(list(stmt.targets), stmt.value, stmt_line, stmt_end_line)
+            elif isinstance(stmt, (ast.AnnAssign, ast.NamedExpr)) and stmt.value is not None:
+                _record_assignment([stmt.target], stmt.value, stmt_line, stmt_end_line)
 
         # 5. Emit findings with HIGH confidence
         reported_lines: set[int] = set()
@@ -1551,7 +1638,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     )
                 )
 
-    def _check_cg_002(self, node: ast.AsyncFunctionDef, local_nodes: list[ast.AST]) -> None:
+    def _check_cg_002(
+        self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef], local_nodes: list[ast.AST]
+    ) -> None:
         """Rule CG-002: Missing Idempotency Guard on POST Routes."""
         if not _is_post_route(node):
             return
@@ -1566,7 +1655,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         if not has_db_mutation:
             return
 
-        if not _has_idempotency_param(node):
+        if not _has_idempotency_param(node, local_nodes=local_nodes):
             self.findings.append(
                 ASTFinding(
                     rule_id="CG-002",
@@ -1635,7 +1724,14 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             first_add = add_calls[0]
             last_commit = commit_calls[-1]
 
-            if first_query.lineno <= first_add.lineno and not _is_commit_protected(node):
+            has_atomic_upsert = any(
+                isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Attribute)
+                and n.func.attr in ("on_conflict_do_nothing", "on_conflict_do_update", "get_or_create")
+                for n in local_nodes
+            )
+
+            if first_query.lineno <= first_add.lineno and not has_atomic_upsert and not _is_commit_protected(node):
                 lock_spans = _get_lock_spans(node, custom_lock_names=self.custom_lock_names)
                 is_safely_locked = any(
                     s <= first_query.lineno and last_commit.lineno <= e
@@ -2028,26 +2124,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             is_lock_delete = False
-            for arg in stmt.args:
+            all_lock_args = list(stmt.args) + [kw.value for kw in stmt.keywords]
+            for arg in all_lock_args:
                 arg_name = _expr_name(arg).lower()
                 if "lock" in arg_name:
                     is_lock_delete = True
                     break
-                elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    if "lock" in arg.value.lower():
-                        is_lock_delete = True
-                        break
-                elif isinstance(arg, ast.BinOp):
-                    for child in ast.walk(arg):
-                        if (
-                            isinstance(child, ast.Constant) and isinstance(child.value, str) and "lock" in child.value.lower()
-                        ) or (
-                            isinstance(child, ast.Name) and "lock" in child.id.lower()
-                        ):
-                            is_lock_delete = True
-                            break
-                    if is_lock_delete:
-                        break
+                if any(
+                    (isinstance(child, ast.Constant) and isinstance(child.value, str) and "lock" in child.value.lower())
+                    or (isinstance(child, ast.Name) and "lock" in child.id.lower())
+                    for child in ast.walk(arg)
+                ):
+                    is_lock_delete = True
+                    break
 
             if is_lock_delete:
                 self._add(
@@ -2067,7 +2156,31 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         context has closed the database session. Passing a request-scoped db session causes
         connection pool errors and concurrent session use.
         """
-        session_var_names = {"db", "session", "db_session", "session_factory", "async_session", "session_maker"}
+        session_var_names = {"db", "session", "db_session", "async_session"}
+        bg_task_vars: set[str] = set()
+        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+            if arg.annotation and "backgroundtasks" in ast.unparse(arg.annotation).lower():
+                bg_task_vars.add(arg.arg.lower())
+        for stmt in local_nodes:
+            if (
+                isinstance(stmt, ast.Assign)
+                and isinstance(stmt.value, ast.Call)
+                and _expr_name(stmt.value.func).lower().endswith("backgroundtasks")
+            ):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        bg_task_vars.add(target.id.lower())
+
+        def _is_session_arg(arg_expr: ast.AST, kw_name: Optional[str] = None) -> bool:
+            name = _expr_name(arg_expr).lower()
+            if name.endswith(("factory", "maker", "sessionmaker")):
+                return False
+            if kw_name and kw_name.lower() in session_var_names:
+                return True
+            return name in session_var_names or name == "db" or (
+                "session" in name and not name.endswith(("id", "_id"))
+            )
+
         for stmt in local_nodes:
             if not isinstance(stmt, ast.Call):
                 continue
@@ -2075,14 +2188,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 continue
 
             caller_name = _expr_name(stmt.func.value).lower()
-            if not any(k in caller_name for k in ("background", "tasks", "task")):
+            if caller_name not in bg_task_vars and not any(k in caller_name for k in ("background", "tasks", "task")):
                 continue
 
             passed_args = stmt.args[1:]
             found = False
-            for arg in passed_args:
-                name = _expr_name(arg).lower()
-                if name in session_var_names or "session" in name or name == "db":
+            for passed_arg in passed_args:
+                if _is_session_arg(passed_arg):
                     self._add(
                         "CG-019",
                         stmt,
@@ -2095,8 +2207,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
             if not found:
                 for kw in stmt.keywords:
-                    kw_val = _expr_name(kw.value).lower()
-                    if kw.arg in session_var_names or kw_val in session_var_names or "session" in kw_val:
+                    if _is_session_arg(kw.value, kw.arg):
                         self._add(
                             "CG-019",
                             stmt,
@@ -2141,7 +2252,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_locked_context:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if isinstance(child, ast.Call) and is_network_call(child):
                     self._add(
                         "CG-020",
@@ -2169,7 +2280,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_lock:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if isinstance(child, (ast.Yield, ast.YieldFrom)):
                     self._add(
                         "CG-021",
@@ -2199,7 +2310,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         - Read-only function with no DB writes/commits
         """
         _DISPATCH_ATTRS: frozenset[str] = frozenset({
-            "delay", "apply_async", "send", "send_with_options",
+            "delay", "apply_async", "send", "send_with_options", "enqueue_job",
         })
         _DISPATCH_FUNCS: frozenset[str] = frozenset({
             "enqueue_job",
@@ -2264,22 +2375,32 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         dispatches = [n for n in local_nodes if _is_task_dispatch(n) and id(n) not in on_commit_calls]
 
         # Also detect entity attribute mutations (e.g. order.status = "paid")
-        has_entity_mutation = any(
-            isinstance(n, (ast.Assign, ast.AugAssign))
+        entity_mutation_nodes = [
+            n for n in local_nodes
+            if isinstance(n, (ast.Assign, ast.AugAssign))
             and (
                 (isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute))
                 or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Attribute) for t in n.targets))
             )
-            for n in local_nodes
+        ]
+        write_lines = sorted(
+            {getattr(n, "lineno", 0) for n in db_writes + entity_mutation_nodes}
         )
 
-        has_db_writes = bool(db_writes) or has_entity_mutation
-
-        if has_db_writes and commit_calls and dispatches:
-            first_commit_line = min(getattr(c, "lineno", 0) for c in commit_calls)
+        if write_lines and commit_calls and dispatches:
+            sorted_commits = sorted({getattr(c, "lineno", 0) for c in commit_calls})
+            first_commit_line = sorted_commits[0]
             for dispatch in dispatches:
                 dispatch_line = getattr(dispatch, "lineno", 0)
-                if dispatch_line < first_commit_line and id(dispatch) not in reported_dispatches:
+                if id(dispatch) in reported_dispatches:
+                    continue
+                is_premature = dispatch_line < first_commit_line
+                if not is_premature:
+                    prev_commit = max((c for c in sorted_commits if c <= dispatch_line), default=0)
+                    next_commit = min((c for c in sorted_commits if c > dispatch_line), default=None)
+                    if next_commit is not None:
+                        is_premature = any(prev_commit <= w <= dispatch_line < next_commit for w in write_lines)
+                if is_premature:
                     reported_dispatches.add(id(dispatch))
                     self._add(
                         "CG-022",
@@ -2301,7 +2422,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 for item in with_stmt.items
             )
             if is_session_begin:
-                for child in ast.walk(with_stmt):
+                for child in _walk_local_nodes(with_stmt, include_self=False):
                     if (
                         isinstance(child, ast.Call)
                         and _is_task_dispatch(child)
@@ -2336,7 +2457,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_atomic:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if not isinstance(child, ast.Call):
                     continue
                 if not _is_task_dispatch(child) or id(child) in on_commit_calls:
@@ -2506,15 +2627,33 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             "get", "post", "put", "delete", "patch", "head", "options", "request",
         })
 
+        http_clients: set[str] = set()
+        for n in local_nodes:
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call):
+                cname = _expr_name(n.value.func).lower()
+                if any(tok in cname for tok in ("httpx.", "aiohttp.", "requests.session")):
+                    for t in n.targets:
+                        if isinstance(t, ast.Name):
+                            http_clients.add(t.id.lower())
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                for item in n.items:
+                    if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name):
+                        cname = _expr_name(item.context_expr.func).lower()
+                        if any(tok in cname for tok in ("httpx.", "aiohttp.", "requests.session")):
+                            http_clients.add(item.optional_vars.id.lower())
+
         def _is_network_call(call_node: ast.Call) -> bool:
             if isinstance(call_node.func, ast.Attribute):
                 attr = call_node.func.attr.lower()
                 caller = _expr_name(call_node.func.value).lower()
                 if (
                     attr in _HTTP_METHODS
-                    and any(
-                        m in caller
-                        for m in ("requests", "httpx", "aiohttp", "urllib", "client", "http", "api")
+                    and (
+                        caller in http_clients
+                        or any(
+                            m in caller
+                            for m in ("requests", "httpx", "aiohttp", "urllib", "client", "http", "api")
+                        )
                     )
                     and not any(db_k in caller for db_k in ("db", "database", "sql"))
                 ):
@@ -2547,7 +2686,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             if not is_tx:
                 continue
 
-            for child in ast.walk(with_stmt):
+            for child in _walk_local_nodes(with_stmt, include_self=False):
                 if (
                     isinstance(child, ast.Call)
                     and _is_network_call(child)
@@ -2566,36 +2705,42 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         "scope, or use a two-phase commit / transactional outbox pattern.",
                     )
 
-        # Also check between with_for_update() and commit()
-        locked_query_lines: list[int] = []
-        for n in local_nodes:
-            if isinstance(n, ast.Call):
-                func_expr = _expr_name(n.func).lower()
-                if "with_for_update" in func_expr or "select_for_update" in func_expr:
-                    locked_query_lines.append(getattr(n, "lineno", 0))
+        # Pair each row-locked query with the next transaction boundary in line order
+        locked_spans: list[tuple[int, int]] = []
+        active_lock_line: Optional[int] = None
+        for n in sorted(local_nodes, key=lambda x: (getattr(x, "lineno", 0), getattr(x, "col_offset", 0))):
+            if not isinstance(n, ast.Call):
+                continue
+            ln = getattr(n, "lineno", 0)
+            func_expr = _expr_name(n.func).lower()
+            if "with_for_update" in func_expr or "select_for_update" in func_expr:
+                if active_lock_line is None:
+                    active_lock_line = ln
+            elif active_lock_line is not None and (
+                _is_commit_call(n)
+                or (isinstance(n.func, ast.Attribute) and n.func.attr in ("rollback", "close"))
+            ):
+                if active_lock_line < ln:
+                    locked_spans.append((active_lock_line, ln))
+                active_lock_line = None
 
-        commit_lines = [getattr(n, "lineno", 0) for n in local_nodes if _is_commit_call(n)]
-
-        if locked_query_lines and commit_lines:
-            q_line = min(locked_query_lines)
-            c_line = max(commit_lines)
-            if q_line < c_line:
-                for n in local_nodes:
-                    if isinstance(n, ast.Call) and _is_network_call(n):
-                        call_line = getattr(n, "lineno", 0)
-                        if q_line < call_line < c_line and id(n) not in reported_calls:
-                            reported_calls.add(id(n))
-                            self._add(
-                                "CG-024",
-                                n,
-                                node.name,
-                                "External network I/O inside open database transaction: HTTP/RPC "
-                                "call executed while holding database row locks or inside "
-                                "transaction.atomic()/session.begin() causes connection pool "
-                                "exhaustion and production deadlocks under network latency.",
-                                "Move the external HTTP/RPC call outside the database transaction "
-                                "scope, or use a two-phase commit / transactional outbox pattern.",
-                            )
+        if locked_spans:
+            for n in local_nodes:
+                if isinstance(n, ast.Call) and _is_network_call(n) and id(n) not in reported_calls:
+                    call_line = getattr(n, "lineno", 0)
+                    if any(q_line < call_line < c_line for q_line, c_line in locked_spans):
+                        reported_calls.add(id(n))
+                        self._add(
+                            "CG-024",
+                            n,
+                            node.name,
+                            "External network I/O inside open database transaction: HTTP/RPC "
+                            "call executed while holding database row locks or inside "
+                            "transaction.atomic()/session.begin() causes connection pool "
+                            "exhaustion and production deadlocks under network latency.",
+                            "Move the external HTTP/RPC call outside the database transaction "
+                            "scope, or use a two-phase commit / transactional outbox pattern.",
+                        )
 
     def _check_cg_025(self, node: ast.AsyncFunctionDef, local_nodes: list[ast.AST]) -> None:
         """Rule CG-025: Blocking Call Inside async def (Event-Loop Starvation).
@@ -2793,7 +2938,19 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             return base if "redis" in tokens or base in redis_receivers else ""
 
         def _is_redis_get(call: ast.Call) -> bool:
-            return isinstance(call.func, ast.Attribute) and call.func.attr == "get" and bool(_redis_receiver(call))
+            return (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr in {"get", "exists"}
+                and bool(_redis_receiver(call))
+            )
+
+        def _extract_key_arg(call: ast.Call) -> Optional[ast.AST]:
+            if call.args:
+                return call.args[0]
+            for kw in call.keywords:
+                if kw.arg in ("name", "key"):
+                    return kw.value
+            return None
 
         def _is_redis_set(call: ast.Call) -> bool:
             return (isinstance(call.func, ast.Attribute)
@@ -2823,13 +2980,18 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
 
         for get_call in redis_gets:
             get_line = getattr(get_call, "lineno", 0)
+            get_key = _extract_key_arg(get_call)
             for if_node in (n for n in local_nodes if isinstance(n, ast.If)):
                 if if_node.lineno >= get_line:
-                    for child in ast.walk(if_node):
+                    for child in _walk_local_nodes(if_node, include_self=False):
                         if (isinstance(child, ast.Call) and _is_redis_set(child)
                                 and _redis_receiver(child) == _redis_receiver(get_call)):
-                            if (get_call.args and child.args
-                                    and ast.dump(get_call.args[0]) != ast.dump(child.args[0])):
+                            set_key = _extract_key_arg(child)
+                            if (
+                                get_key is not None
+                                and set_key is not None
+                                and ast.dump(get_key) != ast.dump(set_key)
+                            ):
                                 continue
                             set_line = getattr(child, "lineno", 0)
                             if set_line < get_line:
@@ -2860,6 +3022,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
             self._check_cg_001(node, local_nodes)
+            self._check_cg_002(node, local_nodes)
             self._check_cg_005(node, local_nodes)
             self._check_cg_016(node, local_nodes)
             self._check_cg_017(node, local_nodes)
@@ -3211,7 +3374,9 @@ def scan_source_code(
                 "operation before mutating the local reference."
             ),
         )
-        for finding in find_tainted_shared_state_mutations_in_source(source_code, filename)
+        for finding in find_tainted_shared_state_mutations_in_source(
+            source_code, filename, tree=parsed_tree
+        )
     ]
     raw_findings = visitor.findings + taint_findings + (_custom_rule_findings(parsed_tree, filename, custom_rules) if custom_rules else [])
     if config is not None and hasattr(config, "is_rule_enabled"):
@@ -3322,9 +3487,9 @@ def scan_file(
     if cache_manager is not None:
         if hasattr(cache_manager, "set"):
             try:
-                cache_manager.set(file_path, final_findings, dependency_digest=dep_digest)
+                cache_manager.set(file_path, findings, dependency_digest=dep_digest)
             except TypeError:
-                cache_manager.set(file_path, final_findings)
+                cache_manager.set(file_path, findings)
         elif hasattr(cache_manager, "update_cache"):
             from concurrency_guard.cache.manager import finding_to_dict
 

@@ -8,9 +8,10 @@ an intra-procedural forward flow over each function body.
 from __future__ import annotations
 
 import ast
+import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 from concurrency_guard.scanner.call_graph import CallGraph, FunctionNode
 from concurrency_guard.source_io import read_python_source
@@ -69,11 +70,13 @@ def _is_concurrent(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
         return True
     for decorator in node.decorator_list:
         rendered = ast.unparse(decorator).lower()
-        if any(token in rendered for token in (".post", ".put", ".patch", ".delete", ".task", "shared_task")):
+        if any(token in rendered for token in (".post", ".put", ".patch", ".delete", ".task", "shared_task", ".actor", "dramatiq")):
             return True
     return any(
         isinstance(call, ast.Call)
-        and any(token in ast.unparse(call.func).lower() for token in ("thread", "create_task", "gather", "taskgroup", "add_task", "start_soon"))
+        and any(token in ast.unparse(call.func).lower() for token in (
+            "thread", "processpoolexecutor", "create_task", "gather", "taskgroup", "add_task", "start_soon",
+        ))
         for call in ast.walk(node)
     )
 
@@ -141,8 +144,15 @@ class _FunctionFlow:
                 protected = locked or any(_is_lock_context(item.context_expr) for item in statement.items)
                 self._statements(statement.body, protected)
             elif isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                if isinstance(statement, ast.If):
+                    for child in ast.walk(statement.test):
+                        if isinstance(child, ast.NamedExpr) and _has_taint(child.value, self.tainted):
+                            self.tainted.add(child.target.id)
                 self._statements(statement.body, locked)
                 self._statements(statement.orelse, locked)
+            elif sys.version_info >= (3, 10) and isinstance(statement, ast.Match):
+                for case in statement.cases:
+                    self._statements(case.body, locked)
             elif isinstance(statement, ast.Try):
                 self._statements(statement.body, locked)
                 self._statements(statement.orelse, locked)
@@ -248,13 +258,20 @@ def find_tainted_shared_state_mutations(files: list[Path], graph: CallGraph, tar
     return list(dict.fromkeys(findings))
 
 
-def find_tainted_shared_state_mutations_in_source(source: str, filename: str) -> list[TaintFinding]:
+def find_tainted_shared_state_mutations_in_source(
+    source: str,
+    filename: str,
+    *,
+    tree: Optional[ast.AST] = None,
+) -> list[TaintFinding]:
     """Analyze one in-memory module using the same forward-flow implementation."""
-    tree = ast.parse(source, filename=filename)
+    parsed_tree = tree if tree is not None else ast.parse(source, filename=filename)
+    if not isinstance(parsed_tree, ast.Module):
+        return []
     graph = CallGraph()
-    sources = _module_sources(tree)
+    sources = _module_sources(parsed_tree)
     findings: list[TaintFinding] = []
-    for node in tree.body:
+    for node in parsed_tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             graph.functions[node.name] = FunctionNode(node.name, filename, node.lineno, node.name, isinstance(node, ast.AsyncFunctionDef))
             findings.extend(_FunctionFlow(node, filename, sources).run())

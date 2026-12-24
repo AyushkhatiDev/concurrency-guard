@@ -83,9 +83,9 @@ def _module_name(path: Path, roots: list[Path]) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-def _module_aliases(tree: ast.Module, module: str) -> dict[str, str]:
+def _module_aliases(tree: ast.Module, module: str, *, is_package: bool = False) -> dict[str, str]:
     aliases: dict[str, str] = {}
-    package = module.rsplit(".", 1)[0] if "." in module else ""
+    package = module if is_package else (module.rsplit(".", 1)[0] if "." in module else "")
     for statement in tree.body:
         if isinstance(statement, ast.Import):
             for imported in statement.names:
@@ -138,10 +138,15 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None,
     malformed source file is skipped just like the regular scanner.
     """
     roots = roots or [Path(os.path.commonpath([str(path.parent) for path in files]))] if files else []
+    resolved_trees = {p.resolve(): t for p, t in trees.items()} if trees is not None else None
     parsed: list[tuple[Path, str, ast.Module]] = []
     for path in files:
         try:
-            tree = trees.get(path) if trees is not None else ast.parse(read_python_source(path), filename=str(path))
+            tree = (
+                (resolved_trees.get(path.resolve()) if resolved_trees is not None else None)
+                if trees is not None
+                else ast.parse(read_python_source(path), filename=str(path))
+            )
             if tree is not None:
                 parsed.append((path, _module_name(path, roots), tree))
         except (OSError, UnicodeDecodeError, RecursionError, SyntaxError):
@@ -152,7 +157,7 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None,
     # Index module functions and class methods under stable Class.method names.
     for path, module, tree in parsed:
         shared_names = _shared_names(tree)
-        aliases_by_module[module] = _module_aliases(tree, module)
+        aliases_by_module[module] = _module_aliases(tree, module, is_package=(path.stem == "__init__"))
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 qualified = f"{module}.{node.name}".strip(".")
@@ -305,6 +310,22 @@ def _extract_target_root_name(target: ast.AST) -> str:
     return ""
 
 
+def _iter_local_nodes(func_node: ast.AST) -> list[ast.AST]:
+    """Yield AST nodes within a single function scope in source order, skipping nested scopes."""
+    collected: list[ast.AST] = []
+
+    def _walk(node: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            collected.append(child)
+            _walk(child)
+
+    _walk(func_node)
+    collected.sort(key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
+    return collected
+
+
 def analyze_module_functions(
     tree: ast.Module,
     custom_lock_names: Optional[Union[list[str], set[str]]] = None,
@@ -314,19 +335,24 @@ def analyze_module_functions(
     function_nodes: dict[str, Union[ast.FunctionDef, ast.AsyncFunctionDef]] = {}
     local_calls_by_func: dict[str, list[ast.Call]] = defaultdict(list)
 
-    # 1. Collect all local top-level and class methods
+    # 1. Collect all local top-level and class methods using collision-free keys
+    method_aliases: dict[str, str] = {}
     for item in tree.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             function_nodes[item.name] = item
         elif isinstance(item, ast.ClassDef):
             for method in item.body:
                 if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    function_nodes[method.name] = method
+                    cls_key = f"{item.name}.{method.name}"
+                    function_nodes[cls_key] = method
+                    if method.name not in function_nodes and method.name not in method_aliases:
+                        method_aliases[method.name] = cls_key
 
     # 2. Compute base summary for each function
     for func_name, func_node in function_nodes.items():
         is_async = isinstance(func_node, ast.AsyncFunctionDef)
         summary = FunctionSummary(name=func_name, is_async=is_async)
+        owner_cls = func_name.split(".", 1)[0] if "." in func_name else ""
 
         # Check decorators for @transaction.atomic or lock decorators
         for dec in func_node.decorator_list:
@@ -336,9 +362,10 @@ def analyze_module_functions(
             if "atomic" in dec_name or "lock" in dec_name:
                 summary.acquires_lock_context = True
 
-        # Map function parameters
-        param_names: list[str] = [arg.arg for arg in func_node.args.args]
-        param_to_idx: dict[str, int] = {arg.arg: idx for idx, arg in enumerate(func_node.args.args)}
+        # Map function parameters (including posonlyargs and kwonlyargs)
+        pos_args = list(func_node.args.posonlyargs) + list(func_node.args.args)
+        param_names: list[str] = [arg.arg for arg in pos_args]
+        param_to_idx: dict[str, int] = {arg.arg: idx for idx, arg in enumerate(pos_args)}
         for kw_arg in func_node.args.kwonlyargs:
             param_names.append(kw_arg.arg)
             param_to_idx[kw_arg.arg] = len(param_names) - 1
@@ -349,12 +376,16 @@ def analyze_module_functions(
         # Track local variable query sources: var_name -> (is_query, is_locked)
         var_query_sources: dict[str, tuple[bool, bool]] = {}
 
-        # Scan function body for statements
-        for node in ast.walk(func_node):
+        # Scan function body statements within local scope only
+        for node in _iter_local_nodes(func_node):
             # Record local helper calls
             if isinstance(node, ast.Call):
                 call_name = _dotted_name(node.func)
-                if call_name in function_nodes:
+                if owner_cls and call_name.startswith(("self.", "cls.")):
+                    candidate_cls = f"{owner_cls}.{call_name.split('.', 1)[1]}"
+                    if candidate_cls in function_nodes:
+                        local_calls_by_func[func_name].append(node)
+                elif call_name in function_nodes or call_name in method_aliases:
                     local_calls_by_func[func_name].append(node)
 
             # Check commits
@@ -465,16 +496,30 @@ def analyze_module_functions(
 
         summaries[func_name] = summary
 
+    def _resolve_local_summary(caller_key: str, raw_call_name: str) -> Optional[FunctionSummary]:
+        owner = caller_key.split(".", 1)[0] if "." in caller_key else ""
+        if owner and raw_call_name.startswith(("self.", "cls.")):
+            cand = f"{owner}.{raw_call_name.split('.', 1)[1]}"
+            if cand in summaries:
+                return summaries[cand]
+        if raw_call_name in summaries:
+            return summaries[raw_call_name]
+        aliased = method_aliases.get(raw_call_name)
+        return summaries.get(aliased) if aliased is not None else None
+
     # 3. Transitive Fixed-Point Propagation (max 3 iterations, cycle-safe)
     for _ in range(3):
         changed = False
         for func_name, summary in summaries.items():
             func_node = function_nodes[func_name]
-            param_to_idx = {arg.arg: idx for idx, arg in enumerate(func_node.args.args)}
+            pos_args = list(func_node.args.posonlyargs) + list(func_node.args.args)
+            param_to_idx = {arg.arg: idx for idx, arg in enumerate(pos_args)}
+            for kw_arg in func_node.args.kwonlyargs:
+                param_to_idx.setdefault(kw_arg.arg, len(param_to_idx))
 
             for call in local_calls_by_func.get(func_name, []):
                 callee_name = _dotted_name(call.func)
-                callee_summary = summaries.get(callee_name)
+                callee_summary = _resolve_local_summary(func_name, callee_name)
                 if callee_summary is None:
                     continue
 
@@ -507,13 +552,12 @@ def analyze_module_functions(
                             changed = True
 
             # Propagate return values if returning local helper call
-            for ret_node in (n for n in ast.walk(func_node) if isinstance(n, ast.Return)):
+            for ret_node in (n for n in _iter_local_nodes(func_node) if isinstance(n, ast.Return)):
                 if ret_node.value is not None:
                     val = ret_node.value.value if isinstance(ret_node.value, ast.Await) else ret_node.value
                     if isinstance(val, ast.Call):
-                        callee = _dotted_name(val.func)
-                        if callee in summaries:
-                            callee_sum = summaries[callee]
+                        callee_sum = _resolve_local_summary(func_name, _dotted_name(val.func))
+                        if callee_sum is not None:
                             if callee_sum.returns_locked_entity and not summary.returns_locked_entity:
                                 summary.returns_locked_entity = True
                                 changed = True
@@ -523,6 +567,11 @@ def analyze_module_functions(
 
         if not changed:
             break
+
+    # Expose bare method name aliases only when unambiguous or not colliding with top-level functions
+    for bare_name, cls_key in method_aliases.items():
+        if bare_name not in summaries:
+            summaries[bare_name] = summaries[cls_key]
 
     return summaries
 

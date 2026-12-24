@@ -41,5 +41,5 @@ runs:
       if: ${{ inputs.report-file != '' }}
       shell: bash
       run: |
-        cguard report ${{ inputs.report-file }} --output ${{ inputs.output }} || true
+        cguard report ${{ inputs.report-file }} --format markdown --output ${{ inputs.output }} || true
 

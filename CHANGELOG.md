@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 4.19.0
+
+- Harden `CG-001`..`CG-030` AST, CFG, and taint rules: detect comprehension/while-loop queries (`CG-003`), `Request.headers` idempotency reads (`CG-002`), `flush()` `IntegrityError` & upserts (`CG-004`), line-ordered variable rebinding and loop targets (`CG-001`), ARQ `pool.enqueue_job` and multi-commit dispatch windows (`CG-022`), sequential transaction lock spans (`CG-024`), sync `httpx`/`os.system` in coroutines (`CG-025`), typed `BackgroundTasks` (`CG-019`), `ast.Match` CFG arms & taint tracking (`CG-015`, `CG-028`, `CG-030`), and nested-scope exclusion inside `with` blocks.
+- Fix `ClassName.method_name` collisions, `posonlyargs`/`kwonlyargs` offsets, `__init__.py` relative imports, `ClassDef` Pass-3 propagation, and longest-prefix module resolution in call/project graphs.
+- Harden LibCST auto-fixers (`@transaction.atomic` on_commit, Django `first`/`last`/`aget`, `AsyncSleepTransformer` `AnnAssign`/`Return`), per-loop barrier locks, `Optional`/`Union`/`Annotated`/`Decimal`/`UUID` schema synthesis, and multi-worker simulator reproducers.
+- Harden `gh-review` diff quoting/path boundaries/PR comment pagination, watch `st_mtime_ns`+`st_size` fast-path, LSP workspace config & Windows drive URI decoding, SARIF evidence clamping, and CLI report format inference.
+
 ## 4.18.0
 
 - Skip unreachable work in empty built-in and itertools loops, including fully masked compress inputs and impossible combinations.

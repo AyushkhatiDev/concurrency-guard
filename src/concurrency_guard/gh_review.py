@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 from concurrency_guard import __version__
 from concurrency_guard.patcher.cst_fixer import apply_all_fixes_with_report
+from concurrency_guard.sarif import RULE_REGISTRY
 
 if TYPE_CHECKING:
     from concurrency_guard.scanner.ast_rules import ASTFinding
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 GITHUB_API_BASE = "https://api.github.com"
 USER_AGENT = f"ConcurrencyGuard-ReviewBot/{__version__}"
 
-RULE_EXPLANATIONS: dict[str, str] = {
+_CORE_EXPLANATIONS: dict[str, str] = {
     "CG-001": (
         "Unlocked Read-Modify-Write race condition detected. This query fetches an entity "
         "without row-level locking (`.with_for_update()`), leading to potential lost updates under concurrency."
@@ -40,6 +41,14 @@ RULE_EXPLANATIONS: dict[str, str] = {
         "Check-Then-Act (TOCTOU) race condition detected. An existence check is executed without atomic "
         "locking or unique constraints, allowing concurrent conflicting inserts."
     ),
+}
+
+RULE_EXPLANATIONS: dict[str, str] = {
+    rule_id: _CORE_EXPLANATIONS.get(
+        rule_id,
+        str(meta.get("fullDescription", {}).get("text") or meta.get("shortDescription", {}).get("text") or ""),
+    )
+    for rule_id, meta in RULE_REGISTRY.items()
 }
 
 HUNK_HEADER_RE = re.compile(r"^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$")
@@ -118,6 +127,54 @@ class ReviewResult:
     comments: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _unquote_diff_path(raw: str, prefix: str) -> str:
+    """Normalize a diff header path token, handling optional quoting and prefixes."""
+    text = raw.strip()
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        inner = text[1:-1]
+        try:
+            text = bytes(inner, "utf-8").decode("unicode_escape")
+        except UnicodeDecodeError:
+            text = inner
+    if text.startswith(prefix):
+        return text[len(prefix):]
+    return text
+
+
+def _split_diff_git_paths(line: str) -> Optional[tuple[str, str]]:
+    """Extract (old_path, new_path) from a `diff --git` header line, including spaces/quotes."""
+    rest = line[len("diff --git "):].strip()
+    tokens: list[str] = []
+    i = 0
+    n = len(rest)
+    while i < n and len(tokens) < 2:
+        while i < n and rest[i] == " ":
+            i += 1
+        if i >= n:
+            break
+        if rest[i] == '"':
+            j = i + 1
+            while j < n:
+                if rest[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if rest[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            tokens.append(rest[i:j])
+            i = j
+        else:
+            j = i
+            while j < n and rest[j] != " ":
+                j += 1
+            tokens.append(rest[i:j])
+            i = j
+    if len(tokens) < 2:
+        return None
+    return _unquote_diff_path(tokens[0], "a/"), _unquote_diff_path(tokens[1], "b/")
+
+
 def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
     """Parse unified diff text into a dictionary of DiffFile keyed by normalized new_path."""
     files: dict[str, DiffFile] = {}
@@ -128,39 +185,38 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
     lines = diff_text.splitlines()
     for line in lines:
         if line.startswith("diff --git "):
-            parts = line.split()
-            if len(parts) >= 4:
-                old_p = parts[2].removeprefix("a/")
-                new_p = parts[3].removeprefix("b/")
+            parsed_paths = _split_diff_git_paths(line)
+            if parsed_paths is not None:
+                old_p, new_p = parsed_paths
                 current_file = DiffFile(old_path=old_p, new_path=new_p, hunks=[])
                 files[new_p] = current_file
                 current_hunk = None
             continue
 
         if line.startswith("--- "):
-            raw = line[4:].strip()
-            raw = raw.removeprefix("a/")
-            if current_file is not None and raw != "/dev/null":
-                object.__setattr__(current_file, "old_path", raw)
+            raw = line[4:].split("\t", 1)[0].strip()
+            raw_clean = _unquote_diff_path(raw, "a/")
+            if current_file is not None and raw_clean != "/dev/null":
+                object.__setattr__(current_file, "old_path", raw_clean)
             continue
 
         if line.startswith("+++ "):
-            raw = line[4:].strip()
-            raw = raw.removeprefix("b/")
-            if current_file is not None and raw != "/dev/null":
-                object.__setattr__(current_file, "new_path", raw)
-                files[raw] = current_file
-            elif current_file is None and raw != "/dev/null":
-                current_file = DiffFile(old_path=raw, new_path=raw, hunks=[])
-                files[raw] = current_file
+            raw = line[4:].split("\t", 1)[0].strip()
+            raw_clean = _unquote_diff_path(raw, "b/")
+            if current_file is not None and raw_clean != "/dev/null":
+                object.__setattr__(current_file, "new_path", raw_clean)
+                files[raw_clean] = current_file
+            elif current_file is None and raw_clean != "/dev/null":
+                current_file = DiffFile(old_path=raw_clean, new_path=raw_clean, hunks=[])
+                files[raw_clean] = current_file
             continue
 
         m = HUNK_HEADER_RE.match(line)
         if m:
             old_start = int(m.group(1))
-            old_count = int(m.group(2) or 1)
+            old_count = int(m.group(2)) if m.group(2) is not None else 1
             new_start = int(m.group(3))
-            new_count = int(m.group(4) or 1)
+            new_count = int(m.group(4)) if m.group(4) is not None else 1
 
             current_hunk = DiffHunk(
                 old_start=old_start,
@@ -178,23 +234,42 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
             continue
 
         if current_hunk is not None:
+            if line.startswith("\\ No newline"):
+                continue
             current_hunk.raw_lines.append(line)
             if line.startswith("+"):
                 current_hunk.modified_lines.add(current_new_line)
                 current_new_line += 1
             elif line.startswith("-"):
                 pass  # Deleted line from old file
-            elif line.startswith(" "):
+            elif line.startswith(" ") or line == "":
                 current_hunk.context_lines.add(current_new_line)
                 current_new_line += 1
 
     return files
 
 
-def _normalize_path(p: str) -> str:
+def _normalize_path(p: str, repo_root: Optional[Union[Path, str]] = None) -> str:
     """Normalize file path to POSIX relative representation."""
-    posix = Path(p).as_posix()
-    return posix.lstrip("./")
+    path_obj = Path(p)
+    if repo_root is not None:
+        try:
+            root_resolved = Path(repo_root).resolve()
+            cand = (root_resolved / path_obj).resolve() if not path_obj.is_absolute() else path_obj.resolve()
+            return cand.relative_to(root_resolved).as_posix().lstrip("./")
+        except (ValueError, OSError):
+            pass
+    posix = path_obj.as_posix().replace("\\", "/")
+    while posix.startswith("./"):
+        posix = posix[2:]
+    return posix
+
+
+def _paths_match(norm_key: str, finding_norm: str) -> bool:
+    """Match normalized paths by equality or segment boundary suffix (never bare filename)."""
+    if norm_key == finding_norm:
+        return True
+    return norm_key.endswith(f"/{finding_norm}") or finding_norm.endswith(f"/{norm_key}")
 
 
 def map_finding_to_pr_diff(
@@ -211,17 +286,12 @@ def map_finding_to_pr_diff(
         return None
 
     diff_files = parse_unified_diff(diff_text)
-    finding_norm = _normalize_path(finding.filename)
+    finding_norm = _normalize_path(finding.filename, repo_root=repo_root)
 
     target_diff_file: Optional[DiffFile] = None
     for path_key, df in diff_files.items():
         norm_key = _normalize_path(path_key)
-        if (
-            norm_key == finding_norm
-            or norm_key.endswith(finding_norm)
-            or finding_norm.endswith(norm_key)
-            or Path(finding.filename).name == Path(path_key).name
-        ):
+        if _paths_match(norm_key, finding_norm):
             target_diff_file = df
             break
 
@@ -231,8 +301,10 @@ def map_finding_to_pr_diff(
     target_lineno = finding.lineno
 
     for hunk in target_diff_file.hunks:
+        if hunk.new_count <= 0:
+            continue
         hunk_start = hunk.new_start
-        hunk_end = hunk.new_start + max(hunk.new_count - 1, 0)
+        hunk_end = hunk.new_start + hunk.new_count - 1
 
         # Check if finding line is within this hunk's range
         if hunk_start <= target_lineno <= hunk_end:
@@ -323,9 +395,10 @@ def format_suggestion_comment(
             f"{marker}"
         )
     else:
+        remediation = finding.suggested_fix_hint or "Guard state mutation with row locks or idempotency checks."
         comment_body = (
             f"⚠️ **ConcurrencyGuard Security Alert (`{finding.rule_id}`)**: {explanation}\n\n"
-            f"> **Remediation**: Guard state mutation with row locks or idempotency checks.\n\n"
+            f"> **Remediation**: {remediation}\n\n"
             f"{marker}"
         )
 
@@ -412,9 +485,17 @@ def github_api_request(
 
 def fetch_existing_pr_comments(repo: str, pr_number: int, token: str) -> list[dict[str, Any]]:
     """Retrieve all existing PR inline review comments to prevent duplicate posting."""
-    endpoint = f"/repos/{repo}/pulls/{pr_number}/comments"
-    res = github_api_request(endpoint, method="GET", token=token)
-    return res if isinstance(res, list) else []
+    all_comments: list[dict[str, Any]] = []
+    per_page = 100
+    for page in range(1, 51):
+        endpoint = f"/repos/{repo}/pulls/{pr_number}/comments?per_page={per_page}&page={page}"
+        res = github_api_request(endpoint, method="GET", token=token)
+        if not isinstance(res, list) or not res:
+            break
+        all_comments.extend(item for item in res if isinstance(item, dict))
+        if len(res) < per_page:
+            break
+    return all_comments
 
 
 def post_pr_review_comment(
@@ -475,18 +556,30 @@ def is_duplicate_comment(comment: ReviewComment, existing_comments: list[dict[st
     """Determine whether an identical ConcurrencyGuard review comment already exists on the PR."""
     marker_match = re.search(r"<!-- cguard:finding:([^:]+):(\d+) -->", comment.body)
     rule_marker = marker_match.group(0) if marker_match else None
+    rule_id = marker_match.group(1) if marker_match else None
+    comment_path = _normalize_path(comment.path)
 
     for existing in existing_comments:
-        if existing.get("path") != comment.path:
+        existing_path = existing.get("path")
+        if not isinstance(existing_path, str) or _normalize_path(existing_path) != comment_path:
             continue
-        if existing.get("line") != comment.line:
+        existing_line = existing.get("line")
+        if existing_line is None:
+            existing_line = existing.get("original_line")
+        if existing_line != comment.line:
             continue
 
         existing_body = existing.get("body", "")
+        if not isinstance(existing_body, str):
+            continue
         if rule_marker and rule_marker in existing_body:
             return True
 
-        if "**ConcurrencyGuard Security Alert" in existing_body and marker_match and marker_match.group(1) in existing_body:
+        if (
+            "**ConcurrencyGuard Security Alert" in existing_body
+            and rule_id is not None
+            and re.search(rf"\(`?{re.escape(rule_id)}`?\)", existing_body)
+        ):
             return True
 
     return False

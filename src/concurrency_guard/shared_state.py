@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import sys
 from collections import deque
 from collections.abc import Iterator
 
@@ -29,7 +30,14 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
                 if isinstance(s.value, ast.Call):
                     name = ast.unparse(s.value.func)
                     head, dot, tail = name.partition(".")
-                    if aliases.get(head, head) + dot + tail in {"asyncio.Lock", "anyio.Lock"}:
+                    if aliases.get(head, head) + dot + tail in {
+                        "asyncio.Lock",
+                        "anyio.Lock",
+                        "asyncio.Semaphore",
+                        "asyncio.BoundedSemaphore",
+                        "anyio.Semaphore",
+                        "anyio.CapacityLimiter",
+                    }:
                         locks.add(t.id)
                     if name in {"list", "dict", "set", "int"}:
                         shared.add(t.id)
@@ -63,6 +71,12 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
             local = {
                 n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
             }
+            if sys.version_info >= (3, 10):
+                for n in nodes:
+                    if isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
+                        local.add(n.name)
+                    elif isinstance(n, ast.MatchMapping) and n.rest:
+                        local.add(n.rest)
             local.update(n.arg for n in nodes if isinstance(n, ast.arg))
             local -= {name for n in nodes if isinstance(n, ast.Global) for name in n.names}
             names = {n: n for n in globals_ - local}

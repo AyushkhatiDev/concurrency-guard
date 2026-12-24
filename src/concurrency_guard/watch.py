@@ -18,6 +18,7 @@ from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.scanner.ast_rules import (
     ASTFinding,
     discover_python_files,
+    load_yaml_rules,
     scan_source_code,
 )
 from concurrency_guard.scanner.suppression import SuppressionFilter
@@ -31,6 +32,7 @@ class FileSnapshot:
     path: Path
     mtime_ns: int
     sha256: str
+    size: int = 0
 
 
 @dataclass
@@ -60,16 +62,21 @@ def _compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _snapshot_file(path: Path) -> Optional[FileSnapshot]:
-    """Create a snapshot of a file's current state."""
+def _snapshot_file(
+    path: Path,
+    previous: Optional[FileSnapshot] = None,
+) -> Optional[FileSnapshot]:
+    """Create a snapshot of a file's current state, skipping hashing if mtime and size match."""
     try:
         stat = os.stat(path)
     except OSError:
         return None
+    if previous is not None and previous.mtime_ns == stat.st_mtime_ns and previous.size == stat.st_size:
+        return previous
     sha = _compute_sha256(path)
     if not sha:
         return None
-    return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha)
+    return FileSnapshot(path=path, mtime_ns=stat.st_mtime_ns, sha256=sha, size=stat.st_size)
 
 
 def _detect_changes(
@@ -84,12 +91,12 @@ def _detect_changes(
     current: dict[Path, FileSnapshot] = {}
 
     for path in py_files:
-        snap = _snapshot_file(path)
+        prev = previous.get(path)
+        snap = _snapshot_file(path, previous=prev)
         if snap is None:
             continue
         current[path] = snap
 
-        prev = previous.get(path)
         if prev is None:
             # New file
             changed.append(path)
@@ -100,7 +107,11 @@ def _detect_changes(
     return changed, current
 
 
-def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tuple[list[ASTFinding], list[str]]:
+def _scan_files(
+    files: list[Path],
+    config: Optional[CGuardConfig] = None,
+    custom_rules: Optional[list[dict[str, Any]]] = None,
+) -> tuple[list[ASTFinding], list[str]]:
     """Scan a list of files and return (findings, errors)."""
     findings: list[ASTFinding] = []
     errors: list[str] = []
@@ -116,6 +127,7 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
             file_findings = scan_source_code(
                 source,
                 filename=str(path),
+                custom_rules=custom_rules,
                 config=config,
             )
             suppressions = SuppressionFilter()
@@ -219,6 +231,16 @@ def watch_project(
     if config is None:
         config = load_cguard_config(start_path=path)
 
+    custom_rules: Optional[list[dict[str, Any]]] = None
+    if config.rules_file:
+        cfg_root = config.config_source.parent if config.config_source else (path if path.is_dir() else path.parent)
+        rules_path = cfg_root / config.rules_file
+        if rules_path.is_file():
+            try:
+                custom_rules = load_yaml_rules(rules_path)
+            except (OSError, ValueError):
+                custom_rules = None
+
     snapshots: dict[Path, FileSnapshot] = {}
     results: list[WatchResult] = []
     cycle = 0
@@ -248,7 +270,7 @@ def watch_project(
             time.sleep(interval)
             continue
 
-        findings, errors = _scan_files(changed_files, config=config)
+        findings, errors = _scan_files(changed_files, config=config, custom_rules=custom_rules)
 
         if auto_fix and findings:
             from concurrency_guard.patcher.cst_fixer import fix_file
@@ -259,6 +281,9 @@ def watch_project(
             for changed_path, rule_ids in selected.items():
                 try:
                     fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                    refreshed = _snapshot_file(changed_path)
+                    if refreshed is not None:
+                        snapshots[changed_path] = refreshed
                 except Exception as err:  # noqa: BLE001
                     errors.append(f"Auto-fix error in {changed_path}: {err}")
 

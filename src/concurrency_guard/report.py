@@ -18,6 +18,7 @@ from typing import Any, Optional, Union
 from concurrency_guard import __version__
 from concurrency_guard.sarif import RULE_REGISTRY
 from concurrency_guard.scanner.ast_rules import ASTFinding
+from concurrency_guard.source_io import read_python_source, source_lines
 
 AUTO_FIXABLE_RULES: frozenset[str] = frozenset({
     "CG-001",
@@ -41,8 +42,13 @@ SEVERITY_DEDUCTIONS: dict[str, int] = {
 CWE_DESCRIPTIONS: dict[str, str] = {
     "CWE-833": "Deadlock",
     "CWE-362": "Concurrent Execution using Shared Resource with Improper Synchronization (Race Condition)",
+    "CWE-367": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+    "CWE-377": "Insecure Temporary File",
     "CWE-662": "Improper Synchronization / Uncontrolled Concurrent Execution",
+    "CWE-664": "Improper Control of a Resource Through its Lifetime",
+    "CWE-672": "Operation on a Resource after Expiration or Release",
     "CWE-400": "Uncontrolled Resource Consumption (Event-Loop Starvation & Lock Contention)",
+    "CWE-252": "Unchecked Return Value",
     "CWE-820": "Missing Synchronization",
     "CWE-821": "Incorrect Synchronization",
 }
@@ -261,7 +267,7 @@ def _extract_source_snippet(
         p = Path(filename)
         if not p.is_file():
             return None
-        lines = p.read_text(encoding="utf-8-sig").splitlines()
+        lines = source_lines(read_python_source(p))
         start = max(1, lineno - context_lines)
         end = min(len(lines), lineno + context_lines)
         result: list[tuple[int, str, bool]] = []
@@ -270,7 +276,7 @@ def _extract_source_snippet(
             if 0 <= line_idx < len(lines):
                 result.append((curr, lines[line_idx], curr == lineno))
         return result
-    except (OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError, SyntaxError):
         return None
 
 
