@@ -18,6 +18,7 @@ from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.scanner.ast_rules import (
     ASTFinding,
     discover_python_files,
+    load_yaml_rules,
     scan_source_code,
 )
 from concurrency_guard.scanner.suppression import SuppressionFilter
@@ -106,7 +107,11 @@ def _detect_changes(
     return changed, current
 
 
-def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tuple[list[ASTFinding], list[str]]:
+def _scan_files(
+    files: list[Path],
+    config: Optional[CGuardConfig] = None,
+    custom_rules: Optional[list[dict[str, Any]]] = None,
+) -> tuple[list[ASTFinding], list[str]]:
     """Scan a list of files and return (findings, errors)."""
     findings: list[ASTFinding] = []
     errors: list[str] = []
@@ -122,6 +127,7 @@ def _scan_files(files: list[Path], config: Optional[CGuardConfig] = None) -> tup
             file_findings = scan_source_code(
                 source,
                 filename=str(path),
+                custom_rules=custom_rules,
                 config=config,
             )
             suppressions = SuppressionFilter()
@@ -225,6 +231,16 @@ def watch_project(
     if config is None:
         config = load_cguard_config(start_path=path)
 
+    custom_rules: Optional[list[dict[str, Any]]] = None
+    if config.rules_file:
+        cfg_root = config.config_source.parent if config.config_source else (path if path.is_dir() else path.parent)
+        rules_path = cfg_root / config.rules_file
+        if rules_path.is_file():
+            try:
+                custom_rules = load_yaml_rules(rules_path)
+            except (OSError, ValueError):
+                custom_rules = None
+
     snapshots: dict[Path, FileSnapshot] = {}
     results: list[WatchResult] = []
     cycle = 0
@@ -254,7 +270,7 @@ def watch_project(
             time.sleep(interval)
             continue
 
-        findings, errors = _scan_files(changed_files, config=config)
+        findings, errors = _scan_files(changed_files, config=config, custom_rules=custom_rules)
 
         if auto_fix and findings:
             from concurrency_guard.patcher.cst_fixer import fix_file
@@ -265,6 +281,9 @@ def watch_project(
             for changed_path, rule_ids in selected.items():
                 try:
                     fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                    refreshed = _snapshot_file(changed_path)
+                    if refreshed is not None:
+                        snapshots[changed_path] = refreshed
                 except Exception as err:  # noqa: BLE001
                     errors.append(f"Auto-fix error in {changed_path}: {err}")
 
