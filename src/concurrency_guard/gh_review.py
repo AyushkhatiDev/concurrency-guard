@@ -118,6 +118,54 @@ class ReviewResult:
     comments: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _unquote_diff_path(raw: str, prefix: str) -> str:
+    """Normalize a diff header path token, handling optional quoting and prefixes."""
+    text = raw.strip()
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        inner = text[1:-1]
+        try:
+            text = bytes(inner, "utf-8").decode("unicode_escape")
+        except UnicodeDecodeError:
+            text = inner
+    if text.startswith(prefix):
+        return text[len(prefix):]
+    return text
+
+
+def _split_diff_git_paths(line: str) -> Optional[tuple[str, str]]:
+    """Extract (old_path, new_path) from a `diff --git` header line, including spaces/quotes."""
+    rest = line[len("diff --git "):].strip()
+    tokens: list[str] = []
+    i = 0
+    n = len(rest)
+    while i < n and len(tokens) < 2:
+        while i < n and rest[i] == " ":
+            i += 1
+        if i >= n:
+            break
+        if rest[i] == '"':
+            j = i + 1
+            while j < n:
+                if rest[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if rest[j] == '"':
+                    j += 1
+                    break
+                j += 1
+            tokens.append(rest[i:j])
+            i = j
+        else:
+            j = i
+            while j < n and rest[j] != " ":
+                j += 1
+            tokens.append(rest[i:j])
+            i = j
+    if len(tokens) < 2:
+        return None
+    return _unquote_diff_path(tokens[0], "a/"), _unquote_diff_path(tokens[1], "b/")
+
+
 def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
     """Parse unified diff text into a dictionary of DiffFile keyed by normalized new_path."""
     files: dict[str, DiffFile] = {}
@@ -128,39 +176,38 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
     lines = diff_text.splitlines()
     for line in lines:
         if line.startswith("diff --git "):
-            parts = line.split()
-            if len(parts) >= 4:
-                old_p = parts[2].removeprefix("a/")
-                new_p = parts[3].removeprefix("b/")
+            parsed_paths = _split_diff_git_paths(line)
+            if parsed_paths is not None:
+                old_p, new_p = parsed_paths
                 current_file = DiffFile(old_path=old_p, new_path=new_p, hunks=[])
                 files[new_p] = current_file
                 current_hunk = None
             continue
 
         if line.startswith("--- "):
-            raw = line[4:].strip()
-            raw = raw.removeprefix("a/")
-            if current_file is not None and raw != "/dev/null":
-                object.__setattr__(current_file, "old_path", raw)
+            raw = line[4:].split("\t", 1)[0].strip()
+            raw_clean = _unquote_diff_path(raw, "a/")
+            if current_file is not None and raw_clean != "/dev/null":
+                object.__setattr__(current_file, "old_path", raw_clean)
             continue
 
         if line.startswith("+++ "):
-            raw = line[4:].strip()
-            raw = raw.removeprefix("b/")
-            if current_file is not None and raw != "/dev/null":
-                object.__setattr__(current_file, "new_path", raw)
-                files[raw] = current_file
-            elif current_file is None and raw != "/dev/null":
-                current_file = DiffFile(old_path=raw, new_path=raw, hunks=[])
-                files[raw] = current_file
+            raw = line[4:].split("\t", 1)[0].strip()
+            raw_clean = _unquote_diff_path(raw, "b/")
+            if current_file is not None and raw_clean != "/dev/null":
+                object.__setattr__(current_file, "new_path", raw_clean)
+                files[raw_clean] = current_file
+            elif current_file is None and raw_clean != "/dev/null":
+                current_file = DiffFile(old_path=raw_clean, new_path=raw_clean, hunks=[])
+                files[raw_clean] = current_file
             continue
 
         m = HUNK_HEADER_RE.match(line)
         if m:
             old_start = int(m.group(1))
-            old_count = int(m.group(2) or 1)
+            old_count = int(m.group(2)) if m.group(2) is not None else 1
             new_start = int(m.group(3))
-            new_count = int(m.group(4) or 1)
+            new_count = int(m.group(4)) if m.group(4) is not None else 1
 
             current_hunk = DiffHunk(
                 old_start=old_start,
@@ -178,13 +225,15 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
             continue
 
         if current_hunk is not None:
+            if line.startswith("\\ No newline"):
+                continue
             current_hunk.raw_lines.append(line)
             if line.startswith("+"):
                 current_hunk.modified_lines.add(current_new_line)
                 current_new_line += 1
             elif line.startswith("-"):
                 pass  # Deleted line from old file
-            elif line.startswith(" "):
+            elif line.startswith(" ") or line == "":
                 current_hunk.context_lines.add(current_new_line)
                 current_new_line += 1
 
