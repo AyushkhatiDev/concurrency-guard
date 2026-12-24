@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -557,7 +558,9 @@ def normalize_sarif_uri(filename: str, workspace_root: Optional[Union[Path, str]
 
     Handles Windows backslashes, absolute paths, and relative paths deterministically.
     """
-    clean_str = filename.replace("\\", "/")
+    clean_str = filename.replace("\\", "/").strip()
+    if not clean_str:
+        return "<unknown>"
     path_obj = Path(clean_str)
 
     if workspace_root is not None:
@@ -633,7 +636,7 @@ def _validate_rule_metadata(rule_id: str, metadata: dict[str, Any]) -> None:
 def get_rule_metadata(rule_id: str) -> dict[str, Any]:
     """Return spec-compliant SARIF rule definition or generate a fallback for custom rules."""
     if rule_id in RULE_REGISTRY:
-        return dict(RULE_REGISTRY[rule_id])
+        return copy.deepcopy(RULE_REGISTRY[rule_id])
 
     return {
         "id": rule_id,
@@ -731,7 +734,7 @@ def findings_to_sarif(
                     "physicalLocation": {
                         "artifactLocation": {"uri": normalize_sarif_uri(step.file, workspace_root),
                                              "uriBaseId": "%SRCROOT%"},
-                        "region": {"startLine": step.line, "startColumn": step.column + 1},
+                        "region": {"startLine": max(1, step.line), "startColumn": max(0, step.column) + 1},
                     },
                 }} for step in finding.evidence
             ]
