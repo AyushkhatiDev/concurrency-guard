@@ -1324,10 +1324,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             return []
 
         def _extract_query_execute(call_node: ast.AST) -> Optional[ast.Call]:
-            """Unwind result proxy method chain (.scalars().all(), .scalar_one(), .first(), etc.) to the underlying db.execute() or session.exec() call."""
+            """Unwind result proxy method chain (.scalars().all(), .scalar_one(), .first(), etc.) to the underlying db.execute()/scalars()/exec() call."""
             curr = call_node
             while isinstance(curr, ast.Call) and isinstance(curr.func, ast.Attribute):
-                if curr.func.attr in ("execute", "exec") and _is_db_or_session(curr.func.value):
+                if curr.func.attr in ("execute", "exec", "scalar", "scalars") and _is_db_or_session(curr.func.value):
                     return curr
                 if curr.func.attr in ("scalar", "scalars", "scalar_one", "scalar_one_or_none", "first", "one", "one_or_none", "all"):
                     inner = curr.func.value
