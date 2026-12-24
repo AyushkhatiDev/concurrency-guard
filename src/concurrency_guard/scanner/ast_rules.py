@@ -1332,31 +1332,25 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     break
             return None
 
-        assignment_pairs: list[tuple[list[Any], ast.AST, int, int]] = []
-        for n in local_nodes:
-            lineno = getattr(n, "lineno", 0)
-            end_lineno = getattr(n, "end_lineno", lineno)
-            if isinstance(n, ast.Assign):
-                assignment_pairs.append((list(n.targets), n.value, lineno, end_lineno))
-            elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
-                assignment_pairs.append(([n.target], n.value, lineno, end_lineno))
+        reported_entities: set[tuple[str, int, int]] = set()
+        ordered_nodes = sorted(
+            local_nodes,
+            key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)),
+        )
 
-        assignment_pairs.sort(key=lambda x: x[2])
-
-        for targets, val, stmt_lineno, stmt_end_lineno in assignment_pairs:
-            if val is None:
-                continue
-
+        def _record_assignment(targets: list[Any], val: ast.AST, stmt_lineno: int, stmt_end_lineno: int) -> None:
             unwrapped = val.value if isinstance(val, ast.Await) else val
+            assigned_names = [name for t in targets for name in _extract_names(t)]
+            assigned_any = False
 
             # Check Tortoise ORM model queries (e.g. Model.get, Model.filter(...).first())
             is_tort, tort_locked = _is_tortoise_query(unwrapped)
             if is_tort:
                 q_line = getattr(unwrapped, "lineno", stmt_lineno)
                 q_end = max(getattr(unwrapped, "end_lineno", q_line), stmt_end_lineno)
-                for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = (unwrapped, q_line, q_end, tort_locked)
+                for name in assigned_names:
+                    entity_sources[name] = (unwrapped, q_line, q_end, tort_locked)
+                assigned_any = True
 
             # Check A0: Local or cross-file helper function returning locked or unlocked entity
             if isinstance(unwrapped, ast.Call):
@@ -1377,15 +1371,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     call_line = getattr(unwrapped, "lineno", stmt_lineno)
                     call_end = max(getattr(unwrapped, "end_lineno", call_line), stmt_end_lineno)
                     if callee_sum.returns_locked_entity:
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (unwrapped, call_line, call_end, True)
+                        for name in assigned_names:
+                            entity_sources[name] = (unwrapped, call_line, call_end, True)
+                        assigned_any = True
                     elif callee_sum.returns_unlocked_entity:
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (unwrapped, call_line, call_end, False)
-                                if origin_desc:
-                                    self.entity_origins[name] = origin_desc
+                        for name in assigned_names:
+                            entity_sources[name] = (unwrapped, call_line, call_end, False)
+                            if origin_desc:
+                                self.entity_origins[name] = origin_desc
+                        assigned_any = True
 
             # Check A: Assignment of a query, e.g. stmt = select(...)
             if any(_is_select_call(c) for c in ast.walk(unwrapped)):
@@ -1393,9 +1387,8 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 has_db_lock = _has_query_lock(unwrapped)
                 sel_line = getattr(select_call, "lineno", stmt_lineno)
                 sel_end = max(getattr(select_call, "end_lineno", sel_line), stmt_end_lineno)
-                for t in targets:
-                    for name in _extract_names(t):
-                        queries[name] = (select_call, sel_line, sel_end, has_db_lock)
+                for name in assigned_names:
+                    queries[name] = (select_call, sel_line, sel_end, has_db_lock)
 
             # Check B: Database fetch calls: db.scalar(...), db.scalars(...), db.get(...), db.execute(...)
             if isinstance(unwrapped, ast.Call) and isinstance(unwrapped.func, ast.Attribute):
@@ -1420,16 +1413,16 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             q_end_line = max(getattr(sel, "end_lineno", q_line), stmt_end_lineno)
                             q_db_locked = _has_query_lock(arg0)
 
-                    for t in targets:
-                        for name in _extract_names(t):
-                            entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    for name in assigned_names:
+                        entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    assigned_any = True
 
                 elif is_db and attr in ("get", "first", "one", "one_or_none"):
                     q_db_locked = _has_query_lock(unwrapped)
                     q_end = max(getattr(unwrapped, "end_lineno", stmt_lineno), stmt_end_lineno)
-                    for t in targets:
-                        for name in _extract_names(t):
-                            entity_sources[name] = (unwrapped, stmt_lineno, q_end, q_db_locked)
+                    for name in assigned_names:
+                        entity_sources[name] = (unwrapped, stmt_lineno, q_end, q_db_locked)
+                    assigned_any = True
 
                 elif is_db and attr in ("execute", "exec"):
                     q_node = unwrapped
@@ -1449,18 +1442,17 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             q_end_line = max(getattr(sel, "end_lineno", q_line), stmt_end_lineno)
                             q_db_locked = _has_query_lock(arg0)
 
-                    for t in targets:
-                        for name in _extract_names(t):
-                            result_proxies[name] = (q_node, q_line, q_end_line, q_db_locked)
+                    for name in assigned_names:
+                        result_proxies[name] = (q_node, q_line, q_end_line, q_db_locked)
 
                 elif attr in ("scalar", "scalars", "scalar_one", "scalar_one_or_none", "first", "one", "one_or_none", "all"):
                     root_name = _target_root_name(unwrapped.func.value)
                     if root_name in result_proxies:
                         q_node, q_line, q_end_line, q_db_locked = result_proxies[root_name]
                         q_end_line = max(q_end_line, stmt_end_lineno)
-                        for t in targets:
-                            for name in _extract_names(t):
-                                entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                        for name in assigned_names:
+                            entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                        assigned_any = True
 
             # Check C: Chained execute, e.g. user = (await session.execute(stmt)).scalar_one() or .scalars().all()
             exec_call = _extract_query_execute(unwrapped)
@@ -1480,30 +1472,49 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     q_line = stmt_lineno
                     q_end_line = stmt_end_lineno
                     q_db_locked = False
-                for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                for name in assigned_names:
+                    entity_sources[name] = (q_node, q_line, q_end_line, q_db_locked)
+                assigned_any = True
 
-            # Check D: Aliasing, e.g. u = user
+            # Check D: Aliasing, e.g. u = user (preserve self-rebind like u = u)
             if isinstance(unwrapped, ast.Name) and unwrapped.id in entity_sources:
+                src_info = entity_sources[unwrapped.id]
+                for name in assigned_names:
+                    entity_sources[name] = src_info
+                assigned_any = True
+
+            if not assigned_any:
                 for t in targets:
-                    for name in _extract_names(t):
-                        entity_sources[name] = entity_sources[unwrapped.id]
+                    if isinstance(t, ast.Name):
+                        entity_sources.pop(t.id, None)
 
-        if not entity_sources:
-            return
-
-        # 4. Strict Def-Use Verification: detect in-memory attribute mutations of fetched entities
-        # Each entry is (root_var, q_line, q_end_line)
-        reported_entities: set[tuple[str, int, int]] = set()
-
-        for stmt in local_nodes:
+        for stmt in ordered_nodes:
             stmt_line = getattr(stmt, "lineno", 0)
-            if id(stmt) not in live or id(stmt) in protected or id(stmt) in partial or is_locked_line(stmt_line):
-                continue
+            stmt_end_line = getattr(stmt, "end_lineno", stmt_line)
+
+            # Propagate query/entity bindings on loops (e.g. for w in await db.scalars(stmt):)
+            if isinstance(stmt, (ast.For, ast.AsyncFor)):
+                iter_unwrapped = stmt.iter.value if isinstance(stmt.iter, ast.Await) else stmt.iter
+                iter_root = _target_root_name(iter_unwrapped)
+                loop_names = _extract_names(stmt.target)
+                if isinstance(iter_unwrapped, ast.Name) and iter_unwrapped.id in entity_sources:
+                    for name in loop_names:
+                        entity_sources[name] = entity_sources[iter_unwrapped.id]
+                elif iter_root and iter_root in result_proxies:
+                    for name in loop_names:
+                        entity_sources[name] = result_proxies[iter_root]
+                elif isinstance(iter_unwrapped, ast.Call):
+                    _record_assignment([stmt.target], stmt.iter, stmt_line, stmt_end_line)
+
+            can_mutate = not (
+                id(stmt) not in live
+                or id(stmt) in protected
+                or id(stmt) in partial
+                or is_locked_line(stmt_line)
+            )
 
             # Case A: AugAssign, e.g. user.balance -= amount
-            if isinstance(stmt, ast.AugAssign):
+            if can_mutate and isinstance(stmt, ast.AugAssign):
                 root = _target_root_name(stmt.target)
                 if root in entity_sources:
                     _, q_line, q_end_line, q_db_locked = entity_sources[root]
@@ -1511,7 +1522,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         reported_entities.add((root, q_line, q_end_line))
 
             # Case B: Assign, e.g. user.balance = user.balance - amount or user.status = "active"
-            elif isinstance(stmt, ast.Assign):
+            elif can_mutate and isinstance(stmt, ast.Assign):
                 for target in stmt.targets:
                     if isinstance(target, (ast.Attribute, ast.Subscript)):
                         root = _target_root_name(target)
@@ -1530,7 +1541,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                                     reported_entities.add((root, q_line, q_end_line))
 
             # Case C: Mutating method calls, e.g. user.tags.append(...)
-            elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            elif can_mutate and isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 if isinstance(call.func, ast.Attribute) and call.func.attr in {
                     "append", "extend", "update", "pop", "remove", "setdefault", "clear", "add"
@@ -1542,40 +1553,47 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                             reported_entities.add((root, q_line, q_end_line))
 
             # Case D: Mutating helper calls, e.g. debit_account(user, 50) or await debit_account(user, 50)
-            call_obj: Optional[ast.Call] = None
-            if isinstance(stmt, ast.Expr):
-                expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
-                if isinstance(expr_val, ast.Call):
-                    call_obj = expr_val
-            elif isinstance(stmt, ast.Call):
-                call_obj = stmt
-            elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
-                call_obj = stmt.value
+            if can_mutate:
+                call_obj: Optional[ast.Call] = None
+                if isinstance(stmt, ast.Expr):
+                    expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
+                    if isinstance(expr_val, ast.Call):
+                        call_obj = expr_val
+                elif isinstance(stmt, ast.Call):
+                    call_obj = stmt
+                elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
+                    call_obj = stmt.value
 
-            if call_obj is not None:
-                callee_name = _helper_name(call_obj.func)
-                mut_callee_sum: Optional[FunctionSummary] = None
-                if self.project_graph is not None:
-                    pg_res = self.project_graph.resolve_call(self.filename, call_obj)
-                    if pg_res is not None:
-                        mut_callee_sum = pg_res[0]
-                if mut_callee_sum is None and callee_name in self.function_summaries:
-                    mut_callee_sum = self.function_summaries[callee_name]
+                if call_obj is not None:
+                    callee_name = _helper_name(call_obj.func)
+                    mut_callee_sum: Optional[FunctionSummary] = None
+                    if self.project_graph is not None:
+                        pg_res = self.project_graph.resolve_call(self.filename, call_obj)
+                        if pg_res is not None:
+                            mut_callee_sum = pg_res[0]
+                    if mut_callee_sum is None and callee_name in self.function_summaries:
+                        mut_callee_sum = self.function_summaries[callee_name]
 
-                if mut_callee_sum is not None and not mut_callee_sum.acquires_lock_context:
-                    for arg_idx, arg in enumerate(call_obj.args):
-                        root = _target_root_name(arg)
-                        if root in entity_sources and arg_idx in mut_callee_sum.mutated_param_indices:
-                            _, q_line, q_end_line, q_db_locked = entity_sources[root]
-                            if not q_db_locked or id(stmt) in unlocked:
-                                reported_entities.add((root, q_line, q_end_line))
-                    for kw in call_obj.keywords:
-                        if kw.arg:
-                            root = _target_root_name(kw.value)
-                            if root in entity_sources and kw.arg in mut_callee_sum.mutated_param_names:
+                    if mut_callee_sum is not None and not mut_callee_sum.acquires_lock_context:
+                        for arg_idx, arg in enumerate(call_obj.args):
+                            root = _target_root_name(arg)
+                            if root in entity_sources and arg_idx in mut_callee_sum.mutated_param_indices:
                                 _, q_line, q_end_line, q_db_locked = entity_sources[root]
                                 if not q_db_locked or id(stmt) in unlocked:
                                     reported_entities.add((root, q_line, q_end_line))
+                        for kw in call_obj.keywords:
+                            if kw.arg:
+                                root = _target_root_name(kw.value)
+                                if root in entity_sources and kw.arg in mut_callee_sum.mutated_param_names:
+                                    _, q_line, q_end_line, q_db_locked = entity_sources[root]
+                                    if not q_db_locked or id(stmt) in unlocked:
+                                        reported_entities.add((root, q_line, q_end_line))
+
+            # Record new bindings AFTER evaluating mutations on the same line (preserving RHS order)
+            if isinstance(stmt, ast.Assign):
+                _record_assignment(list(stmt.targets), stmt.value, stmt_line, stmt_end_line)
+            elif isinstance(stmt, (ast.AnnAssign, ast.NamedExpr)) and stmt.value is not None:
+                _record_assignment([stmt.target], stmt.value, stmt_line, stmt_end_line)
 
         # 5. Emit findings with HIGH confidence
         reported_lines: set[int] = set()
