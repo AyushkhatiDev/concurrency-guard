@@ -8,6 +8,7 @@ an intra-procedural forward flow over each function body.
 from __future__ import annotations
 
 import ast
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Union
@@ -69,11 +70,13 @@ def _is_concurrent(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
         return True
     for decorator in node.decorator_list:
         rendered = ast.unparse(decorator).lower()
-        if any(token in rendered for token in (".post", ".put", ".patch", ".delete", ".task", "shared_task")):
+        if any(token in rendered for token in (".post", ".put", ".patch", ".delete", ".task", "shared_task", ".actor", "dramatiq")):
             return True
     return any(
         isinstance(call, ast.Call)
-        and any(token in ast.unparse(call.func).lower() for token in ("thread", "create_task", "gather", "taskgroup", "add_task", "start_soon"))
+        and any(token in ast.unparse(call.func).lower() for token in (
+            "thread", "processpoolexecutor", "create_task", "gather", "taskgroup", "add_task", "start_soon",
+        ))
         for call in ast.walk(node)
     )
 
@@ -141,8 +144,15 @@ class _FunctionFlow:
                 protected = locked or any(_is_lock_context(item.context_expr) for item in statement.items)
                 self._statements(statement.body, protected)
             elif isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                if isinstance(statement, ast.If):
+                    for child in ast.walk(statement.test):
+                        if isinstance(child, ast.NamedExpr) and _has_taint(child.value, self.tainted):
+                            self.tainted.add(child.target.id)
                 self._statements(statement.body, locked)
                 self._statements(statement.orelse, locked)
+            elif sys.version_info >= (3, 10) and isinstance(statement, ast.Match):
+                for case in statement.cases:
+                    self._statements(case.body, locked)
             elif isinstance(statement, ast.Try):
                 self._statements(statement.body, locked)
                 self._statements(statement.orelse, locked)
