@@ -3473,9 +3473,9 @@ def scan_file(
     if cache_manager is not None:
         if hasattr(cache_manager, "set"):
             try:
-                cache_manager.set(file_path, final_findings, dependency_digest=dep_digest)
+                cache_manager.set(file_path, findings, dependency_digest=dep_digest)
             except TypeError:
-                cache_manager.set(file_path, final_findings)
+                cache_manager.set(file_path, findings)
         elif hasattr(cache_manager, "update_cache"):
             from concurrency_guard.cache.manager import finding_to_dict
 
