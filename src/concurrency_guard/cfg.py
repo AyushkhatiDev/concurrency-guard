@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import sys
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional, Union
@@ -132,6 +133,18 @@ def _build_function_cfg(func_node: Function) -> FunctionCFG:
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 names = tuple(ast.unparse(item.context_expr) for item in stmt.items)
                 edge(current, suite(stmt.body, after, ret, exc, brk, cont, ctx + names, depth + 1))
+            elif sys.version_info >= (3, 10) and isinstance(stmt, ast.Match):
+                has_irrefutable = False
+                for case in stmt.cases:
+                    edge(current, child(case.body, after))
+                    if (
+                        case.guard is None
+                        and isinstance(case.pattern, ast.MatchAs)
+                        and case.pattern.pattern is None
+                    ):
+                        has_irrefutable = True
+                if not has_irrefutable:
+                    edge(current, after)
             else:
                 target = {ast.Return: ret, ast.Raise: exc, ast.Break: brk, ast.Continue: cont}
                 edge(current, target.get(type(stmt), after))
