@@ -355,3 +355,92 @@ def test_no_cross_file_flag_isolates_scan(tmp_path: Path) -> None:
     findings = scan_project([wallet_repo, checkout_router], roots=[tmp_path], cross_file=False)
     cg001 = [f for f in findings if f.rule_id == "CG-001"]
     assert len(cg001) == 0
+
+
+def test_class_method_collisions_and_longest_prefix_imports(tmp_path: Path) -> None:
+    """Verify ClassName.method_name isolation, posonlyargs mutation, and ClassDef Pass-3 propagation."""
+    pkg = tmp_path / "app"
+    repo = pkg / "repositories"
+    svc = pkg / "services"
+    repo.mkdir(parents=True)
+    svc.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "__init__.py").write_text("", encoding="utf-8")
+    (svc / "__init__.py").write_text("", encoding="utf-8")
+
+    wallet_py = repo / "wallet.py"
+    wallet_py.write_text(
+        textwrap.dedent("""\
+        from sqlalchemy import select
+
+        class WalletRepo:
+            async def fetch(db, uid):
+                return await db.scalar(select(Wallet).where(Wallet.id == uid))
+
+        class LockedRepo:
+            async def fetch(db, uid):
+                return await db.scalar(select(Wallet).where(Wallet.id == uid).with_for_update())
+
+        def mutate_posonly(wallet, /, amount):
+            wallet.balance -= amount
+        """),
+        encoding="utf-8",
+    )
+
+    billing_py = svc / "billing.py"
+    billing_py.write_text(
+        textwrap.dedent("""\
+        import app.repositories.wallet
+
+        async def charge_service(db, uid, amount):
+            w = await app.repositories.wallet.WalletRepo.fetch(db, uid)
+            app.repositories.wallet.mutate_posonly(w, amount)
+            await db.commit()
+
+        class SafeService:
+            async def run(db, uid, amount):
+                w = await app.repositories.wallet.LockedRepo.fetch(db, uid)
+                w.balance -= amount
+                await db.commit()
+        """),
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    cg001 = [f for f in findings if f.rule_id == "CG-001"]
+    assert any(f.function_name == "charge_service" for f in cg001)
+    assert not any(f.function_name == "run" for f in cg001)
+
+
+def test_call_graph_init_relative_import_and_scope_boundary(tmp_path: Path) -> None:
+    """Verify __init__.py relative imports and nested function lock isolation."""
+    import ast
+
+    from concurrency_guard.scanner.call_graph import analyze_module_functions, build_call_graph
+
+    pkg = tmp_path / "mypkg"
+    pkg.mkdir()
+    sub = pkg / "sub.py"
+    sub.write_text(
+        "shared = []\ndef sink():\n    shared.append(1)\n",
+        encoding="utf-8",
+    )
+    init = pkg / "__init__.py"
+    init.write_text(
+        "from .sub import sink\ndef entry():\n    sink()\n",
+        encoding="utf-8",
+    )
+
+    cg = build_call_graph([init, sub], roots=[tmp_path])
+    assert "mypkg.entry" in cg.callers_of("mypkg.sub.sink")
+
+    code = textwrap.dedent("""\
+    def outer(entity, /):
+        def inner_helper():
+            with fake_lock:
+                pass
+        entity.balance -= 1
+    """)
+    summaries = analyze_module_functions(ast.parse(code))
+    assert summaries["outer"].acquires_lock_context is False
+    assert 0 in summaries["outer"].mutated_param_indices
