@@ -46,18 +46,34 @@ def load_function(file_path: Path, function_name: str) -> tuple[ModuleType, Call
     while (cursor / "__init__.py").is_file():
         package_parts.insert(0, cursor.name)
         cursor = cursor.parent
-    if package_parts and str(cursor) not in sys.path:
-        sys.path.insert(0, str(cursor))
+    added_sys_path = False
+    cursor_str = str(cursor)
+    if package_parts and cursor_str not in sys.path:
+        sys.path.insert(0, cursor_str)
+        added_sys_path = True
     module_id = hashlib.sha256(str(resolved).encode()).hexdigest()[:12]
     qualified = ".".join([*package_parts, resolved.stem]) if package_parts else f"cguard_target_{module_id}"
-    if package_parts:
-        importlib.import_module(".".join(package_parts))
-    spec = importlib.util.spec_from_file_location(qualified, resolved)
-    if spec is None or spec.loader is None:
-        raise ValueError(f"Unable to create an import specification for {file_path}.")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[qualified] = module
-    spec.loader.exec_module(module)
+    try:
+        if package_parts:
+            importlib.import_module(".".join(package_parts))
+        spec = importlib.util.spec_from_file_location(qualified, resolved)
+        if spec is None or spec.loader is None:
+            raise ValueError(f"Unable to create an import specification for {file_path}.")
+        module = importlib.util.module_from_spec(spec)
+        had_previous = qualified in sys.modules
+        previous_mod = sys.modules.get(qualified)
+        sys.modules[qualified] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            if had_previous and previous_mod is not None:
+                sys.modules[qualified] = previous_mod
+            else:
+                sys.modules.pop(qualified, None)
+            raise
+    finally:
+        if added_sys_path and cursor_str in sys.path:
+            sys.path.remove(cursor_str)
     target = getattr(module, function_name, None)
     if target is None or not callable(target):
         raise ValueError(f"Function '{function_name}' was not found in {file_path}.")
