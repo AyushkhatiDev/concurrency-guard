@@ -240,10 +240,27 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
     return files
 
 
-def _normalize_path(p: str) -> str:
+def _normalize_path(p: str, repo_root: Optional[Union[Path, str]] = None) -> str:
     """Normalize file path to POSIX relative representation."""
-    posix = Path(p).as_posix()
-    return posix.lstrip("./")
+    path_obj = Path(p)
+    if repo_root is not None:
+        try:
+            root_resolved = Path(repo_root).resolve()
+            cand = (root_resolved / path_obj).resolve() if not path_obj.is_absolute() else path_obj.resolve()
+            return cand.relative_to(root_resolved).as_posix().lstrip("./")
+        except (ValueError, OSError):
+            pass
+    posix = path_obj.as_posix().replace("\\", "/")
+    while posix.startswith("./"):
+        posix = posix[2:]
+    return posix
+
+
+def _paths_match(norm_key: str, finding_norm: str) -> bool:
+    """Match normalized paths by equality or segment boundary suffix (never bare filename)."""
+    if norm_key == finding_norm:
+        return True
+    return norm_key.endswith(f"/{finding_norm}") or finding_norm.endswith(f"/{norm_key}")
 
 
 def map_finding_to_pr_diff(
@@ -260,17 +277,12 @@ def map_finding_to_pr_diff(
         return None
 
     diff_files = parse_unified_diff(diff_text)
-    finding_norm = _normalize_path(finding.filename)
+    finding_norm = _normalize_path(finding.filename, repo_root=repo_root)
 
     target_diff_file: Optional[DiffFile] = None
     for path_key, df in diff_files.items():
         norm_key = _normalize_path(path_key)
-        if (
-            norm_key == finding_norm
-            or norm_key.endswith(finding_norm)
-            or finding_norm.endswith(norm_key)
-            or Path(finding.filename).name == Path(path_key).name
-        ):
+        if _paths_match(norm_key, finding_norm):
             target_diff_file = df
             break
 
@@ -280,8 +292,10 @@ def map_finding_to_pr_diff(
     target_lineno = finding.lineno
 
     for hunk in target_diff_file.hunks:
+        if hunk.new_count <= 0:
+            continue
         hunk_start = hunk.new_start
-        hunk_end = hunk.new_start + max(hunk.new_count - 1, 0)
+        hunk_end = hunk.new_start + hunk.new_count - 1
 
         # Check if finding line is within this hunk's range
         if hunk_start <= target_lineno <= hunk_end:
