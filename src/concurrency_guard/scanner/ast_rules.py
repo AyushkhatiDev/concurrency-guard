@@ -446,12 +446,23 @@ def _is_commit_call(node: ast.AST) -> bool:
     )
 
 
-def _is_post_route(node: ast.AsyncFunctionDef) -> bool:
-    """Check if function is decorated with @app.post or @router.post."""
+def _is_post_route(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> bool:
+    """Check if function is decorated with @app.post, @router.post, or POST api_route."""
     for dec in node.decorator_list:
         func = dec.func if isinstance(dec, ast.Call) else dec
         if isinstance(func, ast.Attribute) and func.attr == "post":
             return True
+        if isinstance(dec, ast.Call) and isinstance(func, ast.Attribute) and func.attr in {"route", "api_route"}:
+            for kw in dec.keywords:
+                if (
+                    kw.arg == "methods"
+                    and isinstance(kw.value, (ast.List, ast.Tuple, ast.Set))
+                    and any(
+                        isinstance(elt, ast.Constant) and str(elt.value).upper() == "POST"
+                        for elt in kw.value.elts
+                    )
+                ):
+                    return True
     return False
 
 
@@ -471,8 +482,11 @@ def _has_celery_decorator(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) ->
     return any(_is_celery_task(dec) for dec in node.decorator_list)
 
 
-def _has_idempotency_param(node: ast.AsyncFunctionDef) -> bool:
-    """Check if parameter list includes an idempotency_key parameter or header."""
+def _has_idempotency_param(
+    node: Union[ast.FunctionDef, ast.AsyncFunctionDef],
+    local_nodes: Optional[list[ast.AST]] = None,
+) -> bool:
+    """Check if parameter list or request header reads include an idempotency key."""
     all_args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
     for arg in all_args:
         name = arg.arg.lower()
@@ -487,6 +501,15 @@ def _has_idempotency_param(node: ast.AsyncFunctionDef) -> bool:
     for d in all_defaults:
         if "idempotency" in ast.unparse(d).lower():
             return True
+
+    if local_nodes:
+        for child in local_nodes:
+            if (
+                isinstance(child, ast.Constant)
+                and isinstance(child.value, str)
+                and "idempotency" in child.value.lower()
+            ):
+                return True
 
     return False
 
@@ -1575,7 +1598,9 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     )
                 )
 
-    def _check_cg_002(self, node: ast.AsyncFunctionDef, local_nodes: list[ast.AST]) -> None:
+    def _check_cg_002(
+        self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef], local_nodes: list[ast.AST]
+    ) -> None:
         """Rule CG-002: Missing Idempotency Guard on POST Routes."""
         if not _is_post_route(node):
             return
@@ -1590,7 +1615,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         if not has_db_mutation:
             return
 
-        if not _has_idempotency_param(node):
+        if not _has_idempotency_param(node, local_nodes=local_nodes):
             self.findings.append(
                 ASTFinding(
                     rule_id="CG-002",
@@ -2884,6 +2909,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         try:
             local_nodes = list(_walk_local_nodes(node, include_self=False))
             self._check_cg_001(node, local_nodes)
+            self._check_cg_002(node, local_nodes)
             self._check_cg_005(node, local_nodes)
             self._check_cg_016(node, local_nodes)
             self._check_cg_017(node, local_nodes)
