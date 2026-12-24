@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, Optional, TypedDict
+from weakref import WeakKeyDictionary
 
 import httpx
 from sqlalchemy import select
@@ -34,8 +35,17 @@ else:
                     await self._cond.wait()
                 return index
 
-_row_lock = asyncio.Lock()
+_row_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _installed_lock = False
+
+
+def _get_row_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _row_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _row_locks[loop] = lock
+    return lock
 
 
 def enable_for_update_locking() -> None:
@@ -57,15 +67,17 @@ def enable_for_update_locking() -> None:
             getattr(statement, "_for_update_arg", None) is not None
             and not getattr(self, "_holding_for_update_lock", False)
         ):
-            await _row_lock.acquire()
-            setattr(self, "_holding_for_update_lock", True)  # noqa: B010
+            lock = _get_row_lock()
+            await lock.acquire()
+            setattr(self, "_holding_for_update_lock", lock)  # noqa: B010
         return await orig_execute(self, statement, *args, **kwargs)
 
     async def _release(self: AsyncSession) -> None:
-        if getattr(self, "_holding_for_update_lock", False):
-            setattr(self, "_holding_for_update_lock", False)  # noqa: B010
-            if _row_lock.locked():
-                _row_lock.release()
+        held_lock = getattr(self, "_holding_for_update_lock", None)
+        if isinstance(held_lock, asyncio.Lock):
+            setattr(self, "_holding_for_update_lock", None)  # noqa: B010
+            if held_lock.locked():
+                held_lock.release()
 
     async def _hooked_commit(self: AsyncSession, *args: Any, **kwargs: Any) -> Any:
         try:
