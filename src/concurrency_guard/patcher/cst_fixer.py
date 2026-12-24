@@ -782,7 +782,7 @@ class DjangoSelectForUpdateTransformer(cst.CSTTransformer):
         """Rewrite Model.objects.get/filter into a select_for_update manager chain."""
         if not self._active or not self._atomic_depth or not isinstance(original_node.func, cst.Attribute):
             return updated_node
-        if original_node.func.attr.value not in {"get", "filter"}:
+        if original_node.func.attr.value not in {"get", "filter", "first", "last", "aget", "afirst", "alast"}:
             return updated_node
         if self.target_sites is not None:
             start = self.get_metadata(PositionProvider, original_node).start
