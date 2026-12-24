@@ -116,8 +116,9 @@ def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]]
     related = []
     for step in finding.evidence:
         same_file = step.file == finding.filename
-        column = utf16_column(step.line - 1, step.column) if same_file else step.column
-        point = {"line": step.line - 1, "character": column}
+        step_line_idx = max(0, step.line - 1)
+        column = max(0, utf16_column(step_line_idx, step.column) if same_file else step.column)
+        point = {"line": step_line_idx, "character": column}
         location_uri = uri if same_file and uri else Path(step.file).resolve().as_uri()
         related.append({"location": {"uri": location_uri,
                                      "range": {"start": point, "end": point}}, "message": step.message})
@@ -273,8 +274,8 @@ def generate_code_actions(
 
         # Create a full-document TextEdit replacing the entire source
         lines = source_lines(source_code)
-        end_line = len(lines) - 1
-        end_char = len(lines[-1].encode("utf-16-le")) // 2
+        end_line = max(0, len(lines) - 1)
+        end_char = len(lines[-1].encode("utf-16-le")) // 2 if lines else 0
 
         text_edit: dict[str, Any] = {
             "range": {
@@ -373,6 +374,7 @@ class LanguageServer:
         self._documents = DocumentStore()
         self._shutdown_requested = False
         self._initialized = False
+        self._workspace_root: Optional[Path] = None
         self._write_lock = threading.Lock()
         # Cache diagnostics per URI for code action requests
         self._cached_diagnostics: dict[str, list[dict[str, Any]]] = {}
@@ -416,8 +418,9 @@ class LanguageServer:
     def _publish_diagnostics(self, uri: str, source_code: str) -> list[dict[str, Any]]:
         """Run AST scanner on source and publish diagnostics."""
         filepath = _uri_to_filepath(uri)
+        config_start = Path(filepath) if uri.startswith("file://") else (self._workspace_root or Path.cwd())
         try:
-            config = load_cguard_config(start_path=Path(filepath))
+            config = load_cguard_config(start_path=config_start)
         except (OSError, ValueError):
             config = CGuardConfig()
         root_dir = config.config_source.parent if config.config_source else None
@@ -459,6 +462,9 @@ class LanguageServer:
         params: dict[str, Any],
     ) -> None:
         """Handle initialize request."""
+        root_uri = params.get("rootUri") or params.get("rootPath")
+        if isinstance(root_uri, str) and root_uri:
+            self._workspace_root = Path(_uri_to_filepath(root_uri))
         capabilities: dict[str, Any] = {
             "textDocumentSync": {
                 "openClose": True,
