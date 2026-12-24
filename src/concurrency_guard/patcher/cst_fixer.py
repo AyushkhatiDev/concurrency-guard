@@ -97,6 +97,16 @@ def _is_atomic_with(node: Union[ast.With, ast.AsyncWith]) -> bool:
     return False
 
 
+def _is_atomic_decorator(function: ast.AST) -> bool:
+    if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    for dec in function.decorator_list:
+        expr = dec.func if isinstance(dec, ast.Call) else dec
+        if _dotted_name(expr) in {"atomic", "transaction.atomic", "django.db.transaction.atomic"}:
+            return True
+    return False
+
+
 def _finding_is_inside_atomic(function: ast.AST, lineno: int) -> bool:
     return any(
         _is_atomic_with(node)
@@ -243,7 +253,7 @@ def _preflight_targets(source_code: str, rule_id: str, findings: list[ASTFinding
             for n in ast.walk(function)
         ):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Capture loop arguments before deferring dispatch."))
-        elif rule_id == "CG-022" and not _finding_is_inside_atomic(function, lineno):
+        elif rule_id == "CG-022" and not (_finding_is_inside_atomic(function, lineno) or _is_atomic_decorator(function)):
             skipped.append(PatchSkip(rule_id, function_name, lineno, "Premature dispatch outside transaction.atomic() must be manually moved after commit()."))
         else:
             safe.add(function_name)
@@ -881,20 +891,30 @@ class TransactionOnCommitTransformer(cst.CSTTransformer):
         self.target_functions = target_functions
         self._active = False
         self._atomic_depth = 0
+        self._func_decorated_atomic = False
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         self._active = (
             self.target_functions is None
             or node.name.value in self.target_functions
         )
+        self._func_decorated_atomic = False
+        if self._active:
+            for dec in node.decorators:
+                dec_name = _get_module_name(dec.decorator)
+                if dec_name in ("atomic", "transaction.atomic", "django.db.transaction.atomic"):
+                    self._func_decorated_atomic = True
+                    self._atomic_depth += 1
+                    break
         return True
 
     def leave_FunctionDef(
         self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef
     ) -> cst.FunctionDef:
-        if self.target_functions is not None and original_node.name.value in self.target_functions:
+        if self.target_functions is None or original_node.name.value in self.target_functions:
             self._active = False
             self._atomic_depth = 0
+            self._func_decorated_atomic = False
         return updated_node
 
     def visit_With(self, node: cst.With) -> bool:
