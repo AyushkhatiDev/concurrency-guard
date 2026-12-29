@@ -151,6 +151,10 @@ class FileCache:
                 return findings
         except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
             logger.debug("Ignoring invalid cache entry at '%s' (%s).", cache_file, exc)
+            try:
+                cache_file.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         with self._lock:
             self._misses += 1
