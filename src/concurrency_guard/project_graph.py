@@ -132,9 +132,15 @@ def resolve_module_path(
             if matched is not None:
                 return matched
 
-        # Suffix matching fallback against known files
+        # Suffix matching fallback against known files (modules and package __init__.py)
         parts_tuple = tuple(parts[:-1]) + (f"{parts[-1]}.py",)
-        matches = [kf for kf in canonical_known if kf.parts[-len(parts_tuple):] == parts_tuple]
+        pkg_tuple = (*parts, "__init__.py")
+        matches = [
+            kf
+            for kf in canonical_known
+            if kf.parts[-len(parts_tuple):] == parts_tuple
+            or kf.parts[-len(pkg_tuple):] == pkg_tuple
+        ]
         if len(matches) == 1:
             return matches[0]
 
