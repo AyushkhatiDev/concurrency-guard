@@ -50,11 +50,13 @@ class BaselineEntry:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BaselineEntry:
         """Create BaselineEntry from dictionary payload."""
+        raw_func = data.get("function")
+        func_name = str(raw_func).strip() if isinstance(raw_func, str) and raw_func.strip() else "<module>"
         return cls(
             fingerprint=str(data["fingerprint"]),
-            rule_id=str(data["rule_id"]),
+            rule_id=str(data["rule_id"]).strip().upper(),
             file=str(data["file"]),
-            function=str(data.get("function", "<module>")),
+            function=func_name,
             line=int(data.get("line", 1)),
             message=str(data.get("message", "")),
             snippet_hash=str(data["snippet_hash"]) if data.get("snippet_hash") else None,
