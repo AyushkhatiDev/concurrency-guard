@@ -85,7 +85,7 @@ console = Console()
 
 @app.callback(invoke_without_command=True)
 def show_version(
-    version: bool = typer.Option(False, "--version", is_eager=True, help="Show the installed version."),
+    version: bool = typer.Option(False, "--version", "-V", is_eager=True, help="Show the installed version."),
 ) -> None:
     if version:
         typer.echo(f"cguard {__version__}")
