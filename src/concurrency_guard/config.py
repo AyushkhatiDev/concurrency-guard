@@ -255,11 +255,11 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
             raise ValueError(f"{key} must be a list of nonempty strings")
         return values
 
-    select_list = [v.strip().upper() for v in strings("select")]
+    select_list = list(dict.fromkeys(v.strip().upper() for v in strings("select")))
 
-    ignore_list = [v.strip().upper() for v in strings("ignore")]
+    ignore_list = list(dict.fromkeys(v.strip().upper() for v in strings("ignore")))
 
-    exclude_list = strings("exclude")
+    exclude_list = list(dict.fromkeys(strings("exclude")))
 
     confidence = str(raw.get("confidence", "low")).lower()
 
@@ -310,6 +310,9 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     cross_file = raw.get("cross_file", True)
     if not isinstance(cross_file, bool):
         raise ValueError("cross_file must be a boolean")  # noqa: TRY004
+    review_dispatch = raw.get("review_dispatch", False)
+    if not isinstance(review_dispatch, bool):
+        raise ValueError("review_dispatch must be a boolean")  # noqa: TRY004
     baseline = raw.get("baseline")
     if baseline is not None and not (isinstance(baseline, str) and baseline.strip()):
         raise ValueError("baseline must be a nonempty path")
@@ -328,6 +331,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         cache=cache,
         cross_file=cross_file,
         baseline=baseline,
+        review_dispatch=review_dispatch,
         plugins=plugins,
         config_source=file_path,
     )
