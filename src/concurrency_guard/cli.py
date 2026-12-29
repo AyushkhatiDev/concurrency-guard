@@ -1025,10 +1025,12 @@ def gh_review(
     if not diff_text and effective_token and effective_repo and effective_pr:
         try:
             diff_text = fetch_pr_diff(effective_repo, effective_pr, effective_token)
-        except urllib.error.HTTPError:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
             diff_text = ""
 
     candidate_comments: list[ReviewComment] = []
+    source_cache: dict[str, Optional[str]] = {}
+    seen_candidates: list[dict[str, Any]] = []
     for f in all_findings:
         target_path = str(f.filename)
         target_line = f.lineno
@@ -1045,15 +1047,26 @@ def gh_review(
                 target_path = pos.path
                 target_line = pos.line
 
-        body = format_suggestion_comment(f)
-        candidate_comments.append(
-            ReviewComment(
-                path=target_path,
-                line=target_line,
-                body=body,
-                commit_id=commit_sha,
-            )
+        if f.filename not in source_cache:
+            src_path = Path(f.filename)
+            if src_path.is_file():
+                try:
+                    source_cache[f.filename] = src_path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    source_cache[f.filename] = None
+            else:
+                source_cache[f.filename] = None
+
+        body = format_suggestion_comment(f, source_code=source_cache[f.filename])
+        candidate = ReviewComment(
+            path=target_path,
+            line=target_line,
+            body=body,
+            commit_id=commit_sha,
         )
+        if not is_duplicate_comment(candidate, seen_candidates):
+            candidate_comments.append(candidate)
+            seen_candidates.append({"path": candidate.path, "line": candidate.line, "body": candidate.body})
 
     if not candidate_comments:
         console.print(
@@ -1110,6 +1123,7 @@ def gh_review(
 
         try:
             post_pr_review_comment(effective_repo, effective_pr, comment, effective_token)
+            existing.append({"path": comment.path, "line": comment.line, "body": comment.body})
             posted_count += 1
         except urllib.error.HTTPError as err:
             console.print(
