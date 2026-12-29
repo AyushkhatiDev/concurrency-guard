@@ -42,21 +42,23 @@ def test_suppression_preserves_outer_wildcard_on_specific_ignore_end_and_recover
     assert f.should_suppress("CG-001", tmp_path / "broken.py", 2) is True
 
 
-def test_git_filter_restricts_changed_files_to_target_subtree(tmp_path: Path) -> None:
-    """get_changed_python_files(subdir) only returns changed Python files inside subdir."""
+def test_git_filter_excludes_symlinks_and_works_from_subdirectory(tmp_path: Path) -> None:
+    """get_changed_python_files finds changed repo Python files from a subdir while skipping symlinks."""
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True, capture_output=True)
 
     backend = tmp_path / "backend"
-    frontend = tmp_path / "frontend"
+    sub = tmp_path / "sub"
     backend.mkdir()
-    frontend.mkdir()
-    (backend / "api.py").write_text("x = 1\n", encoding="utf-8")
-    (frontend / "worker.py").write_text("y = 2\n", encoding="utf-8")
+    sub.mkdir()
+    api_py = backend / "api.py"
+    api_py.write_text("x = 1\n", encoding="utf-8")
+    link_py = tmp_path / "alias.py"
+    link_py.symlink_to(api_py)
 
-    changed_backend = get_changed_python_files(backend)
-    assert changed_backend == {(backend / "api.py").resolve()}
+    changed = get_changed_python_files(sub)
+    assert changed == {api_py.resolve()}
 
 
 def test_call_graph_ignores_beyond_root_relative_imports_and_mixed_paths(tmp_path: Path) -> None:

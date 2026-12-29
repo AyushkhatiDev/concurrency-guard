@@ -14,8 +14,7 @@ def get_changed_python_files(
 ) -> set[Path]:
     """Return set of modified/added Python files using git."""
     changed: set[Path] = set()
-    resolved_scope = repo_root.resolve()
-    directory = resolved_scope if resolved_scope.is_dir() else resolved_scope.parent
+    directory = repo_root.resolve() if repo_root.is_dir() else repo_root.parent.resolve()
 
 
     def run_git(*args: str) -> bytes | None:
@@ -52,8 +51,5 @@ def get_changed_python_files(
             if name.endswith(b".py"):
                 path = git_root / os.fsdecode(name)
                 if not path.is_symlink() and path.is_file():
-                    resolved_file = path.resolve()
-                    if resolved_scope.is_dir() and not resolved_file.is_relative_to(resolved_scope):
-                        continue
-                    changed.add(resolved_file)
+                    changed.add(path.resolve())
     return changed
