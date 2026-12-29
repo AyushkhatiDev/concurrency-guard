@@ -102,10 +102,16 @@ def leading_control(stmt: ast.For) -> ast.If | None:
     guard = candidate
     test = guard.test
     if (guard.orelse or len(guard.body) != 1 or not isinstance(guard.body[0], (ast.Break, ast.Continue))
-            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS
-            or integer(test.comparators[0]) is None):
+            or not isinstance(test, ast.Compare) or len(test.ops) != 1 or type(test.ops[0]) not in COMPARISONS):
         return None
-    index = test.left
+    left, right = test.left, test.comparators[0]
+    index: ast.expr = left
+    if integer(left) is not None and not isinstance(right, ast.Constant):
+        index, right = right, left
+    elif integer(right) is None:
+        return None
+    if integer(right) is None:
+        return None
     if isinstance(index, ast.BinOp) and isinstance(index.op, ast.Mod) and integer(index.right):
         index = index.left
     if not isinstance(index, ast.Name) or index.id != stmt.target.id:
