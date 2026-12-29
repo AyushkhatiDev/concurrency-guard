@@ -620,6 +620,7 @@ def run_pr_review(
     skipped_count = 0
     comments_payload: list[dict[str, Any]] = []
     source_cache: dict[str, Optional[str]] = {}
+    parsed_diff = parse_unified_diff(diff_text) if diff_text.strip() else {}
 
     for finding in findings:
         pos = map_finding_to_pr_diff(finding, diff_text)
@@ -637,12 +638,33 @@ def run_pr_review(
             else:
                 source_cache[finding.filename] = None
 
-        body = format_suggestion_comment(finding, source_code=source_cache[finding.filename])
+        source_text = source_cache[finding.filename]
+        start_line: Optional[int] = None
+        comment_line = pos.line
+        rep: Optional[str] = None
+        if source_text is not None:
+            rep, best_start, best_end = _extract_cst_replacement(source_text, finding.rule_id, finding.lineno)
+            if (
+                rep is not None
+                and best_start is not None
+                and best_end is not None
+                and best_start < best_end
+            ):
+                diff_file = parsed_diff.get(pos.path)
+                if diff_file is not None:
+                    for hunk in diff_file.hunks:
+                        if hunk.new_start <= best_start <= best_end <= hunk.new_start + max(1, hunk.new_count) - 1:
+                            start_line = best_start
+                            comment_line = best_end
+                            break
+
+        body = format_suggestion_comment(finding, source_code=source_text, replacement_code=rep)
         comment = ReviewComment(
             path=pos.path,
-            line=pos.line,
+            line=comment_line,
             body=body,
             commit_id=commit_id,
+            start_line=start_line,
         )
 
         if is_duplicate_comment(comment, existing_comments):
