@@ -386,11 +386,12 @@ def format_suggestion_comment(
     marker = f"<!-- cguard:finding:{finding.rule_id}:{finding.lineno} -->"
 
     if patch_snip:
+        body_code = patch_snip.strip("\r\n")
         comment_body = (
             f"⚠️ **ConcurrencyGuard Security Alert (`{finding.rule_id}`)**: {explanation}\n\n"
             f"```suggestion\n"
             f"# Applied ConcurrencyGuard automated LibCST patch:\n"
-            f"{patch_snip.strip()}\n"
+            f"{body_code}\n"
             f"```\n\n"
             f"{marker}"
         )
@@ -567,6 +568,9 @@ def is_duplicate_comment(comment: ReviewComment, existing_comments: list[dict[st
         if existing_line is None:
             existing_line = existing.get("original_line")
         if existing_line != comment.line:
+            continue
+        existing_side = existing.get("side")
+        if isinstance(existing_side, str) and existing_side != comment.side:
             continue
 
         existing_body = existing.get("body", "")
