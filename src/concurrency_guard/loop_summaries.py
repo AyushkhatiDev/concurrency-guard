@@ -125,7 +125,14 @@ def nested(stmt: ast.For, span: range, values: Bindings, names: dict[str, str]) 
     fixed = static_range(call, names)
     slope, offset = 0, 0
     if fixed is None:
-        terms = affine(call.args[0], i) if len(call.args) == 1 else None
+        bound_expr = (
+            call.args[0]
+            if len(call.args) == 1
+            else call.args[1]
+            if len(call.args) == 2 and integer(call.args[0]) == 0
+            else None
+        )
+        terms = affine(bound_expr, i) if bound_expr is not None else None
         if terms is None:
             return None
         slope, offset = terms
