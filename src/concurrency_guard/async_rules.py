@@ -476,6 +476,114 @@ def _shared_sessions(
                 if scheduled is not None:
                     record(groups[group_name], node, scheduled)
                 check_escape(node, groups[group_name], group_name)
+        if hasattr(ast, "Match") and isinstance(node, ast.Match) or isinstance(node, ast.Try) or (
+            hasattr(ast, "TryStar") and isinstance(node, ast.TryStar)
+        ):
+            def snapshot_state() -> tuple[
+                dict[str, tuple[str, ast.AST]],
+                dict[str, ast.AsyncWith],
+                dict[str, ast.Call],
+                dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]],
+            ]:
+                return bindings.copy(), groups.copy(), handles.copy(), history.copy()
+
+            def restore_state(
+                snap: tuple[
+                    dict[str, tuple[str, ast.AST]],
+                    dict[str, ast.AsyncWith],
+                    dict[str, ast.Call],
+                    dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]],
+                ],
+            ) -> None:
+                b_snap, g_snap, h_snap, hist_snap = snap
+                bindings.clear()
+                bindings.update(b_snap)
+                groups.clear()
+                groups.update(g_snap)
+                handles.clear()
+                handles.update(h_snap)
+                history.clear()
+                history.update(hist_snap)
+
+            def join_branches(
+                branches: list[
+                    tuple[
+                        dict[str, tuple[str, ast.AST]],
+                        dict[str, ast.AsyncWith],
+                        dict[str, ast.Call],
+                        dict[tuple[ast.AST, ast.AST], list[tuple[ast.AST, dict[ast.If, bool]]]],
+                    ]
+                ],
+            ) -> None:
+                restore_state(branches[0])
+                for other_b, other_g, other_h, other_hist in branches[1:]:
+                    for name in [n for n in list(groups) if groups[n] is not other_g.get(n)]:
+                        del groups[name]
+                    for name in [n for n in list(handles) if handles[n] is not other_h.get(n)]:
+                        del handles[name]
+                    for name in list(bindings):
+                        if bindings[name] != other_b.get(name):
+                            bindings[name] = ("unknown", node)
+                    for name in other_b.keys() - bindings.keys():
+                        bindings[name] = ("unknown", node)
+                    merge_history(other_hist)
+
+            initial_snap = snapshot_state()
+            if hasattr(ast, "Match") and isinstance(node, ast.Match):
+                walk(node.subject)
+                initial_snap = snapshot_state()
+                case_states = []
+                for case in node.cases:
+                    restore_state(initial_snap)
+                    for pat in ast.walk(case.pattern):
+                        capture = getattr(pat, "name", None) or getattr(pat, "rest", None)
+                        if isinstance(capture, str):
+                            bindings.pop(capture, None)
+                            handles.pop(capture, None)
+                            groups.pop(capture, None)
+                    if case.guard:
+                        walk(case.guard)
+                    if walk_block(case.body):
+                        case_states.append(snapshot_state())
+                last_case = node.cases[-1] if node.cases else None
+                exhaustive = (
+                    last_case is not None
+                    and last_case.guard is None
+                    and isinstance(last_case.pattern, ast.MatchAs)
+                    and last_case.pattern.pattern is None
+                )
+                if not exhaustive:
+                    case_states.append(initial_snap)
+                if not case_states:
+                    return False
+                join_branches(case_states)
+                return True
+
+            assert isinstance(node, ast.Try) or (hasattr(ast, "TryStar") and isinstance(node, ast.TryStar))
+            try_falls_through = walk_block(node.body)
+            post_try_snap = snapshot_state()
+            branch_states = []
+            if try_falls_through and walk_block(node.orelse):
+                branch_states.append(snapshot_state())
+            for handler in node.handlers:
+                restore_state(initial_snap)
+                if handler.name:
+                    bindings.pop(handler.name, None)
+                    handles.pop(handler.name, None)
+                    groups.pop(handler.name, None)
+                if handler.type is not None:
+                    walk(handler.type)
+                if walk_block(handler.body):
+                    branch_states.append(snapshot_state())
+            if not branch_states:
+                restore_state(post_try_snap)
+                if node.finalbody:
+                    walk_block(node.finalbody)
+                return False
+            join_branches(branch_states)
+            if node.finalbody:
+                return walk_block(node.finalbody)
+            return True
         loop_history = history.copy() if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) else None
         for field, value in ast.iter_fields(node):
             if field == "body" and isinstance(node, (ast.For, ast.AsyncFor)):
