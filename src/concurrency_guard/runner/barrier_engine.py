@@ -241,6 +241,7 @@ async def _run_dynamic_single_target(
     base_metadata: Any,
     id_field_name: str,
     id_value: int,
+    http_method: str = "POST",
 ) -> DynamicBarrierResult:
     """Run a barrier stress test against a single dynamically discovered target."""
     enable_for_update_locking()
@@ -270,9 +271,10 @@ async def _run_dynamic_single_target(
 
         async def worker(i: int) -> bool:
             await barrier.wait()
-            req_headers: dict[str, str] = {"Idempotency-Key": f"dyn-barrier-{i}"}
+            req_headers: dict[str, str] = {"Idempotency-Key": f"barrier-{i}"}
             try:
-                resp = await client.post(
+                resp = await client.request(
+                    http_method.upper(),
                     endpoint_path,
                     json=payload,
                     headers=req_headers,
@@ -381,9 +383,13 @@ async def run_dynamic_barrier_verification(
     if spec is None or spec.loader is None:
         return []
 
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
+    try:
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(module_name, None)
+        raise
 
     source_code = file_path.read_text(encoding="utf-8")
     targets = discover_fastapi_targets(module, source_code, target_function=function_name)
@@ -427,6 +433,7 @@ async def run_dynamic_barrier_verification(
             base_metadata=base_meta,
             id_field_name=id_field_name,
             id_value=payload.get(id_field_name, payload.get("user_id", 1)),
+            http_method=target.method,
         )
         results.append(result)
 
