@@ -585,7 +585,9 @@ def normalize_sarif_uri(filename: str, workspace_root: Optional[Union[Path, str]
             pass
 
     # Clean up redundant ./ or slashes
-    posix_str = path_obj.as_posix().removeprefix("./")
+    posix_str = path_obj.as_posix()
+    while posix_str.startswith("./"):
+        posix_str = posix_str[2:]
     return posix_str.lstrip("/") if path_obj.is_absolute() else posix_str
 
 
@@ -746,13 +748,14 @@ def findings_to_sarif(
 
         results.append(result_obj)
 
-    # Sort results deterministically by (ruleId, uri, startLine, startColumn)
+    # Sort results deterministically by (ruleId, uri, startLine, startColumn, message)
     results.sort(
         key=lambda r: (
             r["ruleId"],
             r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
             r["locations"][0]["physicalLocation"]["region"]["startLine"],
             r["locations"][0]["physicalLocation"]["region"]["startColumn"],
+            r["message"]["text"],
         )
     )
 
