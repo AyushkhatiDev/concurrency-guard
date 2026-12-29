@@ -36,7 +36,7 @@ from concurrency_guard.cache.manager import (
 from concurrency_guard.config import CGuardConfig, load_cguard_config
 from concurrency_guard.diff_scope import changed_python_paths, impacted_python_paths
 from concurrency_guard.engine import ParsedModule, parse_modules_parallel
-from concurrency_guard.explain import explain_rule
+from concurrency_guard.explain import explain_rule, list_supported_rules
 from concurrency_guard.gh_review import (
     ReviewComment,
     detect_github_environment,
@@ -128,10 +128,26 @@ def _configured_rules(path: Path, config: CGuardConfig, override: Optional[Path]
 
 
 @app.command()
-def explain(rule_id: str) -> None:
+def explain(
+    rule_id: Optional[str] = typer.Argument(
+        None,
+        help="Built-in rule ID to inspect (e.g. CG-001).",
+    ),
+    list_rules: bool = typer.Option(
+        False,
+        "--list",
+        help="List all supported built-in rule IDs.",
+    ),
+) -> None:
     """Show the impact, examples and fix availability for a built-in rule."""
+    if list_rules or rule_id is None:
+        if not list_rules and rule_id is None:
+            raise typer.BadParameter("Provide a rule ID or pass --list")
+        for built_in_id in list_supported_rules():
+            typer.echo(built_in_id)
+        return
     try:
-        reference = explain_rule(rule_id.upper())
+        reference = explain_rule(rule_id)
     except KeyError as exc:
         raise typer.BadParameter(f"Unknown built-in rule {rule_id}") from exc
     typer.echo(reference)
