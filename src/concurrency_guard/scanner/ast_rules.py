@@ -2930,7 +2930,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for assignment in local_nodes:
             if isinstance(assignment, ast.Assign) and isinstance(assignment.value, ast.Call):
                 factory = _expr_name(assignment.value.func).lower().split(".")
-                if any(part in {"redis", "strictredis"} for part in factory):
+                if any(part in {"redis", "strictredis", "aioredis", "asyncredis"} for part in factory):
                     redis_receivers.update(_expr_name(t) for t in assignment.targets)
 
         def _redis_receiver(call: ast.Call) -> str:
@@ -2938,7 +2938,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 return ""
             base = _expr_name(call.func.value)
             tokens = base.lower().replace("_", ".").split(".")
-            return base if "redis" in tokens or base in redis_receivers else ""
+            return base if any(tok in {"redis", "aioredis", "asyncredis"} for tok in tokens) or base in redis_receivers else ""
 
         def _is_redis_get(call: ast.Call) -> bool:
             return (
