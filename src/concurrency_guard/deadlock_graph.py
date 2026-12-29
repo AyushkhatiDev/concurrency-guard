@@ -94,11 +94,18 @@ def project_deadlocks(
     for file, tree in modules:
         imports = graph.imports_by_file.get(file, {})
         declared = {
-            t.id
-            for stmt in tree.body
-            if isinstance(stmt, ast.Assign)
-            for t in stmt.targets
-            if isinstance(t, ast.Name)
+            *(
+                t.id
+                for stmt in tree.body
+                if isinstance(stmt, ast.Assign)
+                for t in stmt.targets
+                if isinstance(t, ast.Name)
+            ),
+            *(
+                stmt.target.id
+                for stmt in tree.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            ),
         }
 
         def identity(
