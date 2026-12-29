@@ -35,11 +35,11 @@ runs:
     - name: Run ConcurrencyGuard Scan
       shell: bash
       run: |
-        cguard scan ${{ inputs.path }}
+        cguard scan "${{ inputs.path }}"
 
     - name: Run ConcurrencyGuard Report
       if: ${{ inputs.report-file != '' }}
       shell: bash
       run: |
-        cguard report ${{ inputs.report-file }} --format markdown --output ${{ inputs.output }} || true
+        cguard report "${{ inputs.report-file }}" --format markdown --output "${{ inputs.output }}" || true
 
