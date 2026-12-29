@@ -2157,6 +2157,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         connection pool errors and concurrent session use.
         """
         session_var_names = {"db", "session", "db_session", "async_session"}
+        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+            if arg.annotation:
+                ann = ast.unparse(arg.annotation).lower()
+                if "session" in ann and "maker" not in ann and "factory" not in ann:
+                    session_var_names.add(arg.arg.lower())
         bg_task_vars: set[str] = set()
         for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
             if arg.annotation and "backgroundtasks" in ast.unparse(arg.annotation).lower():
