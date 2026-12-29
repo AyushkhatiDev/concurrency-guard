@@ -77,6 +77,8 @@ def cardinality(expr: ast.expr, names: dict[str, str], depth: int = 0) -> int | 
     span = static_range(expr, names)
     if span is not None:
         return 0 if span == range(0) else (span[-1] - span[0]) // span.step + 1
+    if isinstance(expr, ast.Call) and empty_adapter(expr, names):
+        return 0
     return None
 
 
@@ -161,6 +163,10 @@ def empty_builtin(expr: ast.expr, names: dict[str, str]) -> bool:
     if (name == "zip" and len(expr.keywords) == 1 and expr.keywords[0].arg == "strict"
             and isinstance(expr.keywords[0].value, ast.Constant) and type(expr.keywords[0].value.value) is bool):
         return not expr.args or any(cardinality(a, names) == 0 for a in expr.args)
+    if (name == "sorted" and len(expr.args) == 1 and len(expr.keywords) == 1
+            and expr.keywords[0].arg == "reverse" and isinstance(expr.keywords[0].value, ast.Constant)
+            and type(expr.keywords[0].value.value) is bool):
+        return cardinality(expr.args[0], names) == 0
     if expr.keywords and not (
         name == "enumerate" and len(expr.args) == len(expr.keywords) == 1
         and expr.keywords[0].arg == "start" and integer(expr.keywords[0].value) is not None
