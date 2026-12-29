@@ -387,54 +387,53 @@ async def run_dynamic_barrier_verification(
         module = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module
         spec.loader.exec_module(module)
-    except Exception:
+
+        source_code = file_path.read_text(encoding="utf-8")
+        targets = discover_fastapi_targets(module, source_code, target_function=function_name)
+
+        results: list[DynamicBarrierResult] = []
+
+        for target in targets:
+            if target.mutated_attribute is None:
+                continue
+
+            payload = synthesize_request_payload(target.pydantic_model, initial_quota=initial_quota)
+
+            model_info = _find_sqlalchemy_model_for_field(module, target.mutated_attribute)
+            if model_info is None:
+                continue
+
+            model_class, id_field_name, db_engine, session_factory, base_meta = model_info
+
+            # Find the FastAPI app for ASGI transport
+            target_app: Any = None
+            for attr_name in dir(module):
+                obj = getattr(module, attr_name, None)
+                if obj is not None and type(obj).__name__ == "FastAPI":
+                    target_app = obj
+                    break
+
+            if target_app is None:
+                continue
+
+            result = await _run_dynamic_single_target(
+                target_app=target_app,
+                endpoint_path=target.path,
+                function_name=target.function_name,
+                mutated_field=target.mutated_attribute,
+                payload=payload,
+                workers=workers,
+                initial_quota=initial_quota,
+                engine=db_engine,
+                session_factory=session_factory,
+                model_class=model_class,
+                base_metadata=base_meta,
+                id_field_name=id_field_name,
+                id_value=payload.get(id_field_name, payload.get("user_id", 1)),
+                http_method=target.method,
+            )
+            results.append(result)
+
+        return results
+    finally:
         sys.modules.pop(module_name, None)
-        raise
-
-    source_code = file_path.read_text(encoding="utf-8")
-    targets = discover_fastapi_targets(module, source_code, target_function=function_name)
-
-    results: list[DynamicBarrierResult] = []
-
-    for target in targets:
-        if target.mutated_attribute is None:
-            continue
-
-        payload = synthesize_request_payload(target.pydantic_model, initial_quota=initial_quota)
-
-        model_info = _find_sqlalchemy_model_for_field(module, target.mutated_attribute)
-        if model_info is None:
-            continue
-
-        model_class, id_field_name, db_engine, session_factory, base_meta = model_info
-
-        # Find the FastAPI app for ASGI transport
-        target_app: Any = None
-        for attr_name in dir(module):
-            obj = getattr(module, attr_name, None)
-            if obj is not None and type(obj).__name__ == "FastAPI":
-                target_app = obj
-                break
-
-        if target_app is None:
-            continue
-
-        result = await _run_dynamic_single_target(
-            target_app=target_app,
-            endpoint_path=target.path,
-            function_name=target.function_name,
-            mutated_field=target.mutated_attribute,
-            payload=payload,
-            workers=workers,
-            initial_quota=initial_quota,
-            engine=db_engine,
-            session_factory=session_factory,
-            model_class=model_class,
-            base_metadata=base_meta,
-            id_field_name=id_field_name,
-            id_value=payload.get(id_field_name, payload.get("user_id", 1)),
-            http_method=target.method,
-        )
-        results.append(result)
-
-    return results
