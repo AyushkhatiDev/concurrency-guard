@@ -222,6 +222,40 @@ class Analysis:
         for item in self.examples.get("locals", []):
             self.local_sites[item["line"], item["name"], item.get("column")] = self.samples(item["values"])
 
+    def _literal_items(self, annotation: ast.expr) -> list[ast.expr] | None:
+        """Extract Literal item expressions from Literal, Annotated[Literal, ...], or Optional/Union."""
+        if (isinstance(annotation, ast.Subscript)
+                and qualified(annotation.value, self.names) in {"typing.Annotated", "typing_extensions.Annotated"}):
+            inner = annotation.slice.elts[0] if isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts else annotation.slice
+            return self._literal_items(inner)
+        if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+            left = self._literal_items(annotation.left)
+            right = self._literal_items(annotation.right)
+            if left is not None and right is not None:
+                combined = [*left, *right]
+                return combined if len(combined) <= MAX_VALUES else None
+            return None
+        if isinstance(annotation, ast.Constant) and annotation.value is None:
+            return [annotation]
+        if isinstance(annotation, ast.Subscript):
+            target = qualified(annotation.value, self.names)
+            if target in {"typing.Literal", "typing_extensions.Literal"}:
+                items = list(annotation.slice.elts) if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+                return items if len(items) <= MAX_VALUES else None
+            if target in {"typing.Optional", "typing_extensions.Optional"}:
+                inner_items = self._literal_items(annotation.slice)
+                if inner_items is not None and len(inner_items) < MAX_VALUES:
+                    return [*inner_items, ast.Constant(value=None)]
+            if target in {"typing.Union", "typing_extensions.Union"} and isinstance(annotation.slice, ast.Tuple):
+                collected: list[ast.expr] = []
+                for elem in annotation.slice.elts:
+                    part = self._literal_items(elem)
+                    if part is None:
+                        return None
+                    collected.extend(part)
+                return collected if len(collected) <= MAX_VALUES else None
+        return None
+
     def seed(self) -> State:
         state = State()
         args = self.function.args
@@ -229,12 +263,10 @@ class Analysis:
             samples = self.examples.get("parameters", {}).get(arg.arg)
             if samples:
                 state.values[arg.arg] = self.samples(samples)
-            elif self.review and isinstance(arg.annotation, ast.Subscript):
-                annotation = arg.annotation
-                if qualified(annotation.value, self.names) in {"typing.Literal", "typing_extensions.Literal"}:
-                    items = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
-                    if len(items) <= MAX_VALUES:
-                        state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
+            elif self.review and arg.annotation is not None:
+                items = self._literal_items(arg.annotation)
+                if items is not None:
+                    state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
         return state
 
     @staticmethod
