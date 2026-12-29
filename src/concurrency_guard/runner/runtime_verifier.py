@@ -97,20 +97,21 @@ def _synthesize_arguments(target: Callable[..., Any], state: dict[str, Any]) -> 
         if parameter.default is not inspect.Parameter.empty:
             continue
         lower = parameter.name.lower()
+        ann = parameter.annotation
         if any(token in lower for token in ("state", "dict", "cache", "mapping", "data", "store")):
             value: Any = state
-        elif "key" in lower or "name" in lower or parameter.annotation is str:
+        elif "key" in lower or "name" in lower or ann in (str, "str"):
             value = "count"
         elif (
             any(token in lower for token in ("amount", "value", "increment", "delta", "count"))
             or lower == "id"
             or lower.endswith("_id")
-            or parameter.annotation is int
+            or ann in (int, "int")
         ):
             value = 1
-        elif parameter.annotation is float:
+        elif ann in (float, "float"):
             value = 1.0
-        elif parameter.annotation is bool:
+        elif ann in (bool, "bool"):
             value = True
         else:
             value = SimpleNamespace()
