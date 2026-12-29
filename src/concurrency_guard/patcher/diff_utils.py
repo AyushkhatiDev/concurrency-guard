@@ -35,11 +35,12 @@ def generate_unified_diff(
     """Generate standard unified diff between original and patched code in memory."""
     file_str = str(filepath)
     try:
-        p = Path(file_str)
+        p = Path(file_str).resolve()
+        cwd = Path.cwd().resolve()
         try:
-            rel_str = str(p.relative_to(Path.cwd()))
+            rel_str = str(p.relative_to(cwd))
         except ValueError:
-            rel_str = str(p).lstrip("/")
+            rel_str = file_str.lstrip("/")
     except (ValueError, TypeError, OSError):
         rel_str = file_str.lstrip("/")
 
