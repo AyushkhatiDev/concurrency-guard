@@ -288,12 +288,15 @@ class Analysis:
         if self.review and isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
             for cls in self.module.body:
                 if (isinstance(cls, ast.ClassDef) and cls.name == expr.value.id
-                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum"} for base in cls.bases)):
+                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum", "enum.IntEnum"} for base in cls.bases)):
                     for item in cls.body:
                         if (isinstance(item, ast.Assign) and len(item.targets) == 1
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
-                                and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
-                            return frozenset({PREFIX + item.value.value})
+                                and isinstance(item.value, ast.Constant)):
+                            if isinstance(item.value.value, str):
+                                return frozenset({PREFIX + item.value.value})
+                            if type(item.value.value) is int:
+                                return frozenset({f"scalar:{item.value.value}"})
         if isinstance(expr, (ast.BinOp, ast.UnaryOp)) and (computed := number(expr, state.values)) is not None:
             return self.samples([computed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
@@ -386,7 +389,7 @@ class Analysis:
                 return frozenset(PREFIX + trim_side(raw[len(PREFIX):], chars) if raw.startswith(PREFIX) else ""
                                  for raw in self.resolve(expr.func.value, state))
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
-                    and expr.func.attr in {"lower", "casefold"}):
+                    and expr.func.attr in {"lower", "upper", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
                 for raw_text in inputs:
@@ -396,6 +399,8 @@ class Analysis:
                     source_text = raw_text[len(PREFIX):]
                     if expr.func.attr == "lower":
                         cleaned = source_text.lower()
+                    elif expr.func.attr == "upper":
+                        cleaned = source_text.upper()
                     else:
                         cleaned = source_text.casefold()
                     normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
