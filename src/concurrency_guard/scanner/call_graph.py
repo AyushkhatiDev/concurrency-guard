@@ -266,11 +266,18 @@ def _is_ast_query_call(node: ast.AST) -> bool:
 
 
 def _has_ast_query_lock(node: ast.AST) -> bool:
-    """Check if AST node contains .with_for_update() or .select_for_update()."""
-    return any(
-        isinstance(c, ast.Attribute) and c.attr in ("with_for_update", "select_for_update")
-        for c in ast.walk(node)
-    )
+    """Check if AST node uses .with_for_update(), .select_for_update(), or with_for_update=True."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Attribute) and child.attr in ("with_for_update", "select_for_update"):
+            return True
+        if (
+            isinstance(child, ast.keyword)
+            and child.arg == "with_for_update"
+            and isinstance(child.value, ast.Constant)
+            and bool(child.value.value)
+        ):
+            return True
+    return False
 
 
 def _is_ast_commit_call(node: ast.AST) -> bool:
