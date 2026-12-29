@@ -97,13 +97,24 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
             narrow(part, state, truth)
         return
     if isinstance(test, ast.BoolOp):
-        # A disjunction of impossible alternatives cannot be taken.
+        # Union facts across every reachable disjunct instead of keeping unconstrained state.
+        branches: list[State] = []
         for part in test.values:
             branch = state.copy()
             narrow(part, branch, truth)
             if branch.reachable:
-                return
-        state.reachable = False
+                branches.append(branch)
+        if not branches:
+            state.reachable = False
+            return
+        combined = branches[0]
+        for other in branches[1:]:
+            combined = merge(combined, other)
+        state.values = combined.values
+        state.excluded = combined.excluded
+        state.tables = combined.tables
+        state.escaped = combined.escaped
+        state.reachable = combined.reachable
         return
     if (isinstance(test, ast.Compare) and 1 < len(test.ops) <= 8
             and all(isinstance(n, ast.Name) or number(n, state.values) is not None for n in [test.left, *test.comparators])):
