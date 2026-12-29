@@ -8,6 +8,7 @@ static AST findings and scanned files.
 from __future__ import annotations
 
 import html
+import shlex
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -384,8 +385,8 @@ def render_html_report(
             f"  <div class='fix-title'>Remediation Guidance</div>"
             f"  <div class='fix-desc'>{clean_hint}</div>"
             + (
-                f"  <div class='fix-command'><code>cguard fix {clean_file} --write</code></div>"
-                if fixable
+                f"  <div class='fix-command'><code>cguard fix {html.escape(shlex.quote(str(f.filename)))} --write</code></div>"
+                if fixable and str(f.filename) != "<memory>"
                 else ""
             )
             + "</div>"
