@@ -94,7 +94,9 @@ def _module_aliases(tree: ast.Module, module: str, *, is_package: bool = False) 
             base = statement.module or ""
             if statement.level:
                 parent_parts = package.split(".") if package else []
-                base = ".".join(parent_parts[: max(0, len(parent_parts) - statement.level + 1)] + ([base] if base else []))
+                if statement.level - 1 > len(parent_parts):
+                    continue
+                base = ".".join(parent_parts[: len(parent_parts) - statement.level + 1] + ([base] if base else []))
             for imported in statement.names:
                 if imported.name != "*":
                     aliases[imported.asname or imported.name] = f"{base}.{imported.name}".strip(".")
@@ -137,7 +139,14 @@ def build_call_graph(files: list[Path], roots: Optional[list[Path]] = None,
     Calls that resolve to third-party packages are intentionally omitted. A
     malformed source file is skipped just like the regular scanner.
     """
-    roots = roots or [Path(os.path.commonpath([str(path.parent) for path in files]))] if files else []
+    if roots is None:
+        if not files:
+            roots = []
+        else:
+            try:
+                roots = [Path(os.path.commonpath([str(path.resolve().parent) for path in files]))]
+            except ValueError:
+                roots = [files[0].resolve().parent]
     resolved_trees = {p.resolve(): t for p, t in trees.items()} if trees is not None else None
     parsed: list[tuple[Path, str, ast.Module]] = []
     for path in files:
