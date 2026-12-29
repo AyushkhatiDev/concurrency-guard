@@ -43,12 +43,9 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         text = _fold(node.func.value, names, depth + 1)
         if text is None:
             return None
-        if not node.args and node.func.attr == "lower":
-            normalized = text.lower()
-            return normalized if len(normalized) <= MAX_KEY else None
-        if not node.args and node.func.attr == "strip":
-            normalized = text.strip()
-            return normalized if len(normalized) <= MAX_KEY else None
+        if not node.args and node.func.attr in {"lower", "upper", "strip", "capitalize", "swapcase"}:
+            normalized = getattr(text, node.func.attr)()
+            return normalized if isinstance(normalized, str) and len(normalized) <= MAX_KEY else None
         if node.func.attr in {"removeprefix", "removesuffix"} and len(node.args) == 1:
             fragment = _fold(node.args[0], names, depth + 1)
             if fragment is not None:
