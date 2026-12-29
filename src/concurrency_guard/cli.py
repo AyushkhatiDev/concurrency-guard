@@ -1537,7 +1537,9 @@ def report(
     # Legacy PR Markdown layout
     if file_path.is_file() and output is not None and str(output).endswith("pr_report.md") and format != "markdown":
         source_code, _ = read_patch_source(file_path)
-        findings = scan_file(file_path)
+        pr_suppressions = SuppressionFilter()
+        pr_suppressions.parse_source(source_code, filepath=file_path)
+        findings = pr_suppressions.filter_findings(scan_file(file_path), file_path=file_path)
 
         patched_code = apply_all_fixes(source_code)
         markdown_report = generate_github_pr_markdown(
