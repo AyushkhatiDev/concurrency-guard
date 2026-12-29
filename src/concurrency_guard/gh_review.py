@@ -423,8 +423,18 @@ def detect_github_environment() -> dict[str, Optional[str]]:
         if event_path and Path(event_path).is_file():
             try:
                 event_data = json.loads(Path(event_path).read_text(encoding="utf-8"))
-                if "pull_request" in event_data and "number" in event_data["pull_request"]:
-                    pr_num_str = str(event_data["pull_request"]["number"])
+                if isinstance(event_data, dict):
+                    pr_obj = event_data.get("pull_request")
+                    issue_obj = event_data.get("issue")
+                    raw_num = (
+                        pr_obj.get("number")
+                        if isinstance(pr_obj, dict)
+                        else issue_obj.get("number")
+                        if isinstance(issue_obj, dict) and isinstance(issue_obj.get("pull_request"), dict)
+                        else event_data.get("number")
+                    )
+                    if raw_num is not None:
+                        pr_num_str = str(raw_num)
             except (json.JSONDecodeError, OSError):
                 pass
 
@@ -603,12 +613,13 @@ def run_pr_review(
     if not dry_run and token:
         try:
             existing_comments = fetch_existing_pr_comments(repo, pr_number, token)
-        except urllib.error.HTTPError:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
             existing_comments = []
 
     created_count = 0
     skipped_count = 0
     comments_payload: list[dict[str, Any]] = []
+    source_cache: dict[str, Optional[str]] = {}
 
     for finding in findings:
         pos = map_finding_to_pr_diff(finding, diff_text)
@@ -616,7 +627,17 @@ def run_pr_review(
             # Finding is outside PR diff lines; cannot attach inline review comment
             continue
 
-        body = format_suggestion_comment(finding)
+        if finding.filename not in source_cache:
+            p = Path(finding.filename)
+            if p.is_file():
+                try:
+                    source_cache[finding.filename] = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    source_cache[finding.filename] = None
+            else:
+                source_cache[finding.filename] = None
+
+        body = format_suggestion_comment(finding, source_code=source_cache[finding.filename])
         comment = ReviewComment(
             path=pos.path,
             line=pos.line,
@@ -638,7 +659,7 @@ def run_pr_review(
                 comments_payload.append(res)
                 existing_comments.append({"path": comment.path, "line": comment.line, "body": comment.body})
                 created_count += 1
-            except urllib.error.HTTPError:
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
                 pass
 
     return ReviewResult(
