@@ -275,7 +275,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         raise ValueError("jobs must be a nonnegative integer")
     jobs = int(jobs_val) if jobs_val is not None else None
 
-    custom_locks = strings("custom_lock_names")
+    custom_locks = list(dict.fromkeys(strings("custom_lock_names")))
     contracts = raw.get("sync_callbacks", {})
     if not isinstance(contracts, dict) or len(contracts) > 256:
         raise ValueError("sync_callbacks must be a table with at most 256 entries")
@@ -295,7 +295,7 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
             isinstance(r, str) and r.strip() for r in rules
         ):
             raise ValueError("per_file_ignores requires a pattern and nonempty rule IDs")
-        per_file_ignores[pat] = [r.strip().upper() for r in rules]
+        per_file_ignores[pat] = list(dict.fromkeys(r.strip().upper() for r in rules))
 
     plugins = raw.get("plugins", [])
     if not isinstance(plugins, list) or not all(isinstance(item, str) and item.strip() for item in plugins):
