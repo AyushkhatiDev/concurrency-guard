@@ -231,8 +231,12 @@ def generate_code_actions(
     """
     actions: list[dict[str, Any]] = []
 
-    req_start_line = request_range.get("start", {}).get("line", 0)
-    req_end_line = request_range.get("end", {}).get("line", req_start_line)
+    start_pos = request_range.get("start") if isinstance(request_range, dict) else None
+    end_pos = request_range.get("end") if isinstance(request_range, dict) else None
+    raw_start_line = start_pos.get("line", 0) if isinstance(start_pos, dict) else 0
+    raw_end_line = end_pos.get("line", raw_start_line) if isinstance(end_pos, dict) else raw_start_line
+    req_start_line = raw_start_line if isinstance(raw_start_line, int) else 0
+    req_end_line = raw_end_line if isinstance(raw_end_line, int) else req_start_line
 
     # Filter diagnostics to those in the requested range and fixable
     fixable_diags: list[dict[str, Any]] = []
@@ -242,8 +246,16 @@ def generate_code_actions(
             continue
         if diag_code not in AUTO_FIXABLE_RULES:
             continue
-        diag_start = diag.get("range", {}).get("start", {}).get("line", -1)
-        diag_end = diag.get("range", {}).get("end", {}).get("line", diag_start)
+        raw_range = diag.get("range")
+        diag_range: dict[str, Any] = raw_range if isinstance(raw_range, dict) else {}
+        raw_start = diag_range.get("start")
+        raw_end = diag_range.get("end")
+        diag_start_pos: dict[str, Any] = raw_start if isinstance(raw_start, dict) else {}
+        diag_end_pos: dict[str, Any] = raw_end if isinstance(raw_end, dict) else {}
+        diag_start = diag_start_pos.get("line", -1)
+        diag_end = diag_end_pos.get("line", diag_start)
+        if not isinstance(diag_start, int) or not isinstance(diag_end, int):
+            continue
         # Check overlap between request range and diagnostic range
         if diag_end < req_start_line or diag_start > req_end_line:
             continue

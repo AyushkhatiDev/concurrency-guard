@@ -620,17 +620,19 @@ def run_pr_review(
             commit_id=commit_id,
         )
 
-        if not dry_run and is_duplicate_comment(comment, existing_comments):
+        if is_duplicate_comment(comment, existing_comments):
             skipped_count += 1
             continue
 
         if dry_run:
             comments_payload.append(comment.to_dict())
+            existing_comments.append({"path": comment.path, "line": comment.line, "body": comment.body})
             created_count += 1
         else:
             try:
                 res = post_pr_review_comment(repo, pr_number, comment, token)
                 comments_payload.append(res)
+                existing_comments.append({"path": comment.path, "line": comment.line, "body": comment.body})
                 created_count += 1
             except urllib.error.HTTPError:
                 pass

@@ -15,6 +15,12 @@ def truth_of(value: str) -> bool | None:
         return True
     if value in {"scalar:False", "scalar:None"}:
         return False
+    if value.startswith("scalar:") and len(value) <= 164:
+        try:
+            numeric = float(value[7:])
+        except ValueError:
+            return None
+        return bool(numeric)
     return None
 
 

@@ -43,8 +43,8 @@ def generate_github_pr_markdown(
         lines.append("| Rule ID | Location | Function | Issue | Suggested Fix |")
         lines.append("|:---|:---|:---|:---|:---|")
         for f in findings:
-            clean_message = f.message.replace("|", "\\|")
-            clean_hint = f.suggested_fix_hint.replace("|", "\\|")
+            clean_message = " ".join(f.message.replace("|", "\\|").splitlines())
+            clean_hint = " ".join(f.suggested_fix_hint.replace("|", "\\|").splitlines())
             lines.append(
                 f"| `{f.rule_id}` | `line {f.lineno}` | `{f.function_name}` | {clean_message} | {clean_hint} |"
             )

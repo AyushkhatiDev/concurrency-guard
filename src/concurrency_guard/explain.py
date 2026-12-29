@@ -73,11 +73,17 @@ IMPACT = {
 }
 
 
+def list_supported_rules() -> list[str]:
+    """Return sorted rule IDs registered in the built-in SARIF registry."""
+    return sorted(RULE_REGISTRY)
+
+
 def explain_rule(rule_id: str) -> str:
-    meta = RULE_REGISTRY[rule_id]
-    unsafe, safe = EXAMPLES[rule_id]
+    normalized = rule_id.strip().upper()
+    meta = RULE_REGISTRY[normalized]
+    unsafe, safe = EXAMPLES[normalized]
     cwes = ", ".join(tag.upper() for tag in meta["properties"]["tags"] if tag.startswith("cwe-"))
-    fix = "available for eligible sites" if rule_id in AUTO_FIXABLE_RULES else "manual"
-    why = IMPACT.get(rule_id, meta["fullDescription"]["text"])
-    return (f"{rule_id}  {meta['shortDescription']['text']}  {cwes}\n\n{why}\n\n"
+    fix = "available for eligible sites" if normalized in AUTO_FIXABLE_RULES else "manual"
+    why = IMPACT.get(normalized, meta["fullDescription"]["text"])
+    return (f"{normalized}  {meta['shortDescription']['text']}  {cwes}\n\n{why}\n\n"
             f"Unsafe example\n{unsafe}\n\nSafe example\n{safe}\n\nAutofix: {fix}")

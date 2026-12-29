@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -65,7 +66,8 @@ def compute_rules_hash(
             except (TypeError, ValueError):
                 pass
     hasher.update(bytes([ignore_pragma]))
-    hasher.update(b"builtin_rules_cache_v19")
+    hasher.update(f"py{sys.version_info[0]}.{sys.version_info[1]}:".encode("ascii"))
+    hasher.update(b"builtin_rules_cache_v20")
     return hasher.hexdigest()
 
 

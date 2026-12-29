@@ -85,7 +85,12 @@ def project_deadlocks(
         for assignment in module.body
         if isinstance(assignment, (ast.AnnAssign, ast.Assign))
         and isinstance(assignment.value, ast.Call)
-        and ast.unparse(assignment.value.func).split(".")[-1] in {"Lock", "RLock"}
+        and ast.unparse(assignment.value.func).split(".")[-1] in {
+            "Lock",
+            "RLock",
+            "Semaphore",
+            "BoundedSemaphore",
+        }
         for target in (
             assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target]
         )
@@ -94,11 +99,18 @@ def project_deadlocks(
     for file, tree in modules:
         imports = graph.imports_by_file.get(file, {})
         declared = {
-            t.id
-            for stmt in tree.body
-            if isinstance(stmt, ast.Assign)
-            for t in stmt.targets
-            if isinstance(t, ast.Name)
+            *(
+                t.id
+                for stmt in tree.body
+                if isinstance(stmt, ast.Assign)
+                for t in stmt.targets
+                if isinstance(t, ast.Name)
+            ),
+            *(
+                stmt.target.id
+                for stmt in tree.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            ),
         }
 
         def identity(

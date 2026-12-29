@@ -69,10 +69,15 @@ def invalid_callbacks(
             offset = OFFSETS.get(qualified(expr.func, scope))
             if offset == 0 and not expr.args and all(k.arg in {"callback", "context"} for k in expr.keywords):
                 named = next((kw.value for kw in expr.keywords if kw.arg == "callback"), None)
-                if named is not None and isinstance(named, ast.Name) and named in definitions:
-                    definition = definitions[named]
-                    if accepts_arguments(ast.Call(func=named, args=[], keywords=[]), definition):
-                        yield expr, definition, "An async callback returns a coroutine that the event loop will not await."
+                if named is not None:
+                    runner = qualified(named, scope)
+                    if runner in {"asyncio.run", "asyncio.Runner.instance.run",
+                                  "asyncio.loop.run_until_complete", "asyncio.loop.run_forever"}:
+                        yield expr, named, "This callback attempts to enter another event loop on the active loop thread."
+                    elif isinstance(named, ast.Name) and named in definitions:
+                        definition = definitions[named]
+                        if accepts_arguments(ast.Call(func=named, args=[], keywords=[]), definition):
+                            yield expr, definition, "An async callback returns a coroutine that the event loop will not await."
                 continue
             if offset is None or len(expr.args) <= offset or any(k.arg != "context" for k in expr.keywords):
                 continue

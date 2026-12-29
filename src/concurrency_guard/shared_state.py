@@ -21,30 +21,62 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
     def declarations(body: list[ast.stmt]) -> tuple[set[str], set[str]]:
         shared: set[str] = set()
         locks: set[str] = set()
-        for s in body:
-            if not isinstance(s, (ast.Assign, ast.AnnAssign)) or s.value is None:
-                continue
-            for t in s.targets if isinstance(s, ast.Assign) else [s.target]:
-                if not isinstance(t, ast.Name):
+        lock_types = {
+            "asyncio.Lock",
+            "anyio.Lock",
+            "asyncio.Semaphore",
+            "asyncio.BoundedSemaphore",
+            "anyio.Semaphore",
+            "anyio.CapacityLimiter",
+        }
+        container_types = {
+            "list",
+            "dict",
+            "set",
+            "int",
+            "builtins.list",
+            "builtins.dict",
+            "builtins.set",
+            "builtins.int",
+            "collections.defaultdict",
+            "collections.deque",
+            "collections.Counter",
+        }
+
+        def record_decl(stmts: list[ast.stmt], *, accept_self: bool = False) -> None:
+            for s in stmts:
+                if not isinstance(s, (ast.Assign, ast.AnnAssign)) or s.value is None:
                     continue
-                if isinstance(s.value, ast.Call):
-                    name = ast.unparse(s.value.func)
-                    head, dot, tail = name.partition(".")
-                    if aliases.get(head, head) + dot + tail in {
-                        "asyncio.Lock",
-                        "anyio.Lock",
-                        "asyncio.Semaphore",
-                        "asyncio.BoundedSemaphore",
-                        "anyio.Semaphore",
-                        "anyio.CapacityLimiter",
-                    }:
-                        locks.add(t.id)
-                    if name in {"list", "dict", "set", "int"}:
-                        shared.add(t.id)
-                elif isinstance(s.value, (ast.Dict, ast.List, ast.Set)) or (
-                    isinstance(s.value, ast.Constant) and isinstance(s.value.value, int)
-                ):
-                    shared.add(t.id)
+                for t in s.targets if isinstance(s, ast.Assign) else [s.target]:
+                    target_name: str | None = None
+                    if not accept_self and isinstance(t, ast.Name):
+                        target_name = t.id
+                    elif (
+                        accept_self
+                        and isinstance(t, ast.Attribute)
+                        and isinstance(t.value, ast.Name)
+                        and t.value.id == "self"
+                    ):
+                        target_name = t.attr
+                    if target_name is None:
+                        continue
+                    if isinstance(s.value, ast.Call):
+                        name = ast.unparse(s.value.func)
+                        head, dot, tail = name.partition(".")
+                        resolved = aliases.get(head, head) + dot + tail
+                        if resolved in lock_types:
+                            locks.add(target_name)
+                        if resolved in container_types or name in container_types:
+                            shared.add(target_name)
+                    elif isinstance(s.value, (ast.Dict, ast.List, ast.Set)) or (
+                        isinstance(s.value, ast.Constant) and type(s.value.value) is int
+                    ):
+                        shared.add(target_name)
+
+        record_decl(body)
+        for fn in body:
+            if isinstance(fn, ast.FunctionDef) and fn.name == "__init__":
+                record_decl(fn.body, accept_self=True)
         return shared, locks
 
     globals_, locks = declarations(tree.body)
@@ -109,12 +141,21 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
                     key = ast.unparse(n.func.value)
                     if key in names and n.func.attr in {
                         "append",
+                        "appendleft",
                         "add",
+                        "discard",
                         "pop",
+                        "popleft",
+                        "popitem",
                         "update",
                         "extend",
+                        "extendleft",
                         "clear",
                         "remove",
+                        "insert",
+                        "setdefault",
+                        "sort",
+                        "reverse",
                     }:
                         for arg in [*n.args, *n.keywords]:
                             yield from events(arg)

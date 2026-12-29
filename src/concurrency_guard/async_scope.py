@@ -57,7 +57,11 @@ def _canonical(path: str) -> str:
         "create_task", "ensure_future", "gather", "shield", "wait", "wait_for", "ALL_COMPLETED",
     }:
         return "asyncio." + path[14:]
-    if path in {"asyncio.runners.Runner", "asyncio.runners.run"}:
+    if path in {"asyncio.runners.Runner", "asyncio.runners.run", "asyncio.exceptions.CancelledError", "asyncio.futures.Future"}:
+        return "asyncio." + path.rsplit(".", 1)[1]
+    if path.startswith("asyncio.locks.") and path.rsplit(".", 1)[-1] in {
+        "Lock", "RLock", "Semaphore", "BoundedSemaphore", "Condition", "Event", "Barrier",
+    }:
         return "asyncio." + path.rsplit(".", 1)[1]
     if path.startswith("asyncio.events.") and path.rsplit(".", 1)[-1] in {
         "get_running_loop", "get_event_loop", "new_event_loop",

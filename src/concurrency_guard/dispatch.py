@@ -97,13 +97,24 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
             narrow(part, state, truth)
         return
     if isinstance(test, ast.BoolOp):
-        # A disjunction of impossible alternatives cannot be taken.
+        # Union facts across every reachable disjunct instead of keeping unconstrained state.
+        branches: list[State] = []
         for part in test.values:
             branch = state.copy()
             narrow(part, branch, truth)
             if branch.reachable:
-                return
-        state.reachable = False
+                branches.append(branch)
+        if not branches:
+            state.reachable = False
+            return
+        combined = branches[0]
+        for other in branches[1:]:
+            combined = merge(combined, other)
+        state.values = combined.values
+        state.excluded = combined.excluded
+        state.tables = combined.tables
+        state.escaped = combined.escaped
+        state.reachable = combined.reachable
         return
     if (isinstance(test, ast.Compare) and 1 < len(test.ops) <= 8
             and all(isinstance(n, ast.Name) or number(n, state.values) is not None for n in [test.left, *test.comparators])):
@@ -211,6 +222,40 @@ class Analysis:
         for item in self.examples.get("locals", []):
             self.local_sites[item["line"], item["name"], item.get("column")] = self.samples(item["values"])
 
+    def _literal_items(self, annotation: ast.expr) -> list[ast.expr] | None:
+        """Extract Literal item expressions from Literal, Annotated[Literal, ...], or Optional/Union."""
+        if (isinstance(annotation, ast.Subscript)
+                and qualified(annotation.value, self.names) in {"typing.Annotated", "typing_extensions.Annotated"}):
+            inner = annotation.slice.elts[0] if isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts else annotation.slice
+            return self._literal_items(inner)
+        if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+            left = self._literal_items(annotation.left)
+            right = self._literal_items(annotation.right)
+            if left is not None and right is not None:
+                combined = [*left, *right]
+                return combined if len(combined) <= MAX_VALUES else None
+            return None
+        if isinstance(annotation, ast.Constant) and annotation.value is None:
+            return [annotation]
+        if isinstance(annotation, ast.Subscript):
+            target = qualified(annotation.value, self.names)
+            if target in {"typing.Literal", "typing_extensions.Literal"}:
+                items = list(annotation.slice.elts) if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
+                return items if len(items) <= MAX_VALUES else None
+            if target in {"typing.Optional", "typing_extensions.Optional"}:
+                inner_items = self._literal_items(annotation.slice)
+                if inner_items is not None and len(inner_items) < MAX_VALUES:
+                    return [*inner_items, ast.Constant(value=None)]
+            if target in {"typing.Union", "typing_extensions.Union"} and isinstance(annotation.slice, ast.Tuple):
+                collected: list[ast.expr] = []
+                for elem in annotation.slice.elts:
+                    part = self._literal_items(elem)
+                    if part is None:
+                        return None
+                    collected.extend(part)
+                return collected if len(collected) <= MAX_VALUES else None
+        return None
+
     def seed(self) -> State:
         state = State()
         args = self.function.args
@@ -218,12 +263,10 @@ class Analysis:
             samples = self.examples.get("parameters", {}).get(arg.arg)
             if samples:
                 state.values[arg.arg] = self.samples(samples)
-            elif self.review and isinstance(arg.annotation, ast.Subscript):
-                annotation = arg.annotation
-                if qualified(annotation.value, self.names) in {"typing.Literal", "typing_extensions.Literal"}:
-                    items = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
-                    if len(items) <= MAX_VALUES:
-                        state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
+            elif self.review and arg.annotation is not None:
+                items = self._literal_items(arg.annotation)
+                if items is not None:
+                    state.values[arg.arg] = frozenset().union(*(self.resolve(i, state) for i in items)) | UNKNOWN
         return state
 
     @staticmethod
@@ -277,12 +320,15 @@ class Analysis:
         if self.review and isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
             for cls in self.module.body:
                 if (isinstance(cls, ast.ClassDef) and cls.name == expr.value.id
-                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum"} for base in cls.bases)):
+                        and any(qualified(base, self.names) in {"enum.Enum", "enum.StrEnum", "enum.IntEnum"} for base in cls.bases)):
                     for item in cls.body:
                         if (isinstance(item, ast.Assign) and len(item.targets) == 1
                                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == expr.attr
-                                and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str)):
-                            return frozenset({PREFIX + item.value.value})
+                                and isinstance(item.value, ast.Constant)):
+                            if isinstance(item.value.value, str):
+                                return frozenset({PREFIX + item.value.value})
+                            if type(item.value.value) is int:
+                                return frozenset({f"scalar:{item.value.value}"})
         if isinstance(expr, (ast.BinOp, ast.UnaryOp)) and (computed := number(expr, state.values)) is not None:
             return self.samples([computed])
         if isinstance(expr, ast.Constant) and not isinstance(expr.value, str):
@@ -375,7 +421,7 @@ class Analysis:
                 return frozenset(PREFIX + trim_side(raw[len(PREFIX):], chars) if raw.startswith(PREFIX) else ""
                                  for raw in self.resolve(expr.func.value, state))
             if (isinstance(expr.func, ast.Attribute) and not expr.args and not expr.keywords
-                    and expr.func.attr in {"lower", "casefold"}):
+                    and expr.func.attr in {"lower", "upper", "casefold"}):
                 inputs = self.resolve(expr.func.value, state)
                 normalized: set[str] = set()
                 for raw_text in inputs:
@@ -385,6 +431,8 @@ class Analysis:
                     source_text = raw_text[len(PREFIX):]
                     if expr.func.attr == "lower":
                         cleaned = source_text.lower()
+                    elif expr.func.attr == "upper":
+                        cleaned = source_text.upper()
                     else:
                         cleaned = source_text.casefold()
                     normalized.add(PREFIX + cleaned if len(cleaned) <= 128 else "")
@@ -440,6 +488,20 @@ class Analysis:
             if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
                 return {**left, **right}
             return None
+        if (isinstance(node, ast.Call)
+                and qualified(node.func, self.names) in {"dict.fromkeys", "builtins.dict.fromkeys"}
+                and len(node.args) in {1, 2} and not node.keywords
+                and isinstance(node.args[0], (ast.Tuple, ast.List, ast.Set))
+                and not any(isinstance(elem, ast.Starred) for elem in node.args[0].elts)
+                and len(node.args[0].elts) <= MAX_ENTRIES):
+            mapped = self.resolve(node.args[1], state) if len(node.args) == 2 else frozenset({"scalar:None"})
+            fromkeys_entries: dict[str, Values] = {}
+            for key_expr in node.args[0].elts:
+                labels = self.resolve(key_expr, state)
+                if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
+                    return None
+                fromkeys_entries[next(iter(labels))] = mapped
+            return fromkeys_entries
         if not isinstance(node, ast.Dict):
             return None
         if len(node.keys) > MAX_ENTRIES:
@@ -869,7 +931,8 @@ class Analysis:
                                 self.overrides[f"@{id(exception)}"] = "asyncio.CancelledError"
                     self.block(handler.body, state.copy())
                 self.block(attempt.orelse, state.copy())
-                self.block(attempt.finalbody, state.copy())
+                if attempt.finalbody:
+                    state = self.block(attempt.finalbody, state)
                 continue
             if isinstance(stmt, ast.For) and invalid_range(stmt, self.names):
                 state.reachable = False
@@ -960,7 +1023,11 @@ class Analysis:
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
                         state.escaped.discard(slot.id)
-                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
+                        if (
+                            len(targets) == 1
+                            and isinstance(stmt.value, (ast.Dict, ast.Call, ast.BinOp))
+                            and self.local_table(slot.id)
+                        ):
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table

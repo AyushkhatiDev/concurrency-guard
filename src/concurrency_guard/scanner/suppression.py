@@ -37,12 +37,18 @@ def extract_comments_from_source(source_code: str) -> list[tuple[int, str]]:
     """Extract comment tokens with 1-based line numbers, ignoring string literals."""
     readline = io.StringIO(source_code).readline
     comments: list[tuple[int, str]] = []
+    last_line = 0
     try:
         for tok in tokenize.generate_tokens(readline):
             if tok.type == tokenize.COMMENT:
                 comments.append((tok.start[0], tok.string))
+            last_line = max(last_line, tok.end[0])
     except (tokenize.TokenError, IndentationError, SyntaxError, UnicodeDecodeError):
-        pass
+        # Preserve directives after a malformed token earlier in the file.
+        for line_no, raw_line in enumerate(source_code.splitlines()[last_line:], start=last_line + 1):
+            stripped = raw_line.strip()
+            if stripped.startswith("#"):
+                comments.append((line_no, stripped))
     return comments
 
 
@@ -108,9 +114,6 @@ class SuppressionFilter:
                     for r in rules:
                         if open_blocks[r]:
                             start_line = open_blocks[r].pop()
-                            block_rules.append((start_line, line_no, {r}))
-                        elif open_blocks["*"]:
-                            start_line = open_blocks["*"].pop()
                             block_rules.append((start_line, line_no, {r}))
 
         # Close unclosed blocks at end of file

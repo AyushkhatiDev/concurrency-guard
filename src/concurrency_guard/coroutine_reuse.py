@@ -212,6 +212,42 @@ def reused_coroutines(
                         state.bindings.pop(target.id, None)
                         if origin is not None:
                             state.bindings[target.id] = origin
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                inspect(stmt.subject, state)
+                continuing = []
+                for case in stmt.cases:
+                    arm = state.copy()
+                    for pat in ast.walk(case.pattern):
+                        capture = getattr(pat, "name", None) or getattr(pat, "rest", None)
+                        if isinstance(capture, str):
+                            arm.bindings.pop(capture, None)
+                            arm.groups.discard(capture)
+                    if case.guard:
+                        inspect(case.guard, arm)
+                    if block(case.body, arm):
+                        continuing.append(arm)
+                last = stmt.cases[-1] if stmt.cases else None
+                is_wildcard = (
+                    last is not None
+                    and last.guard is None
+                    and isinstance(last.pattern, ast.MatchAs)
+                    and last.pattern.pattern is None
+                )
+                if not is_wildcard:
+                    continuing.append(state.copy())
+                if not continuing:
+                    return False
+                state.groups = set.intersection(*(side.groups for side in continuing))
+                state.bindings = {
+                    k: v
+                    for k, v in continuing[0].bindings.items()
+                    if all(side.bindings.get(k) is v for side in continuing)
+                }
+                state.consumed = {
+                    k: v
+                    for k, v in continuing[0].consumed.items()
+                    if all(k in side.consumed for side in continuing)
+                }
             elif isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
                 if isinstance(stmt, ast.Return) and stmt.value:
                     inspect(stmt.value, state)

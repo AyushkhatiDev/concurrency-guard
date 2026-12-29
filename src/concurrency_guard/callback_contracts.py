@@ -35,6 +35,29 @@ def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
     return next((kw.value for kw in call.keywords if kw.arg == selector), None)
 
 
+def _sibling_predecessors(statements: list[ast.stmt]) -> dict[ast.stmt, ast.stmt]:
+    """Map consecutive sibling statements across nested control-flow suites."""
+    pairs: dict[ast.stmt, ast.stmt] = {}
+    stack: list[list[ast.stmt]] = [statements]
+    while stack:
+        suite = stack.pop()
+        for before, after in zip(suite, suite[1:]):
+            pairs[after] = before
+        for stmt in suite:
+            if isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+                stack.extend((stmt.body, stmt.orelse))
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                stack.append(stmt.body)
+            elif isinstance(stmt, ast.Try) or (hasattr(ast, "TryStar") and isinstance(stmt, ast.TryStar)):
+                stack.extend((stmt.body, stmt.orelse, stmt.finalbody))
+                for handler in stmt.handlers:
+                    stack.append(handler.body)
+            elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+                for case in stmt.cases:
+                    stack.append(case.body)
+    return pairs
+
+
 def sync_hooks(
     scope: Scope, names: dict[str, str], definitions: dict[ast.Name, ast.AsyncFunctionDef],
     custom: dict[str, Selector], review: bool = False,
@@ -43,7 +66,7 @@ def sync_hooks(
         return
     statements = (((s, names) for s in reachable_statements(scope.body, names))
                   if isinstance(scope, ast.Module) else scoped_statements(scope, names))
-    previous = {after: before for before, after in zip(scope.body, scope.body[1:])} if review else {}
+    previous = _sibling_predecessors(scope.body) if review else {}
     for stmt, bindings in statements:
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue

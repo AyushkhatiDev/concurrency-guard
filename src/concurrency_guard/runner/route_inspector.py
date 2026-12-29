@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Optional, get_type_hints
+from typing import Any, Optional, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
@@ -80,6 +80,11 @@ def _extract_pydantic_model(endpoint_fn: Callable[..., Any]) -> Optional[type[Ba
     for param_name, annotation in hints.items():
         if param_name == "return":
             continue
+        origin = get_origin(annotation)
+        if origin is not None and getattr(origin, "__name__", "") == "Annotated":
+            args = get_args(annotation)
+            if args:
+                annotation = args[0]
         if isinstance(annotation, type) and issubclass(annotation, BaseModel):
             return annotation
     return None

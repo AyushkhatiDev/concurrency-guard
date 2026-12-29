@@ -11,7 +11,7 @@ import ast
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional, Union, cast
 
 from concurrency_guard.scanner.call_graph import CallGraph, FunctionNode
 from concurrency_guard.source_io import read_python_source
@@ -19,13 +19,19 @@ from concurrency_guard.source_io import read_python_source
 _MUTATORS = frozenset({
     "add",
     "append",
+    "appendleft",
     "clear",
     "decr",
     "delete",
+    "discard",
     "extend",
+    "extendleft",
     "hset",
     "incr",
+    "insert",
     "pop",
+    "popitem",
+    "popleft",
     "remove",
     "set",
     "setdefault",
@@ -153,11 +159,12 @@ class _FunctionFlow:
             elif sys.version_info >= (3, 10) and isinstance(statement, ast.Match):
                 for case in statement.cases:
                     self._statements(case.body, locked)
-            elif isinstance(statement, ast.Try):
-                self._statements(statement.body, locked)
-                self._statements(statement.orelse, locked)
-                self._statements(statement.finalbody, locked)
-                for handler in statement.handlers:
+            elif isinstance(statement, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                try_stmt = cast(ast.Try, statement)
+                self._statements(try_stmt.body, locked)
+                self._statements(try_stmt.orelse, locked)
+                self._statements(try_stmt.finalbody, locked)
+                for handler in try_stmt.handlers:
                     self._statements(handler.body, locked)
             elif isinstance(statement, ast.Assign):
                 for target in statement.targets:

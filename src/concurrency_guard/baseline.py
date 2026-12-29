@@ -158,14 +158,16 @@ def normalize_relative_path(path_str: str, root_dir: Optional[Union[str, Path]] 
     p = Path(path_str)
     root = Path(root_dir).resolve() if root_dir is not None else Path.cwd().resolve()
     try:
-        resolved = p.resolve()
+        candidate = (root / p) if not p.is_absolute() and root_dir is not None else p
+        resolved = candidate.resolve()
         rel = resolved.relative_to(root)
         return str(rel).replace("\\", "/")
     except (ValueError, RuntimeError):
         pass
 
     norm = path_str.replace("\\", "/")
-    norm = norm.removeprefix("./")
+    while norm.startswith("./"):
+        norm = norm[2:]
     return norm
 
 
