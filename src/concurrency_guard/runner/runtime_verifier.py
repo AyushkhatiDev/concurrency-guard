@@ -183,7 +183,7 @@ def verify_function(file_path: Path, function_name: str, workers: int = 20) -> H
     else:
         baseline_target(*baseline_args, **baseline_kwargs)
     baseline_after = baseline_state.get(baseline_key, baseline_initial)
-    single_delta = baseline_after - baseline_initial if isinstance(baseline_after, int) else 0
+    single_delta = baseline_after - baseline_initial if type(baseline_after) is int else 0
 
     if inspect.iscoroutinefunction(target):
         completed, errors = asyncio.run(_verify_async(target, args, kwargs, workers))
