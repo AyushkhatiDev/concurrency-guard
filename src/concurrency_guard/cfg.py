@@ -7,7 +7,7 @@ import logging
 import sys
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Optional, Union
+from typing import Optional, Union, cast
 
 Function = Union[ast.FunctionDef, ast.AsyncFunctionDef]
 
@@ -111,24 +111,25 @@ def _build_function_cfg(func_node: Function) -> FunctionCFG:
             elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
                 edge(current, suite(stmt.body, current, ret, exc, after, current, ctx, depth + 1))
                 edge(current, child(stmt.orelse, after))
-            elif isinstance(stmt, ast.Try):
+            elif isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                try_stmt = cast(ast.Try, stmt)
 
-                def cleanup(dest: int, body: list[ast.stmt] = stmt.finalbody) -> int:
+                def cleanup(dest: int, body: list[ast.stmt] = try_stmt.finalbody) -> int:
                     return child(body, dest)
 
                 normal, returning, raised = cleanup(after), cleanup(ret), cleanup(exc)
                 breaking, continuing = cleanup(brk), cleanup(cont)
                 dispatch = block(None, ctx)
                 edge(dispatch, raised)
-                for handler in stmt.handlers:
+                for handler in try_stmt.handlers:
                     edge(
                         dispatch,
                         suite(handler.body, normal, returning, raised, breaking, continuing, ctx, depth + 1),
                     )
-                otherwise = suite(stmt.orelse, normal, returning, raised, breaking, continuing, ctx, depth + 1)
+                otherwise = suite(try_stmt.orelse, normal, returning, raised, breaking, continuing, ctx, depth + 1)
                 edge(
                     current,
-                    suite(stmt.body, otherwise, returning, dispatch, breaking, continuing, ctx, depth + 1),
+                    suite(try_stmt.body, otherwise, returning, dispatch, breaking, continuing, ctx, depth + 1),
                 )
             elif isinstance(stmt, (ast.With, ast.AsyncWith)):
                 names = tuple(ast.unparse(item.context_expr) for item in stmt.items)
