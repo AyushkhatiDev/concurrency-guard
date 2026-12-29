@@ -488,6 +488,20 @@ class Analysis:
             if left is not None and right is not None and len(left.keys() | right.keys()) <= MAX_ENTRIES:
                 return {**left, **right}
             return None
+        if (isinstance(node, ast.Call)
+                and qualified(node.func, self.names) in {"dict.fromkeys", "builtins.dict.fromkeys"}
+                and len(node.args) in {1, 2} and not node.keywords
+                and isinstance(node.args[0], (ast.Tuple, ast.List, ast.Set))
+                and not any(isinstance(elem, ast.Starred) for elem in node.args[0].elts)
+                and len(node.args[0].elts) <= MAX_ENTRIES):
+            mapped = self.resolve(node.args[1], state) if len(node.args) == 2 else frozenset({"scalar:None"})
+            fromkeys_entries: dict[str, Values] = {}
+            for key_expr in node.args[0].elts:
+                labels = self.resolve(key_expr, state)
+                if len(labels) != 1 or not next(iter(labels)).startswith(PREFIX):
+                    return None
+                fromkeys_entries[next(iter(labels))] = mapped
+            return fromkeys_entries
         if not isinstance(node, ast.Dict):
             return None
         if len(node.keys) > MAX_ENTRIES:
