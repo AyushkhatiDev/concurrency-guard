@@ -152,3 +152,60 @@ def test_shared_state_detects_init_attribute_and_lock_declarations(tmp_path: Pat
     findings = [f for f in scan_file(target) if f.rule_id == "CG-030"]
     assert len(findings) == 1
     assert "UnsafeWorker.items" in findings[0].message
+
+
+def test_deadlock_graph_tracks_semaphore_inversion_without_lock_in_name(tmp_path: Path) -> None:
+    """CG-029 tracks Semaphore/BoundedSemaphore inversion regardless of variable name."""
+    gates = tmp_path / "gates.py"
+    gates.write_text(
+        "import threading\n\n"
+        "gate_alpha = threading.Semaphore(1)\n"
+        "gate_beta = threading.BoundedSemaphore(1)\n",
+        encoding="utf-8",
+    )
+    worker_a = tmp_path / "worker_a.py"
+    worker_a.write_text(
+        "from gates import gate_alpha, gate_beta\n\n"
+        "def run_a():\n"
+        "    with gate_alpha:\n"
+        "        with gate_beta:\n"
+        "            return 1\n",
+        encoding="utf-8",
+    )
+    worker_b = tmp_path / "worker_b.py"
+    worker_b.write_text(
+        "from gates import gate_alpha, gate_beta\n\n"
+        "def run_b():\n"
+        "    with gate_beta:\n"
+        "        with gate_alpha:\n"
+        "            return 2\n",
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    assert any(f.rule_id in {"CG-013", "CG-029"} for f in findings)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="match/case requires Python 3.10+")
+def test_async_rules_try_and_match_session_and_canonical_imports(tmp_path: Path) -> None:
+    """asyncio.locks / asyncio.exceptions canonicalization and try/match session flow work."""
+    target = tmp_path / "canon_async.py"
+    target.write_text(
+        "from asyncio.exceptions import CancelledError\n\n"
+        "async def work():\n"
+        "    return 1\n\n"
+        "async def handler(kind: str):\n"
+        "    try:\n"
+        "        match kind:\n"
+        "            case 'x':\n"
+        "                await work()\n"
+        "            case _:\n"
+        "                await work()\n"
+        "    except CancelledError:\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+
+    findings = [f for f in scan_file(target) if f.rule_id == "CG-033"]
+    assert len(findings) == 1
+
