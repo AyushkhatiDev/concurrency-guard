@@ -2575,6 +2575,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     name = n.id.lower()
                 elif isinstance(n, ast.Attribute):
                     name = n.attr.lower()
+                elif isinstance(n, ast.keyword) and n.arg == "with_for_update":
+                    if isinstance(n.value, ast.Constant) and bool(n.value.value):
+                        has_idempotency = True
+                        break
                 elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
                     name = n.func.attr.lower()
                     if name in ("with_for_update", "select_for_update"):
