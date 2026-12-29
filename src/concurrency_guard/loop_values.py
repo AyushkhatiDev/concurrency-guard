@@ -11,6 +11,8 @@ Bindings = dict[str, frozenset[str]]
 OPS: dict[type[ast.operator], Callable[[int, int], int]] = {
     ast.FloorDiv: operator.floordiv,
     ast.BitAnd: operator.and_,
+    ast.BitOr: operator.or_,
+    ast.BitXor: operator.xor,
     ast.Mod: operator.mod,
     ast.Mult: operator.mul,
     ast.Add: operator.add,
@@ -32,11 +34,15 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
         return None
     if isinstance(expr, ast.Name):
         return scalar(values.get(expr.id))
-    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.USub, ast.UAdd)):
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, (ast.USub, ast.UAdd, ast.Invert)):
         operand = number(expr.operand, values, depth + 1)
         if operand is None:
             return None
-        return -operand if isinstance(expr.op, ast.USub) else operand
+        if isinstance(expr.op, ast.USub):
+            return -operand
+        if isinstance(expr.op, ast.Invert):
+            return ~operand
+        return operand
     if isinstance(expr, ast.BinOp):
         if isinstance(expr.op, ast.Pow):
             exponent = integer(expr.right)
@@ -45,6 +51,13 @@ def number(expr: ast.expr, values: Bindings, depth: int = 0) -> int | None:
                 return None
             power: int = base ** exponent
             return power if power.bit_length() <= 512 else None
+        if isinstance(expr.op, (ast.LShift, ast.RShift)):
+            left = number(expr.left, values, depth + 1)
+            right = number(expr.right, values, depth + 1)
+            if left is None or right is None or not 0 <= right <= 512:
+                return None
+            shifted = left << right if isinstance(expr.op, ast.LShift) else left >> right
+            return shifted if shifted.bit_length() <= 512 else None
         op = OPS.get(type(expr.op))
         if op is None:
             return None
