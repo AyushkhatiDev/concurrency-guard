@@ -173,18 +173,20 @@ def extract_execution_steps(
                     read_candidates.append(ln)
                 elif attr_name in ("commit", "flush", "save"):
                     commit_candidates.append(ln)
-                elif attr_name == "add":
+                elif attr_name in ("add", "add_all", "delete", "merge"):
                     mutate_candidates.append(ln)
 
             # Augmented assign (wallet.balance -= amount)
             elif isinstance(child, ast.AugAssign):
                 mutate_candidates.append(ln)
 
-            # Normal assign to an attribute (wallet.balance = ...)
+            # Normal or annotated assign to an attribute (wallet.balance = ...)
             elif isinstance(child, ast.Assign):
                 for target in child.targets:
                     if isinstance(target, ast.Attribute):
                         mutate_candidates.append(ln)
+            elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Attribute) and child.value is not None:
+                mutate_candidates.append(ln)
 
         if read_candidates:
             read_line = min(read_candidates, key=lambda x: abs(x - finding.lineno))
