@@ -836,9 +836,12 @@ def simulate(
         custom_rules=custom_rules,
         cache_manager=None,
         suppression_filter=suppression_filter,
-        jobs=1,
+        jobs=config.jobs or 1,
         config=config,
     )
+
+    if export_test is not None and export_test.resolve() in {p.resolve() for p in py_files}:
+        raise typer.BadParameter("Export path would overwrite a scanned file", param_hint="--export-test")
 
     simulatable = [f for f in all_findings if f.rule_id in target_rules]
 
@@ -1005,7 +1008,7 @@ def gh_review(
         custom_rules=custom_rules,
         cache_manager=None,
         suppression_filter=suppression_filter,
-        jobs=1,
+        jobs=config.jobs or 1,
         config=config,
     )
 
