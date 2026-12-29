@@ -39,10 +39,11 @@ def generate_github_pr_markdown(
 
     # Findings Table
     if findings:
+        sorted_findings = sorted(findings, key=lambda item: (item.lineno, item.rule_id, item.function_name))
         lines.append("### 🔍 Detected Vulnerabilities\n")
         lines.append("| Rule ID | Location | Function | Issue | Suggested Fix |")
         lines.append("|:---|:---|:---|:---|:---|")
-        for f in findings:
+        for f in sorted_findings:
             clean_message = " ".join(f.message.replace("|", "\\|").splitlines())
             clean_hint = " ".join(f.suggested_fix_hint.replace("|", "\\|").splitlines())
             lines.append(
