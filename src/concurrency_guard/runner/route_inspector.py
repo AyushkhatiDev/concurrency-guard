@@ -34,18 +34,28 @@ def _extract_mutated_attribute(func_ast: ast.AsyncFunctionDef) -> Optional[str]:
         # AugAssign: e.g. wallet.balance -= amount
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Attribute):
             return node.target.attr
-        # Assign with BinOp: e.g. wallet.balance = wallet.balance - amount
+        # Assign to an attribute: e.g. wallet.balance = wallet.balance - amount or status = "paid"
         if isinstance(node, ast.Assign) and node.targets:
             target = node.targets[0]
-            if isinstance(target, ast.Attribute) and isinstance(node.value, ast.BinOp):
+            if isinstance(target, ast.Attribute):
                 return target.attr
+        # AnnAssign to an attribute: e.g. wallet.status: str = "paid"
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute) and node.value is not None:
+            return node.target.attr
     return None
 
 
 def _check_uses_for_update(func_ast: ast.AsyncFunctionDef) -> bool:
-    """Check if the function AST contains a .with_for_update() call."""
+    """Check if the function AST uses .with_for_update() or with_for_update=True."""
     for node in ast.walk(func_ast):
         if isinstance(node, ast.Attribute) and node.attr == "with_for_update":
+            return True
+        if (
+            isinstance(node, ast.keyword)
+            and node.arg == "with_for_update"
+            and isinstance(node.value, ast.Constant)
+            and bool(node.value.value)
+        ):
             return True
     return False
 
