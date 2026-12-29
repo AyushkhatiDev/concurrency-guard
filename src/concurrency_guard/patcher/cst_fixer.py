@@ -1029,8 +1029,13 @@ class AsyncSleepTransformer(cst.CSTTransformer):
             names = self.get_metadata(QualifiedNameProvider, call.func)
             if names != {QualifiedName("time.sleep", QualifiedNameSource.IMPORT)}:
                 return value
-        elif _get_module_name(call.func) != "time.sleep":
-            return value
+        else:
+            qnames = self.get_metadata(QualifiedNameProvider, call.func, set())
+            if qnames:
+                if qnames != {QualifiedName("time.sleep", QualifiedNameSource.IMPORT)}:
+                    return value
+            elif _get_module_name(call.func) != "time.sleep":
+                return value
         # asyncio.sleep accepts an extra result argument and silently accepts
         # negative delays. Neither is a valid time.sleep invocation.
         if len(call.args) != 1 or call.args[0].keyword or call.args[0].star:
