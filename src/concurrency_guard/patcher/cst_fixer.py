@@ -493,24 +493,31 @@ class WithForUpdateTransformer(cst.CSTTransformer):
     def __init__(self, target_functions: Optional[set[str]] = None) -> None:
         super().__init__()
         self.target_functions = target_functions
+        self._func_stack: list[tuple[Optional[cst.FunctionDef], bool]] = []
         self._current_async_func: Optional[cst.FunctionDef] = None
         self._func_needs_fix: bool = False
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
         """Inspect function entry."""
+        self._func_stack.append((self._current_async_func, self._func_needs_fix))
         if self.target_functions is None:
             self._current_async_func = node
             self._func_needs_fix = not _func_has_with_for_update(node)
         elif node.name.value in self.target_functions:
             self._current_async_func = node
             self._func_needs_fix = True
+        else:
+            self._current_async_func = None
+            self._func_needs_fix = False
         return True
 
     def leave_FunctionDef(
         self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef
     ) -> cst.FunctionDef:
-        """Clear state on function exit."""
-        if self._current_async_func is original_node:
+        """Restore enclosing function state on exit."""
+        if self._func_stack:
+            self._current_async_func, self._func_needs_fix = self._func_stack.pop()
+        else:
             self._current_async_func = None
             self._func_needs_fix = False
         return updated_node
