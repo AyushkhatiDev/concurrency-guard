@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import types
 from decimal import Decimal
-from typing import Annotated, Any, Optional, Union, get_args, get_origin
+from enum import Enum
+from typing import Annotated, Any, Literal, Optional, Union, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -70,6 +71,18 @@ def synthesize_request_payload(
         annotation = _unwrap_annotation(field_info.annotation)
         lower_name = field_name.lower()
 
+        if get_origin(annotation) is Literal:
+            literal_choices = get_args(annotation)
+            if literal_choices:
+                payload[field_name] = literal_choices[0]
+                continue
+
+        if isinstance(annotation, type) and issubclass(annotation, Enum):
+            members = list(annotation)
+            if members:
+                payload[field_name] = members[0].value
+                continue
+
         if annotation is UUID:
             payload[field_name] = "00000000-0000-4000-8000-000000000001"
             continue
@@ -91,13 +104,31 @@ def synthesize_request_payload(
             payload[field_name] = "test_item_1"
             continue
 
-        # Fallback: synthesize based on type
+        # Fallback: synthesize based on type and numeric/length constraints
+        min_int = 1
+        min_float = 1.0
+        min_len = 0
+        for meta in getattr(field_info, "metadata", ()):
+            gt = getattr(meta, "gt", None)
+            ge = getattr(meta, "ge", None)
+            ml = getattr(meta, "min_length", None)
+            if isinstance(gt, (int, float)):
+                min_int = max(min_int, int(gt) + 1)
+                min_float = max(min_float, float(gt) + 1.0)
+            if isinstance(ge, (int, float)):
+                min_int = max(min_int, int(ge))
+                min_float = max(min_float, float(ge))
+            if isinstance(ml, int):
+                min_len = max(min_len, ml)
+
         if annotation is int:
-            payload[field_name] = 1
-        elif annotation in (float, Decimal):
-            payload[field_name] = 1.0 if annotation is float else 1
+            payload[field_name] = min_int
+        elif annotation is float:
+            payload[field_name] = min_float
+        elif annotation is Decimal:
+            payload[field_name] = Decimal(str(min_int))
         elif annotation is str:
-            payload[field_name] = "test"
+            payload[field_name] = "t" * max(4, min_len)
         elif annotation is bool:
             payload[field_name] = True
         else:

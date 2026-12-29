@@ -97,12 +97,22 @@ def _synthesize_arguments(target: Callable[..., Any], state: dict[str, Any]) -> 
         if parameter.default is not inspect.Parameter.empty:
             continue
         lower = parameter.name.lower()
+        ann = parameter.annotation
         if any(token in lower for token in ("state", "dict", "cache", "mapping", "data", "store")):
             value: Any = state
-        elif "key" in lower or "name" in lower:
+        elif "key" in lower or "name" in lower or ann in (str, "str"):
             value = "count"
-        elif any(token in lower for token in ("amount", "value", "increment", "delta", "count")):
+        elif (
+            any(token in lower for token in ("amount", "value", "increment", "delta", "count"))
+            or lower == "id"
+            or lower.endswith("_id")
+            or ann in (int, "int")
+        ):
             value = 1
+        elif ann in (float, "float"):
+            value = 1.0
+        elif ann in (bool, "bool"):
+            value = True
         else:
             value = SimpleNamespace()
         if parameter.kind is parameter.KEYWORD_ONLY:
@@ -174,7 +184,7 @@ def verify_function(file_path: Path, function_name: str, workers: int = 20) -> H
     else:
         baseline_target(*baseline_args, **baseline_kwargs)
     baseline_after = baseline_state.get(baseline_key, baseline_initial)
-    single_delta = baseline_after - baseline_initial if isinstance(baseline_after, int) else 0
+    single_delta = baseline_after - baseline_initial if type(baseline_after) is int else 0
 
     if inspect.iscoroutinefunction(target):
         completed, errors = asyncio.run(_verify_async(target, args, kwargs, workers))

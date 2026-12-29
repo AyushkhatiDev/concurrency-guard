@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 def atomic_write_text(target: Path, content: str, *, encoding: str = "utf-8", expected: str | None = None) -> None:
     """Write and synchronize a sibling temporary file before replacing the target."""
     target = target.resolve(strict=False)
+    target.parent.mkdir(parents=True, exist_ok=True)
     try:
         mode = stat.S_IMODE(target.stat().st_mode)
     except FileNotFoundError:

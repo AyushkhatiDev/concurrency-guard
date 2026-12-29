@@ -119,7 +119,10 @@ def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]]
         step_line_idx = max(0, step.line - 1)
         column = max(0, utf16_column(step_line_idx, step.column) if same_file else step.column)
         point = {"line": step_line_idx, "character": column}
-        location_uri = uri if same_file and uri else Path(step.file).resolve().as_uri()
+        if (same_file or step.file in {"", "<memory>"}) and uri:
+            location_uri = uri
+        else:
+            location_uri = Path(step.file).resolve().as_uri()
         related.append({"location": {"uri": location_uri,
                                      "range": {"start": point, "end": point}}, "message": step.message})
 

@@ -132,7 +132,15 @@ def _scan_files(
             )
             suppressions = SuppressionFilter()
             suppressions.parse_source(source, filepath=path)
-            findings.extend(suppressions.filter_findings(file_findings, file_path=path))
+            active = suppressions.filter_findings(file_findings, file_path=path)
+            if config is not None:
+                root_dir = config.config_source.parent if config.config_source else None
+                active = [
+                    f
+                    for f in active
+                    if config.is_rule_enabled(f.rule_id, file_path=path, root_dir=root_dir)
+                ]
+            findings.extend(active)
         except SyntaxError as err:
             errors.append(f"Syntax error in {path} at line {err.lineno}: {err.msg}")
         except Exception as err:  # noqa: BLE001

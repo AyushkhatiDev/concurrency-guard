@@ -8,6 +8,7 @@ static AST findings and scanned files.
 from __future__ import annotations
 
 import html
+import shlex
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -207,11 +208,12 @@ def compute_audit_metrics(
 
     # Scanned and clean files calculations
     if scanned_files is not None:
-        total_files = len(scanned_files)
+        unique_scanned = list(dict.fromkeys(str(Path(sf).resolve()) for sf in scanned_files))
+        total_files = len(unique_scanned)
         files_with_findings = {str(Path(f).resolve()) for f in file_findings_map}
         clean_count = max(
             0,
-            sum(1 for sf in scanned_files if str(Path(sf).resolve()) not in files_with_findings),
+            sum(1 for sf in unique_scanned if sf not in files_with_findings),
         )
     else:
         total_files = len(file_findings_map) if file_findings_map else 1
@@ -383,8 +385,8 @@ def render_html_report(
             f"  <div class='fix-title'>Remediation Guidance</div>"
             f"  <div class='fix-desc'>{clean_hint}</div>"
             + (
-                f"  <div class='fix-command'><code>cguard fix {clean_file} --write</code></div>"
-                if fixable
+                f"  <div class='fix-command'><code>cguard fix {html.escape(shlex.quote(str(f.filename)))} --write</code></div>"
+                if fixable and str(f.filename) != "<memory>"
                 else ""
             )
             + "</div>"

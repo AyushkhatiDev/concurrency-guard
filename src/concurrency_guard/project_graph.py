@@ -172,8 +172,11 @@ class ProjectSymbolGraph:
         if roots:
             effective_roots = [r.resolve() for r in roots]
         elif file_paths:
-            common = Path(os.path.commonpath([str(f.resolve().parent) for f in file_paths]))
-            effective_roots = [common]
+            try:
+                common = Path(os.path.commonpath([str(f.resolve().parent) for f in file_paths]))
+                effective_roots = [common]
+            except ValueError:
+                effective_roots = list(dict.fromkeys(f.resolve().parent for f in file_paths))
         else:
             effective_roots = [Path.cwd().resolve()]
 

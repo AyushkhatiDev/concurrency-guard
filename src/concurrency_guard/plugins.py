@@ -30,13 +30,17 @@ def load_plugins(root: Path, paths: list[str]) -> list[CGuardRulePlugin]:
 
     root = root.resolve()
     result: list[CGuardRulePlugin] = []
+    seen_paths: set[Path] = set()
     used_ids = set(RULE_REGISTRY)
     for relative in paths:
         supplied = Path(relative)
         try:
             path = (root / supplied).resolve(strict=True)
-            if supplied.is_absolute() or not path.is_relative_to(root) or path.suffix != ".py":
+            if supplied.is_absolute() or not path.is_relative_to(root) or not path.is_file() or path.suffix != ".py":
                 raise PluginError("expected a workspace-relative Python file")
+            if path in seen_paths:
+                continue
+            seen_paths.add(path)
             name = "_cguard_plugin_" + hashlib.sha256(str(path).encode()).hexdigest()
             spec = importlib.util.spec_from_file_location(name, path)
             if spec is None or spec.loader is None:
@@ -46,7 +50,9 @@ def load_plugins(root: Path, paths: list[str]) -> list[CGuardRulePlugin]:
             try:
                 spec.loader.exec_module(module)
             finally:
-                del sys.modules[name]
+                sys.modules.pop(name, None)
+            if not hasattr(module, "PLUGIN"):
+                raise PluginError("plugin module must export PLUGIN")
             plugin: CGuardRulePlugin = module.PLUGIN
             if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,127}", plugin.rule_id) or plugin.rule_id in used_ids:
                 raise PluginError("invalid or duplicate rule_id")

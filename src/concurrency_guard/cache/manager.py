@@ -360,3 +360,13 @@ class CacheManager:
                 logger.warning("Cache clear failed on '%s': %s", self.cache_db_path, exc)
                 if self._is_corruption(exc):
                     self._recreate_db()
+
+    def get_entry_count(self) -> int:
+        """Return total number of entries currently stored in file_cache."""
+        with self._lock:
+            try:
+                with self._get_connection() as conn:
+                    row = conn.execute("SELECT COUNT(*) FROM file_cache").fetchone()
+                    return int(row[0]) if row else 0
+            except (sqlite3.Error, OSError):
+                return 0

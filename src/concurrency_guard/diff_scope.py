@@ -23,11 +23,23 @@ def _git(directory: Path, *args: str) -> bytes:
 def changed_python_paths(directory: Path, ref: str) -> set[Path]:
     root = Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel")).removesuffix("\n")).resolve()
     commit = _git(directory, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
-    changes = _git(directory, "diff", "--no-renames", "--name-only", "-z", f"{commit}...HEAD", "--")
-    return {
-        (root / os.fsdecode(name)).resolve()
-        for name in changes.split(b"\0") if name.endswith(b".py")
-    }
+    changes = _git(
+        directory,
+        "diff",
+        "--no-renames",
+        "--diff-filter=ACMRTUXB",
+        "--name-only",
+        "-z",
+        f"{commit}...HEAD",
+        "--",
+    )
+    changed: set[Path] = set()
+    for name in changes.split(b"\0"):
+        if name.endswith(b".py"):
+            candidate = root / os.fsdecode(name)
+            if not candidate.is_symlink() and candidate.is_file():
+                changed.add(candidate.resolve())
+    return changed
 
 
 def impacted_python_paths(

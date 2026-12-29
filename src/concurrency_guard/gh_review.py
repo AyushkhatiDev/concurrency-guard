@@ -386,11 +386,12 @@ def format_suggestion_comment(
     marker = f"<!-- cguard:finding:{finding.rule_id}:{finding.lineno} -->"
 
     if patch_snip:
+        body_code = patch_snip.strip("\r\n")
         comment_body = (
             f"⚠️ **ConcurrencyGuard Security Alert (`{finding.rule_id}`)**: {explanation}\n\n"
             f"```suggestion\n"
             f"# Applied ConcurrencyGuard automated LibCST patch:\n"
-            f"{patch_snip.strip()}\n"
+            f"{body_code}\n"
             f"```\n\n"
             f"{marker}"
         )
@@ -422,8 +423,18 @@ def detect_github_environment() -> dict[str, Optional[str]]:
         if event_path and Path(event_path).is_file():
             try:
                 event_data = json.loads(Path(event_path).read_text(encoding="utf-8"))
-                if "pull_request" in event_data and "number" in event_data["pull_request"]:
-                    pr_num_str = str(event_data["pull_request"]["number"])
+                if isinstance(event_data, dict):
+                    pr_obj = event_data.get("pull_request")
+                    issue_obj = event_data.get("issue")
+                    raw_num = (
+                        pr_obj.get("number")
+                        if isinstance(pr_obj, dict)
+                        else issue_obj.get("number")
+                        if isinstance(issue_obj, dict) and isinstance(issue_obj.get("pull_request"), dict)
+                        else event_data.get("number")
+                    )
+                    if raw_num is not None:
+                        pr_num_str = str(raw_num)
             except (json.JSONDecodeError, OSError):
                 pass
 
@@ -568,6 +579,9 @@ def is_duplicate_comment(comment: ReviewComment, existing_comments: list[dict[st
             existing_line = existing.get("original_line")
         if existing_line != comment.line:
             continue
+        existing_side = existing.get("side")
+        if isinstance(existing_side, str) and existing_side != comment.side:
+            continue
 
         existing_body = existing.get("body", "")
         if not isinstance(existing_body, str):
@@ -599,12 +613,14 @@ def run_pr_review(
     if not dry_run and token:
         try:
             existing_comments = fetch_existing_pr_comments(repo, pr_number, token)
-        except urllib.error.HTTPError:
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
             existing_comments = []
 
     created_count = 0
     skipped_count = 0
     comments_payload: list[dict[str, Any]] = []
+    source_cache: dict[str, Optional[str]] = {}
+    parsed_diff = parse_unified_diff(diff_text) if diff_text.strip() else {}
 
     for finding in findings:
         pos = map_finding_to_pr_diff(finding, diff_text)
@@ -612,12 +628,43 @@ def run_pr_review(
             # Finding is outside PR diff lines; cannot attach inline review comment
             continue
 
-        body = format_suggestion_comment(finding)
+        if finding.filename not in source_cache:
+            p = Path(finding.filename)
+            if p.is_file():
+                try:
+                    source_cache[finding.filename] = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    source_cache[finding.filename] = None
+            else:
+                source_cache[finding.filename] = None
+
+        source_text = source_cache[finding.filename]
+        start_line: Optional[int] = None
+        comment_line = pos.line
+        rep: Optional[str] = None
+        if source_text is not None:
+            rep, best_start, best_end = _extract_cst_replacement(source_text, finding.rule_id, finding.lineno)
+            if (
+                rep is not None
+                and best_start is not None
+                and best_end is not None
+                and best_start < best_end
+            ):
+                diff_file = parsed_diff.get(pos.path)
+                if diff_file is not None:
+                    for hunk in diff_file.hunks:
+                        if hunk.new_start <= best_start <= best_end <= hunk.new_start + max(1, hunk.new_count) - 1:
+                            start_line = best_start
+                            comment_line = best_end
+                            break
+
+        body = format_suggestion_comment(finding, source_code=source_text, replacement_code=rep)
         comment = ReviewComment(
             path=pos.path,
-            line=pos.line,
+            line=comment_line,
             body=body,
             commit_id=commit_id,
+            start_line=start_line,
         )
 
         if is_duplicate_comment(comment, existing_comments):
@@ -634,7 +681,7 @@ def run_pr_review(
                 comments_payload.append(res)
                 existing_comments.append({"path": comment.path, "line": comment.line, "body": comment.body})
                 created_count += 1
-            except urllib.error.HTTPError:
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
                 pass
 
     return ReviewResult(

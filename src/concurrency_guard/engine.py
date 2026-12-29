@@ -133,8 +133,15 @@ def scan_project_parallel(
     else:
         effective_jobs = 1
 
-    # Preserve discovery order while preventing duplicate scans for repeated inputs.
-    file_paths = list(dict.fromkeys(file_paths))
+    # Preserve discovery order while preventing duplicate scans for resolved aliases/symlinks.
+    deduped_paths: list[Path] = []
+    seen_resolved: set[Path] = set()
+    for p in file_paths:
+        rp = p.resolve()
+        if rp not in seen_resolved:
+            seen_resolved.add(rp)
+            deduped_paths.append(p)
+    file_paths = deduped_paths
 
     # Step 1: Parse-Once IR
     if parsed_modules is None:

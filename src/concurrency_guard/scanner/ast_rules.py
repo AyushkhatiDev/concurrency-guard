@@ -2157,6 +2157,11 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         connection pool errors and concurrent session use.
         """
         session_var_names = {"db", "session", "db_session", "async_session"}
+        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+            if arg.annotation:
+                ann = ast.unparse(arg.annotation).lower()
+                if "session" in ann and "maker" not in ann and "factory" not in ann:
+                    session_var_names.add(arg.arg.lower())
         bg_task_vars: set[str] = set()
         for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
             if arg.annotation and "backgroundtasks" in ast.unparse(arg.annotation).lower():
@@ -2245,7 +2250,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             is_locked_context = False
             for item in with_stmt.items:
                 ctx_name = _expr_name(item.context_expr).lower()
-                if "atomic" in ctx_name or "lock" in ctx_name or "semaphore" in ctx_name:
+                if (
+                    "atomic" in ctx_name
+                    or _is_lock_expr(item.context_expr, self.custom_lock_names)
+                ):
                     is_locked_context = True
                     break
 
@@ -2273,7 +2281,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for with_stmt in (n for n in local_nodes if isinstance(n, (ast.With, ast.AsyncWith))):
             is_lock = False
             for item in with_stmt.items:
-                if _is_lock_expr(item.context_expr):
+                if _is_lock_expr(item.context_expr, self.custom_lock_names):
                     is_lock = True
                     break
 
@@ -2572,6 +2580,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                     name = n.id.lower()
                 elif isinstance(n, ast.Attribute):
                     name = n.attr.lower()
+                elif isinstance(n, ast.keyword) and n.arg == "with_for_update":
+                    if isinstance(n.value, ast.Constant) and bool(n.value.value):
+                        has_idempotency = True
+                        break
                 elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
                     name = n.func.attr.lower()
                     if name in ("with_for_update", "select_for_update"):
@@ -2927,7 +2939,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for assignment in local_nodes:
             if isinstance(assignment, ast.Assign) and isinstance(assignment.value, ast.Call):
                 factory = _expr_name(assignment.value.func).lower().split(".")
-                if any(part in {"redis", "strictredis"} for part in factory):
+                if any(part in {"redis", "strictredis", "aioredis", "asyncredis"} for part in factory):
                     redis_receivers.update(_expr_name(t) for t in assignment.targets)
 
         def _redis_receiver(call: ast.Call) -> str:
@@ -2935,7 +2947,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 return ""
             base = _expr_name(call.func.value)
             tokens = base.lower().replace("_", ".").split(".")
-            return base if "redis" in tokens or base in redis_receivers else ""
+            return base if any(tok in {"redis", "aioredis", "asyncredis"} for tok in tokens) or base in redis_receivers else ""
 
         def _is_redis_get(call: ast.Call) -> bool:
             return (

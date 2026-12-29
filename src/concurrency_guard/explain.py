@@ -78,6 +78,15 @@ def list_supported_rules() -> list[str]:
     return sorted(RULE_REGISTRY)
 
 
+def format_rule_summary() -> str:
+    """Return a multi-line summary index of all built-in ConcurrencyGuard rules."""
+    rows: list[str] = []
+    for rid in list_supported_rules():
+        desc = RULE_REGISTRY[rid]["shortDescription"]["text"]
+        rows.append(f"{rid}  {desc}")
+    return "\n".join(rows)
+
+
 def explain_rule(rule_id: str) -> str:
     normalized = rule_id.strip().upper()
     meta = RULE_REGISTRY[normalized]
