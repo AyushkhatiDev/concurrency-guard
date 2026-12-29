@@ -222,7 +222,9 @@ class FileCache:
             except OSError:
                 return 0
             for item in entries:
-                if re.fullmatch(r"[0-9a-f]{64}\.json", item.name) is None:
+                if re.fullmatch(r"[0-9a-f]{64}\.json", item.name) is None and not (
+                    item.name.startswith("tmp") and item.is_file()
+                ):
                     continue
                 try:
                     if item.is_file() or item.is_symlink():
