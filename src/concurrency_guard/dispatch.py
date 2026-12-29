@@ -917,7 +917,8 @@ class Analysis:
                                 self.overrides[f"@{id(exception)}"] = "asyncio.CancelledError"
                     self.block(handler.body, state.copy())
                 self.block(attempt.orelse, state.copy())
-                self.block(attempt.finalbody, state.copy())
+                if attempt.finalbody:
+                    state = self.block(attempt.finalbody, state)
                 continue
             if isinstance(stmt, ast.For) and invalid_range(stmt, self.names):
                 state.reachable = False
