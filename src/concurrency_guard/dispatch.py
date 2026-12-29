@@ -1023,7 +1023,11 @@ class Analysis:
                         state.excluded.pop(slot.id, None)
                         state.tables.pop(slot.id, None)
                         state.escaped.discard(slot.id)
-                        if len(targets) == 1 and isinstance(stmt.value, ast.Dict) and self.local_table(slot.id):
+                        if (
+                            len(targets) == 1
+                            and isinstance(stmt.value, (ast.Dict, ast.Call, ast.BinOp))
+                            and self.local_table(slot.id)
+                        ):
                             table = self.table(stmt.value, state)
                             if table is not None:
                                 state.tables[slot.id] = table
