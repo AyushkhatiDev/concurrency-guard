@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.20.0
+
+- Harden async, callback, coroutine, and deadlock analysis: track `AnnAssign` and `Semaphore`/`BoundedSemaphore` locks in project deadlock identity graphs (`CG-029`), preserve coroutine ownership and `AsyncSession` flow across `match`/`case` and `try`/`except`/`finally` arms (`CG-031`, `CG-034`, `CG-036`), track `__init__` `self.<attr>` state and locks (`CG-030`), detect `asyncio.Runner` assignments (`CG-037`) and keyword `callback=` runners (`CG-040`), pair nested block siblings for callback review (`CG-042`), and canonicalize `asyncio.locks`/`exceptions`/`futures` aliases.
+- Harden dispatch, iteration, loop-summary, and key-folding engines: union reachable `BoolOp` `or` branch facts in `narrow()`, apply `finally`-block table clears/writes across `try` exits, unwrap `Annotated`/`Optional`/`|` `Literal` annotations in `seed()`, resolve `IntEnum`, `.upper()`/`.capitalize()`/`.swapcase()`, `dict.fromkeys` dispatch tables, finite float scalars in `truth_of()`, bitwise/shift ops and reversed guards in `loop_values`, two-arg `range(0, i)` triangular bounds, and `sorted(..., reverse=...)`/composed zero-trip adapters.
+- Harden scanner, fixer, cache, CLI, and `cguard` package parity: support Python 3.11+ `TryStar` (`except*`) in `cfg` and `taint_tracker`, ignore out-of-root relative imports and mixed roots in `call_graph`, match `pkg/__init__.py` suffix fallbacks in `project_graph`, preserve outer wildcard suppressions on rule-scoped `# cg:ignore-end` with `TokenError` recovery, stack nested function scopes in `TransactionOnCommitTransformer`, resolve symlinked paths in `diff_utils`, add `cguard explain --list`, deduplicate `gh_review` single-run comments and `config` lists, normalize `baseline`/`report` CWEs, mirror `cguard.{cfg,async_rules,explain,scenarios,shared_state}`, and unlink corrupt cache entries automatically.
+
 ## 4.19.0
 
 - Harden `CG-001`..`CG-030` AST, CFG, and taint rules: detect comprehension/while-loop queries (`CG-003`), `Request.headers` idempotency reads (`CG-002`), `flush()` `IntegrityError` & upserts (`CG-004`), line-ordered variable rebinding and loop targets (`CG-001`), ARQ `pool.enqueue_job` and multi-commit dispatch windows (`CG-022`), sequential transaction lock spans (`CG-024`), sync `httpx`/`os.system` in coroutines (`CG-025`), typed `BackgroundTasks` (`CG-019`), `ast.Match` CFG arms & taint tracking (`CG-015`, `CG-028`, `CG-030`), and nested-scope exclusion inside `with` blocks.

@@ -67,7 +67,7 @@ def compute_rules_hash(
                 pass
     hasher.update(bytes([ignore_pragma]))
     hasher.update(f"py{sys.version_info[0]}.{sys.version_info[1]}:".encode("ascii"))
-    hasher.update(b"builtin_rules_cache_v19")
+    hasher.update(b"builtin_rules_cache_v20")
     return hasher.hexdigest()
 
 
