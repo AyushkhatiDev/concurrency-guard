@@ -2245,7 +2245,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             is_locked_context = False
             for item in with_stmt.items:
                 ctx_name = _expr_name(item.context_expr).lower()
-                if "atomic" in ctx_name or "lock" in ctx_name or "semaphore" in ctx_name:
+                if (
+                    "atomic" in ctx_name
+                    or _is_lock_expr(item.context_expr, self.custom_lock_names)
+                ):
                     is_locked_context = True
                     break
 
@@ -2273,7 +2276,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         for with_stmt in (n for n in local_nodes if isinstance(n, (ast.With, ast.AsyncWith))):
             is_lock = False
             for item in with_stmt.items:
-                if _is_lock_expr(item.context_expr):
+                if _is_lock_expr(item.context_expr, self.custom_lock_names):
                     is_lock = True
                     break
 
