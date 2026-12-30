@@ -216,10 +216,11 @@ def coroutine_scopes(module: ast.Module, callbacks: dict[ast.Name, ast.AsyncFunc
         visible.update(definitions)
         available_after = {name: fn.lineno for name, fn in definitions.items()}
         for stmt in scope.body:
-            if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Name):
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Name):
                 source = stmt.value.id
                 if source in visible and available_after.get(source, 0) < stmt.lineno:
-                    for target_name in stmt.targets:
+                    targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+                    for target_name in targets:
                         if (isinstance(target_name, ast.Name) and writes[target_name.id] == 1
                                 and target_name.id not in externally_bound):
                             visible[target_name.id] = visible[source]
