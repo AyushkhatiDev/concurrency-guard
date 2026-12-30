@@ -41,6 +41,8 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
             "collections.defaultdict",
             "collections.deque",
             "collections.Counter",
+            "collections.OrderedDict",
+            "OrderedDict",
         }
 
         def record_decl(stmts: list[ast.stmt], *, accept_self: bool = False) -> None:
@@ -68,7 +70,9 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
                             locks.add(target_name)
                         if resolved in container_types or name in container_types:
                             shared.add(target_name)
-                    elif isinstance(s.value, (ast.Dict, ast.List, ast.Set)) or (
+                    elif isinstance(
+                        s.value, (ast.Dict, ast.List, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+                    ) or (
                         isinstance(s.value, ast.Constant) and type(s.value.value) is int
                     ):
                         shared.add(target_name)
