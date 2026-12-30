@@ -257,16 +257,39 @@ def _assignment_target_name(node: ast.AST) -> str:
 
 def _mutated_targets(node: ast.AST) -> set[str]:
     targets: set[str] = set()
+    mutating_methods = {
+        "append",
+        "appendleft",
+        "extend",
+        "extendleft",
+        "update",
+        "pop",
+        "popleft",
+        "popitem",
+        "remove",
+        "discard",
+        "setdefault",
+        "clear",
+        "add",
+        "insert",
+        "sort",
+        "reverse",
+    }
     for child in _walk_local_nodes(node, include_self=True):
         if isinstance(child, ast.AugAssign):
             targets.add(_assignment_target_name(child.target))
         elif isinstance(child, ast.Assign):
             for target in child.targets:
                 targets.add(_assignment_target_name(target))
+        elif isinstance(child, ast.AnnAssign) and child.value is not None:
+            targets.add(_assignment_target_name(child.target))
+        elif isinstance(child, ast.Delete):
+            for target in child.targets:
+                targets.add(_assignment_target_name(target))
         elif (
             isinstance(child, ast.Call)
             and isinstance(child.func, ast.Attribute)
-            and child.func.attr in {"append", "extend", "update", "pop", "remove", "setdefault", "clear"}
+            and child.func.attr in mutating_methods
         ):
             targets.add(_assignment_target_name(child.func.value))
     return {target for target in targets if target}
@@ -1562,7 +1585,22 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             elif can_mutate and isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 if isinstance(call.func, ast.Attribute) and call.func.attr in {
-                    "append", "extend", "update", "pop", "remove", "setdefault", "clear", "add"
+                    "append",
+                    "appendleft",
+                    "extend",
+                    "extendleft",
+                    "update",
+                    "pop",
+                    "popleft",
+                    "popitem",
+                    "remove",
+                    "discard",
+                    "setdefault",
+                    "clear",
+                    "add",
+                    "insert",
+                    "sort",
+                    "reverse",
                 }:
                     root = _target_root_name(call.func.value)
                     if root in entity_sources:
@@ -1570,13 +1608,21 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         if not q_db_locked or id(stmt) in unlocked:
                             reported_entities.add((root, q_line, q_end_line))
 
-            # Case D: Mutating helper calls, e.g. debit_account(user, 50) or await debit_account(user, 50)
+            # Case D: Mutating helper calls, e.g. debit_account(user, 50) or res = await debit_account(user, 50)
             if can_mutate:
                 call_obj: Optional[ast.Call] = None
                 if isinstance(stmt, ast.Expr):
                     expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
                     if isinstance(expr_val, ast.Call):
                         call_obj = expr_val
+                elif (
+                    isinstance(stmt, ast.Assign)
+                    or (isinstance(stmt, (ast.AnnAssign, ast.NamedExpr)) and stmt.value is not None)
+                ):
+                    assert stmt.value is not None
+                    rhs_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
+                    if isinstance(rhs_val, ast.Call):
+                        call_obj = rhs_val
                 elif isinstance(stmt, ast.Call):
                     call_obj = stmt
                 elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
