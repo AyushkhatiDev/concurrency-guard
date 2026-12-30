@@ -673,7 +673,8 @@ def findings_to_sarif(
     for metadata in rules_list:
         plugin_finding = plugin_metadata.get(metadata["id"])
         if plugin_finding is not None and metadata["id"] not in RULE_REGISTRY:
-            metadata["properties"]["tags"] = ["concurrency", plugin_finding.cwe]
+            cwe_tag = (plugin_finding.cwe or "").strip()
+            metadata["properties"]["tags"] = ["concurrency", cwe_tag] if cwe_tag else ["concurrency"]
             metadata["defaultConfiguration"]["level"] = map_confidence_to_level(
                 plugin_finding.confidence, plugin_finding.rule_id
             )
