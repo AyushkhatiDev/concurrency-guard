@@ -421,7 +421,7 @@ def analyze_module_functions(
                             param_aliases[target.id] = param_aliases[val.id]
                         if isinstance(val, ast.Call):
                             # Inherit query source from arguments (e.g. res = await db.execute(stmt))
-                            for arg in val.args:
+                            for arg in [*val.args, *(kw.value for kw in val.keywords)]:
                                 if isinstance(arg, ast.Name) and arg.id in var_query_sources:
                                     is_q, has_lock = var_query_sources[arg.id]
                                     var_query_sources[target.id] = (is_q, has_lock or _has_ast_query_lock(val))
@@ -439,7 +439,7 @@ def analyze_module_functions(
                 if isinstance(val, ast.Name) and val.id in param_aliases:
                     param_aliases[node.target.id] = param_aliases[val.id]
                 if isinstance(val, ast.Call):
-                    for arg in val.args:
+                    for arg in [*val.args, *(kw.value for kw in val.keywords)]:
                         if isinstance(arg, ast.Name) and arg.id in var_query_sources:
                             is_q, has_lock = var_query_sources[arg.id]
                             var_query_sources[node.target.id] = (is_q, has_lock or _has_ast_query_lock(val))
@@ -452,17 +452,19 @@ def analyze_module_functions(
                     _, prev_l = var_query_sources.get(node.target.id, (False, False))
                     var_query_sources[node.target.id] = (True, prev_l or has_lock)
 
-            # Check parameter mutations (AugAssign: user.balance -= 50)
-            if isinstance(node, ast.AugAssign):
+            # Check parameter mutations (AugAssign / AnnAssign / Delete / Assign)
+            if isinstance(node, ast.AugAssign) or (
+                isinstance(node, ast.AnnAssign)
+                and node.value is not None
+                and isinstance(node.target, (ast.Attribute, ast.Subscript))
+            ):
                 root = _extract_target_root_name(node.target)
                 if root in param_aliases:
                     param = param_aliases[root]
                     summary.mutated_param_names.add(param)
                     if param in param_to_idx:
                         summary.mutated_param_indices.add(param_to_idx[param])
-
-            # Check parameter mutations (Assign: user.balance = ..., user.status = ...)
-            elif isinstance(node, ast.Assign):
+            elif isinstance(node, (ast.Delete, ast.Assign)):
                 for target in node.targets:
                     if isinstance(target, (ast.Attribute, ast.Subscript)):
                         root = _extract_target_root_name(target)
@@ -476,7 +478,9 @@ def analyze_module_functions(
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 call = node.value
                 if isinstance(call.func, ast.Attribute) and call.func.attr in {
-                    "append", "extend", "update", "pop", "remove", "clear", "setdefault", "add"
+                    "append", "appendleft", "extend", "extendleft", "update", "pop",
+                    "popleft", "popitem", "remove", "discard", "insert", "clear",
+                    "setdefault", "add", "sort", "reverse",
                 }:
                     root = _extract_target_root_name(call.func.value)
                     if root in param_aliases:
