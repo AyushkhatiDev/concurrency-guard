@@ -3313,7 +3313,12 @@ def _custom_rule_findings(tree: ast.AST, filename: str, rules: list[dict[str, An
         nodes = list(_walk_local_nodes(function, include_self=False))
         calls = {_expr_name(n.func) for n in nodes if isinstance(n, ast.Call)}
         modified = _mutated_targets(function)
-        contexts = {_expr_name(item.context_expr) for n in ast.walk(function) if isinstance(n, (ast.With, ast.AsyncWith)) for item in n.items}
+        contexts = {
+            _expr_name(item.context_expr)
+            for n in nodes
+            if isinstance(n, (ast.With, ast.AsyncWith))
+            for item in n.items
+        }
         for rule in rules:
             rule_id = str(rule.get("id", rule.get("rule_id", "CUSTOM")))
             wanted_function = rule.get("function") or rule.get("call")
@@ -3405,13 +3410,13 @@ def discover_python_files(path: Path, config: Optional[Any] = None) -> list[Path
 
     py_files: list[Path] = []
     for root, dirs, files in os.walk(path):
-        dirs[:] = [
+        dirs[:] = sorted(
             d for d in dirs
             if not d.startswith(".")
             and d not in EXCLUDED_DIRS
             and not (Path(root) / d).is_symlink()
             and not (config is not None and hasattr(config, "is_path_excluded") and config.is_path_excluded(Path(root) / d, root_dir=path))
-        ]
+        )
         for f in sorted(files):
             if f.endswith(".py"):
                 fpath = Path(root) / f
