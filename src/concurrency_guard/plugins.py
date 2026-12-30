@@ -54,11 +54,15 @@ def load_plugins(root: Path, paths: list[str]) -> list[CGuardRulePlugin]:
             if not hasattr(module, "PLUGIN"):
                 raise PluginError("plugin module must export PLUGIN")
             plugin: CGuardRulePlugin = module.PLUGIN
-            if not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,127}", plugin.rule_id) or plugin.rule_id in used_ids:
+            if (
+                not isinstance(plugin.rule_id, str)
+                or not re.fullmatch(r"[A-Z0-9][A-Z0-9_.-]{0,127}", plugin.rule_id)
+                or plugin.rule_id in used_ids
+            ):
                 raise PluginError("invalid or duplicate rule_id")
-            if plugin.severity not in {"HIGH", "MEDIUM", "LOW"}:
+            if not isinstance(plugin.severity, str) or plugin.severity not in {"HIGH", "MEDIUM", "LOW"}:
                 raise PluginError("severity must be HIGH, MEDIUM, or LOW")
-            if not re.fullmatch(r"CWE-[1-9][0-9]*", plugin.cwe):
+            if not isinstance(plugin.cwe, str) or not re.fullmatch(r"CWE-[1-9][0-9]*", plugin.cwe):
                 raise PluginError("cwe must be a CWE identifier such as CWE-362")
             if not callable(plugin.check):
                 raise PluginError("PLUGIN.check must be callable")
