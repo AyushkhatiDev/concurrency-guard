@@ -60,20 +60,37 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
                                      body=ast.Subscript(value=branch.body, slice=item.slice, ctx=ast.Load()),
                                      orelse=ast.Subscript(value=branch.orelse, slice=item.slice, ctx=ast.Load())))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.BinOp)
-              and isinstance(item.value.op, ast.BitOr) and isinstance(item.value.left, ast.Dict)
-              and isinstance(item.value.right, ast.Dict) and dynamic_key(item.slice)):
-            left, right = item.value.left, item.value.right
-            if len(left.keys) + len(right.keys) > 32:
+              and isinstance(item.value.op, ast.BitOr) and dynamic_key(item.slice)):
+            merged_keys: list[ast.expr | None] = []
+            merged_values: list[ast.expr] = []
+            parts: list[ast.expr] = [item.value]
+            valid_merge = True
+            while parts:
+                cur_part = parts.pop()
+                if isinstance(cur_part, ast.BinOp) and isinstance(cur_part.op, ast.BitOr):
+                    parts.append(cur_part.right)
+                    parts.append(cur_part.left)
+                elif isinstance(cur_part, ast.Dict):
+                    merged_keys.extend(cur_part.keys)
+                    merged_values.extend(cur_part.values)
+                else:
+                    valid_merge = False
+                    break
+            if not valid_merge or len(merged_keys) > 32:
                 return []
-            merged = ast.Dict(keys=left.keys + right.keys, values=left.values + right.values)
+            merged = ast.Dict(keys=merged_keys, values=merged_values)
             pending.append(ast.Subscript(value=merged, slice=item.slice, ctx=ast.Load()))
         elif (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Dict)
               and dynamic_key(item.slice) and len(item.value.keys) <= 32):
-            entries: dict[str, ast.expr] = {}
+            entries: dict[tuple[type, object], ast.expr] = {}
             for key, callback in zip(item.value.keys, item.value.values):
-                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+                if (
+                    not isinstance(key, ast.Constant)
+                    or isinstance(key.value, bool)
+                    or not isinstance(key.value, (str, int))
+                ):
                     return []
-                entries[key.value] = callback
+                entries[(type(key.value), key.value)] = callback
             pending.extend(reversed(list(entries.values())))
         else:
             choices.append(item)
