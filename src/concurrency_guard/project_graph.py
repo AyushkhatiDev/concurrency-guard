@@ -298,8 +298,17 @@ class ProjectSymbolGraph:
                     for kw_arg in func_node.args.kwonlyargs:
                         param_to_idx.setdefault(kw_arg.arg, len(param_to_idx))
 
-                    # Inspect calls within func_node
-                    for call in (n for n in ast.walk(func_node) if isinstance(n, ast.Call)):
+                    # Inspect local calls within func_node without descending into nested definitions
+                    local_nodes: list[ast.AST] = []
+                    stack_nodes: list[ast.AST] = list(ast.iter_child_nodes(func_node))
+                    while stack_nodes:
+                        cur = stack_nodes.pop()
+                        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                            continue
+                        local_nodes.append(cur)
+                        stack_nodes.extend(ast.iter_child_nodes(cur))
+
+                    for call in (n for n in local_nodes if isinstance(n, ast.Call)):
                         res = graph.resolve_call(source_path, call)
                         if res is None:
                             continue
@@ -342,7 +351,7 @@ class ProjectSymbolGraph:
                                     changed = True
 
                     # Propagate returned entity taint from helper returns
-                    for ret in (n for n in ast.walk(func_node) if isinstance(n, ast.Return)):
+                    for ret in (n for n in local_nodes if isinstance(n, ast.Return)):
                         if ret.value is not None:
                             val = ret.value.value if isinstance(ret.value, ast.Await) else ret.value
                             if isinstance(val, ast.Call):
