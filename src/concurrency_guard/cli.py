@@ -1284,7 +1284,7 @@ def fix(
             continue
 
         try:
-            rel_path = str(target.relative_to(Path.cwd()))
+            rel_path = str(target.resolve().relative_to(Path.cwd().resolve()))
         except (ValueError, TypeError, OSError):
             rel_path = str(target).lstrip("/")
 
