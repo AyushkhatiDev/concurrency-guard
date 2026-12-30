@@ -267,7 +267,15 @@ def generate_code_actions(
     if not fixable_diags:
         return actions
 
-    # Deduplicate by rule_id to avoid running the patcher multiple times for same rule
+    # Deduplicate by rule_id deterministically to avoid running the patcher multiple times
+    fixable_diags.sort(
+        key=lambda d: (
+            str(d.get("code", "")),
+            int((d.get("range") or {}).get("start", {}).get("line", 0))
+            if isinstance(d.get("range"), dict)
+            else 0,
+        )
+    )
     seen_rules: set[str] = set()
     for diag in fixable_diags:
         rule_id = diag.get("code", "")
@@ -509,24 +517,34 @@ class LanguageServer:
     def _handle_did_open(self, params: dict[str, Any]) -> None:
         """Handle textDocument/didOpen notification."""
         td = params.get("textDocument", {})
+        if not isinstance(td, dict):
+            return
         uri = td.get("uri", "")
+        if not isinstance(uri, str) or not uri:
+            return
         text = td.get("text", "")
+        if not isinstance(text, str):
+            text = ""
         version = td.get("version", 0)
 
-        self._documents.open(uri, text, version)
+        self._documents.open(uri, text, version if isinstance(version, int) else 0)
         self._publish_diagnostics(uri, text)
 
     def _handle_did_change(self, params: dict[str, Any]) -> None:
         """Handle textDocument/didChange notification (full sync)."""
         td = params.get("textDocument", {})
+        if not isinstance(td, dict):
+            return
         uri = td.get("uri", "")
+        if not isinstance(uri, str) or not uri:
+            return
         version = td.get("version")
 
         changes = params.get("contentChanges", [])
-        if changes and "range" not in changes[-1] and isinstance(changes[-1].get("text"), str):
+        if isinstance(changes, list) and changes and isinstance(changes[-1], dict) and "range" not in changes[-1] and isinstance(changes[-1].get("text"), str):
             # Full document sync: last change contains the full text
             text = changes[-1].get("text", "")
-            if self._documents.update(uri, text, version) is not None:
+            if self._documents.update(uri, text, version if isinstance(version, int) else None) is not None:
                 self._publish_diagnostics(uri, text)
 
     def _handle_did_save(self, params: dict[str, Any]) -> None:
