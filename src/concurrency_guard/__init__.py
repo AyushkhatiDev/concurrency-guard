@@ -9,6 +9,7 @@ sys.modules.setdefault("cguard", sys.modules[__name__])
 
 from concurrency_guard import (
     async_rules,
+    atomic_io,
     baseline,
     call_graph,
     cfg,
@@ -25,10 +26,14 @@ from concurrency_guard import (
     scenarios,
     shared_state,
     simulator,
+    source_io,
     watch,
 )
+from concurrency_guard.scanner import ast_rules
 
 sys.modules.setdefault("cguard.async_rules", async_rules)
+sys.modules.setdefault("cguard.ast_rules", ast_rules)
+sys.modules.setdefault("cguard.atomic_io", atomic_io)
 sys.modules.setdefault("cguard.cfg", cfg)
 sys.modules.setdefault("cguard.sarif", sarif)
 sys.modules.setdefault("cguard.call_graph", call_graph)
@@ -40,6 +45,7 @@ sys.modules.setdefault("cguard.plugins", plugins)
 sys.modules.setdefault("cguard.scenarios", scenarios)
 sys.modules.setdefault("cguard.shared_state", shared_state)
 sys.modules.setdefault("cguard.simulator", simulator)
+sys.modules.setdefault("cguard.source_io", source_io)
 sys.modules.setdefault("cguard.gh_review", gh_review)
 sys.modules.setdefault("cguard.lsp", lsp)
 sys.modules.setdefault("cguard.watch", watch)
@@ -49,6 +55,8 @@ sys.modules.setdefault("cguard.report", report)
 cguard_module = sys.modules.get("cguard")
 if cguard_module is not None:
     setattr(cguard_module, "async_rules", async_rules)  # noqa: B010
+    setattr(cguard_module, "ast_rules", ast_rules)  # noqa: B010
+    setattr(cguard_module, "atomic_io", atomic_io)  # noqa: B010
     setattr(cguard_module, "cfg", cfg)  # noqa: B010
     setattr(cguard_module, "sarif", sarif)  # noqa: B010
     setattr(cguard_module, "call_graph", call_graph)  # noqa: B010
@@ -60,6 +68,7 @@ if cguard_module is not None:
     setattr(cguard_module, "scenarios", scenarios)  # noqa: B010
     setattr(cguard_module, "shared_state", shared_state)  # noqa: B010
     setattr(cguard_module, "simulator", simulator)  # noqa: B010
+    setattr(cguard_module, "source_io", source_io)  # noqa: B010
     setattr(cguard_module, "gh_review", gh_review)  # noqa: B010
     setattr(cguard_module, "lsp", lsp)  # noqa: B010
     setattr(cguard_module, "watch", watch)  # noqa: B010
