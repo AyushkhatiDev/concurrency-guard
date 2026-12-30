@@ -213,7 +213,7 @@ def extract_execution_steps(
         steps.append(ExecutionStep("ACT", mutate_line, mutate_snip, "Inserts / creates entity without atomic lock."))
         steps.append(ExecutionStep("COMMIT", commit_line, commit_snip, "Commits transaction without IntegrityError guard."))
     elif finding.rule_id == "CG-002":
-        steps.append(ExecutionStep("CHECK", finding.lineno, read_snip, "POST endpoint accepts submission without Idempotency-Key."))
+        steps.append(ExecutionStep("CHECK", max(1, finding.lineno), read_snip, "POST endpoint accepts submission without Idempotency-Key."))
         steps.append(ExecutionStep("YIELD_BOUNDARY", read_line, read_snip, "Awaits I/O; network retry or concurrent request arrives."))
         steps.append(ExecutionStep("MUTATE", mutate_line, mutate_snip, "Executes side-effect mutation on database state."))
         steps.append(ExecutionStep("COMMIT", commit_line, commit_snip, "Commits duplicate side-effect to database."))
@@ -234,7 +234,10 @@ def simulate_finding(
     """Construct a deterministic multi-worker execution schedule demonstrating race condition."""
     p = Path(finding.filename)
     if source_code is None and p.is_file():
-        source_code = p.read_text(encoding="utf-8", errors="replace")
+        try:
+            source_code = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            source_code = None
 
     read_line, mutate_line, commit_line, steps = extract_execution_steps(finding, source_code=source_code)
     lines = (source_code or "").splitlines()
