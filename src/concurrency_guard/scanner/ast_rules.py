@@ -339,9 +339,12 @@ def _is_reentrant_lock(name: str) -> bool:
 
 def _is_file_write(call: ast.Call) -> bool:
     name = _expr_name(call.func)
-    if name not in {"open", "aiofiles.open"} or len(call.args) < 2:
+    if name not in {"open", "aiofiles.open"}:
         return False
-    mode = call.args[1]
+    if len(call.args) >= 2:
+        mode: Optional[ast.expr] = call.args[1]
+    else:
+        mode = next((kw.value for kw in call.keywords if kw.arg == "mode"), None)
     return isinstance(mode, ast.Constant) and isinstance(mode.value, str) and any(x in mode.value for x in "wax+")
 
 
