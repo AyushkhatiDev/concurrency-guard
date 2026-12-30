@@ -623,6 +623,7 @@ def run_pr_review(
     token: str,
     commit_id: Optional[str] = None,
     dry_run: bool = False,
+    repo_root: Optional[Path] = None,
 ) -> ReviewResult:
     """Execute end-to-end PR review process, mapping findings and dispatching comments."""
     existing_comments: list[dict[str, Any]] = []
@@ -639,13 +640,17 @@ def run_pr_review(
     parsed_diff = parse_unified_diff(diff_text) if diff_text.strip() else {}
 
     for finding in findings:
-        pos = _map_finding_to_diff_files(finding, parsed_diff)
+        pos = _map_finding_to_diff_files(finding, parsed_diff, repo_root=repo_root)
         if pos is None:
             # Finding is outside PR diff lines; cannot attach inline review comment
             continue
 
         if finding.filename not in source_cache:
             p = Path(finding.filename)
+            if not p.is_absolute() and repo_root is not None:
+                candidate = repo_root / p
+                if candidate.is_file():
+                    p = candidate
             if p.is_file():
                 try:
                     source_cache[finding.filename] = p.read_text(encoding="utf-8", errors="replace")
