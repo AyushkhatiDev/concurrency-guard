@@ -1453,11 +1453,11 @@ def apply_all_fixes_with_report(
     if modified:
         file_str = str(filepath) if filepath is not None else "file.py"
         try:
-            p = Path(file_str)
+            p = Path(file_str).resolve(strict=False)
             try:
-                rel_str = str(p.relative_to(Path.cwd()))
+                rel_str = str(p.relative_to(Path.cwd().resolve()))
             except ValueError:
-                rel_str = str(p).lstrip("/")
+                rel_str = str(Path(file_str)).lstrip("/")
         except (ValueError, TypeError, OSError):
             rel_str = file_str.lstrip("/")
         diff = generate_unified_diff(
