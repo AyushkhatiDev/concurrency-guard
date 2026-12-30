@@ -105,30 +105,68 @@ def synthesize_request_payload(
             continue
 
         # Fallback: synthesize based on type and numeric/length constraints
-        min_int = 1
-        min_float = 1.0
+        lower_int: Optional[int] = None
+        upper_int: Optional[int] = None
+        lower_float: Optional[float] = None
+        upper_float: Optional[float] = None
         min_len = 0
+        max_len: Optional[int] = None
         for meta in getattr(field_info, "metadata", ()):
             gt = getattr(meta, "gt", None)
             ge = getattr(meta, "ge", None)
+            lt = getattr(meta, "lt", None)
+            le = getattr(meta, "le", None)
             ml = getattr(meta, "min_length", None)
+            xl = getattr(meta, "max_length", None)
             if isinstance(gt, (int, float)):
-                min_int = max(min_int, int(gt) + 1)
-                min_float = max(min_float, float(gt) + 1.0)
+                cand_i = int(gt) + 1
+                cand_f = float(gt) + 1.0
+                lower_int = cand_i if lower_int is None else max(lower_int, cand_i)
+                lower_float = cand_f if lower_float is None else max(lower_float, cand_f)
             if isinstance(ge, (int, float)):
-                min_int = max(min_int, int(ge))
-                min_float = max(min_float, float(ge))
+                cand_i = int(ge)
+                cand_f = float(ge)
+                lower_int = cand_i if lower_int is None else max(lower_int, cand_i)
+                lower_float = cand_f if lower_float is None else max(lower_float, cand_f)
+            if isinstance(lt, (int, float)):
+                cand_i = int(lt) - 1 if float(lt).is_integer() else int(lt)
+                cand_f = float(lt) - 0.5
+                upper_int = cand_i if upper_int is None else min(upper_int, cand_i)
+                upper_float = cand_f if upper_float is None else min(upper_float, cand_f)
+            if isinstance(le, (int, float)):
+                cand_i = int(le)
+                cand_f = float(le)
+                upper_int = cand_i if upper_int is None else min(upper_int, cand_i)
+                upper_float = cand_f if upper_float is None else min(upper_float, cand_f)
             if isinstance(ml, int):
                 min_len = max(min_len, ml)
+            if isinstance(xl, int):
+                max_len = xl if max_len is None else min(max_len, xl)
+
+        val_int = 1 if lower_int is None else max(1, lower_int)
+        if upper_int is not None and val_int > upper_int:
+            val_int = upper_int
+
+        val_float = 1.0 if lower_float is None else max(1.0, lower_float)
+        if upper_float is not None and val_float > upper_float:
+            val_float = (
+                upper_float
+                if (lower_float is None or upper_float >= lower_float)
+                else lower_float - 0.5
+            )
+
+        str_len = max(4, min_len)
+        if max_len is not None:
+            str_len = max(min_len, min(str_len, max_len))
 
         if annotation is int:
-            payload[field_name] = min_int
+            payload[field_name] = val_int
         elif annotation is float:
-            payload[field_name] = min_float
+            payload[field_name] = val_float
         elif annotation is Decimal:
-            payload[field_name] = Decimal(str(min_int))
+            payload[field_name] = Decimal(str(val_int))
         elif annotation is str:
-            payload[field_name] = "t" * max(4, min_len)
+            payload[field_name] = "t" * str_len
         elif annotation is bool:
             payload[field_name] = True
         else:
