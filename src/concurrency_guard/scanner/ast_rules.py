@@ -3389,7 +3389,11 @@ def _custom_rule_findings(tree: ast.AST, filename: str, rules: list[dict[str, An
 def load_yaml_rules(rule_file: Path) -> list[dict[str, Any]]:
     """Load and validate a YAML rule document (a list or ``rules:`` mapping)."""
     try:
-        document = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+        raw_text = rule_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"Unable to read rule YAML {rule_file}: {error}") from error
+    try:
+        document = yaml.safe_load(raw_text)
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid rule YAML in {rule_file}: {error}") from error
     raw_rules = document.get("rules") if isinstance(document, dict) else document
@@ -3505,10 +3509,19 @@ def scan_file(
 
                 cached = [dict_to_finding(d) for d in raw_cached]
 
+        rule_root = (
+            config.config_source.parent
+            if config is not None and getattr(config, "config_source", None) is not None
+            else None
+        )
         if cached is not None:
             filtered = suppression_filter.filter_findings(cached, file_path=file_path) if suppression_filter is not None else SuppressionFilter().filter_findings(cached, file_path=file_path)
             if config is not None and hasattr(config, "is_rule_enabled"):
-                return [f for f in filtered if config.is_rule_enabled(f.rule_id, file_path=file_path)]
+                return [
+                    f
+                    for f in filtered
+                    if config.is_rule_enabled(f.rule_id, file_path=file_path, root_dir=rule_root)
+                ]
             return filtered
 
     parsed_tree: Optional[ast.AST] = None
@@ -3545,7 +3558,16 @@ def scan_file(
     filter_obj.parse_source(source_code, filepath=file_path)
     final_findings = filter_obj.filter_findings(findings, file_path=file_path)
     if config is not None and hasattr(config, "is_rule_enabled"):
-        final_findings = [f for f in final_findings if config.is_rule_enabled(f.rule_id, file_path=file_path)]
+        rule_root = (
+            config.config_source.parent
+            if getattr(config, "config_source", None) is not None
+            else None
+        )
+        final_findings = [
+            f
+            for f in final_findings
+            if config.is_rule_enabled(f.rule_id, file_path=file_path, root_dir=rule_root)
+        ]
 
     if cache_manager is not None:
         if hasattr(cache_manager, "set"):
