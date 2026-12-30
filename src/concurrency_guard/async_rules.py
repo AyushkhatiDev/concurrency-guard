@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable, Iterator
+from typing import cast
 
 from concurrency_guard.async_scope import qualified, stable_names
 
@@ -108,7 +109,7 @@ def joined_task_names(value: ast.expr | None, aliases: dict[str, str]) -> set[st
 
 def task_coroutine(call: ast.Call) -> ast.expr | None:
     if call.args:
-        return call.args[0]
+        return None if isinstance(call.args[0], ast.Starred) else call.args[0]
     return next((kw.value for kw in call.keywords if kw.arg == "coro"), None)
 
 
@@ -144,13 +145,19 @@ def _shared_sessions(
                 return True
             if isinstance(stmt, ast.AnnAssign) and stmt.value is None and isinstance(stmt.target, ast.Name):
                 continue
-            if isinstance(stmt, ast.Try) and stmt.finalbody:
-                writes = {n.id for block in [stmt.body, stmt.orelse, *(h.body for h in stmt.handlers)]
-                          for inner in block for n in ast.walk(inner)
-                          if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
-                writes.update(h.name for h in stmt.handlers if h.name)
-                if joined(stmt.finalbody, live - writes) is True:
-                    return True
+            if isinstance(stmt, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                try_stmt = cast(ast.Try, stmt)
+                if try_stmt.finalbody:
+                    writes = {
+                        n.id
+                        for block in [try_stmt.body, try_stmt.orelse, *(h.body for h in try_stmt.handlers)]
+                        for inner in block
+                        for n in ast.walk(inner)
+                        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))
+                    }
+                    writes.update(h.name for h in try_stmt.handlers if h.name)
+                    if joined(try_stmt.finalbody, live - writes) is True:
+                        return True
             if isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Constant) and not stmt.test.value:
                 return False
             if isinstance(stmt, ast.If):
