@@ -909,8 +909,9 @@ def render_markdown_report(
     ])
     if metrics.hotspots:
         for idx, h in enumerate(metrics.hotspots[:10], start=1):
+            clean_path = h.path.replace("|", "\\|").replace("`", "\\`")
             lines.append(
-                f"| {idx} | `{h.path}` | **{h.risk_score}** | {h.total_findings} | {h.high_count} | {h.medium_count} | {h.low_count} | {h.auto_fixable_count} |"
+                f"| {idx} | `{clean_path}` | **{h.risk_score}** | {h.total_findings} | {h.high_count} | {h.medium_count} | {h.low_count} | {h.auto_fixable_count} |"
             )
     else:
         lines.append("| — | *No hotspots detected. Clean repository!* | 0 | 0 | 0 | 0 | 0 | 0 |")
@@ -940,10 +941,10 @@ def render_markdown_report(
         for f in findings:
             sev = get_finding_severity(f)
             fixable_mark = "⚡ Yes" if is_auto_fixable(f) else "Manual"
-            msg = f.message.replace("\n", " ")
-            hint = f.suggested_fix_hint.replace("\n", " ")
-            loc = f"`{f.filename}:{f.lineno}`"
-            func = f"`{f.function_name}()`"
+            msg = " ".join(f.message.replace("|", "\\|").splitlines())
+            hint = " ".join(f.suggested_fix_hint.replace("|", "\\|").splitlines())
+            loc = f"`{f.filename}:{f.lineno}`".replace("|", "\\|")
+            func = f"`{f.function_name}()`".replace("|", "\\|")
             lines.append(
                 f"| `{f.rule_id}` | **{sev}** | {loc} | {func} | {fixable_mark} | {msg}<br/>*💡 {hint}* |"
             )
