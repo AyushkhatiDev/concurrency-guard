@@ -162,7 +162,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
                     return _member(owner, attr)
-        if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
+        if factory == "functools.partial" and expr.args and not isinstance(expr.args[0], ast.Starred):
             return qualified(expr.args[0], aliases)
         if factory == "asyncio.Runner":
             return "asyncio.Runner.instance"
