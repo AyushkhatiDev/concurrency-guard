@@ -108,11 +108,16 @@ def _module_sources(tree: ast.Module) -> set[str]:
         value = statement.value
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
         names = {name for target in targets for name in _target_names(target)}
-        if isinstance(value, (ast.Dict, ast.List, ast.Set)):
+        if isinstance(value, (ast.Dict, ast.List, ast.Set, ast.ListComp, ast.SetComp, ast.DictComp)):
             sources.update(names)
         elif isinstance(value, ast.Call):
             rendered = ast.unparse(value).lower()
-            if "redis" in rendered or any("singleton" in name.lower() or "client" in name.lower() for name in names):
+            func_tail = rendered.split("(", 1)[0].rsplit(".", 1)[-1]
+            if (
+                "redis" in rendered
+                or func_tail in {"defaultdict", "deque", "counter", "ordereddict"}
+                or any("singleton" in name.lower() or "client" in name.lower() for name in names)
+            ):
                 sources.update(names)
     return sources
 
@@ -185,6 +190,10 @@ class _FunctionFlow:
                         self.tainted.discard(statement.target.id)
             elif isinstance(statement, ast.AugAssign):
                 self._sink(statement.target, statement.lineno, locked)
+            elif isinstance(statement, ast.Delete):
+                for target in statement.targets:
+                    if isinstance(target, (ast.Subscript, ast.Attribute)):
+                        self._sink(target, statement.lineno, locked)
             else:
                 for call in (child for child in ast.walk(statement) if isinstance(child, ast.Call)):
                     if isinstance(call.func, ast.Attribute) and call.func.attr in _MUTATORS:
