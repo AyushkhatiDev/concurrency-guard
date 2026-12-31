@@ -257,7 +257,10 @@ def _normalize_path(p: str, repo_root: Optional[Union[Path, str]] = None) -> str
         try:
             root_resolved = Path(repo_root).resolve()
             cand = (root_resolved / path_obj).resolve() if not path_obj.is_absolute() else path_obj.resolve()
-            return cand.relative_to(root_resolved).as_posix().lstrip("./")
+            posix_rel = cand.relative_to(root_resolved).as_posix()
+            while posix_rel.startswith("./"):
+                posix_rel = posix_rel[2:]
+            return posix_rel
         except (ValueError, OSError):
             pass
     posix = path_obj.as_posix().replace("\\", "/")
