@@ -136,7 +136,7 @@ class DiffGenerator:
                 patched_code = patch_result.code
                 skipped = patch_result.skipped
                 applied = patch_result.applied
-        except (SyntaxError, ValueError, RecursionError) as exc:
+        except (SyntaxError, ValueError, RecursionError, UnicodeError) as exc:
             logger.error("Preflight syntax validation failed on patch for '%s': %s", file_str, exc)
             return DiffResult(
                 original_code=source_code,
