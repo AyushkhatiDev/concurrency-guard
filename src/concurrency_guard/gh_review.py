@@ -251,7 +251,8 @@ def parse_unified_diff(diff_text: str) -> dict[str, DiffFile]:
 
 def _normalize_path(p: str, repo_root: Optional[Union[Path, str]] = None) -> str:
     """Normalize file path to POSIX relative representation."""
-    path_obj = Path(p)
+    cleaned = p.replace("\\", "/")
+    path_obj = Path(cleaned)
     if repo_root is not None:
         try:
             root_resolved = Path(repo_root).resolve()
@@ -272,20 +273,15 @@ def _paths_match(norm_key: str, finding_norm: str) -> bool:
     return norm_key.endswith(f"/{finding_norm}") or finding_norm.endswith(f"/{norm_key}")
 
 
-def map_finding_to_pr_diff(
+def _map_finding_to_diff_files(
     finding: ASTFinding,
-    diff_text: str,
+    diff_files: dict[str, DiffFile],
     repo_root: Optional[Union[Path, str]] = None,
 ) -> Optional[PRDiffPosition]:
-    """Map an ASTFinding to its corresponding valid line within the PR's unified diff.
-
-    Returns a PRDiffPosition if the finding falls within a diff hunk, or None if
-    the finding is in an unchanged section outside the PR's diff.
-    """
-    if not diff_text.strip():
+    """Map an ASTFinding using an already-parsed unified diff dictionary."""
+    if not diff_files:
         return None
 
-    diff_files = parse_unified_diff(diff_text)
     finding_norm = _normalize_path(finding.filename, repo_root=repo_root)
 
     target_diff_file: Optional[DiffFile] = None
@@ -317,6 +313,26 @@ def map_finding_to_pr_diff(
             )
 
     return None
+
+
+def map_finding_to_pr_diff(
+    finding: ASTFinding,
+    diff_text: str,
+    repo_root: Optional[Union[Path, str]] = None,
+) -> Optional[PRDiffPosition]:
+    """Map an ASTFinding to its corresponding valid line within the PR's unified diff.
+
+    Returns a PRDiffPosition if the finding falls within a diff hunk, or None if
+    the finding is in an unchanged section outside the PR's diff.
+    """
+    if not diff_text.strip():
+        return None
+
+    return _map_finding_to_diff_files(
+        finding,
+        parse_unified_diff(diff_text),
+        repo_root=repo_root,
+    )
 
 
 def _extract_cst_replacement(
@@ -607,6 +623,7 @@ def run_pr_review(
     token: str,
     commit_id: Optional[str] = None,
     dry_run: bool = False,
+    repo_root: Optional[Path] = None,
 ) -> ReviewResult:
     """Execute end-to-end PR review process, mapping findings and dispatching comments."""
     existing_comments: list[dict[str, Any]] = []
@@ -623,13 +640,17 @@ def run_pr_review(
     parsed_diff = parse_unified_diff(diff_text) if diff_text.strip() else {}
 
     for finding in findings:
-        pos = map_finding_to_pr_diff(finding, diff_text)
+        pos = _map_finding_to_diff_files(finding, parsed_diff, repo_root=repo_root)
         if pos is None:
             # Finding is outside PR diff lines; cannot attach inline review comment
             continue
 
         if finding.filename not in source_cache:
             p = Path(finding.filename)
+            if not p.is_absolute() and repo_root is not None:
+                candidate = repo_root / p
+                if candidate.is_file():
+                    p = candidate
             if p.is_file():
                 try:
                     source_cache[finding.filename] = p.read_text(encoding="utf-8", errors="replace")
@@ -653,7 +674,7 @@ def run_pr_review(
                 diff_file = parsed_diff.get(pos.path)
                 if diff_file is not None:
                     for hunk in diff_file.hunks:
-                        if hunk.new_start <= best_start <= best_end <= hunk.new_start + max(1, hunk.new_count) - 1:
+                        if hunk.new_count > 0 and hunk.new_start <= best_start <= best_end <= hunk.new_start + hunk.new_count - 1:
                             start_line = best_start
                             comment_line = best_end
                             break

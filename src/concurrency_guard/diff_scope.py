@@ -21,8 +21,11 @@ def _git(directory: Path, *args: str) -> bytes:
 
 
 def changed_python_paths(directory: Path, ref: str) -> set[Path]:
+    clean_ref = ref.strip()
+    if not clean_ref:
+        raise ValueError("Git ref must not be empty")
     root = Path(os.fsdecode(_git(directory, "rev-parse", "--show-toplevel")).removesuffix("\n")).resolve()
-    commit = _git(directory, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
+    commit = _git(directory, "rev-parse", "--verify", "--end-of-options", f"{clean_ref}^{{commit}}").decode().strip()
     changes = _git(
         directory,
         "diff",

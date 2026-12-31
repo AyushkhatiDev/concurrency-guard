@@ -117,12 +117,15 @@ class CGuardConfig:
 
         # 3. Per-file ignores check
         if file_path and self.per_file_ignores:
+            effective_root = root_dir if root_dir is not None else (
+                self.config_source.parent if self.config_source is not None else None
+            )
             file_str = str(file_path).replace("\\", "/")
             base_name = Path(file_path).name
             rel_str = file_str
-            if root_dir:
+            if effective_root:
                 try:
-                    rel_str = str(Path(file_path).resolve().relative_to(Path(root_dir).resolve())).replace("\\", "/")
+                    rel_str = str(Path(file_path).resolve().relative_to(Path(effective_root).resolve())).replace("\\", "/")
                 except ValueError:
                     pass
 
@@ -147,12 +150,15 @@ class CGuardConfig:
         root_dir: Optional[Union[str, Path]] = None,
     ) -> bool:
         """Check if a file or directory path is excluded."""
+        effective_root = root_dir if root_dir is not None else (
+            self.config_source.parent if self.config_source is not None else None
+        )
         path_obj = Path(path)
         path_str = str(path_obj).replace("\\", "/")
         rel_str = path_str
-        if root_dir:
+        if effective_root:
             try:
-                rel_str = str(path_obj.resolve().relative_to(Path(root_dir).resolve())).replace("\\", "/")
+                rel_str = str(path_obj.resolve().relative_to(Path(effective_root).resolve())).replace("\\", "/")
             except ValueError:
                 pass
 

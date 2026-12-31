@@ -39,18 +39,16 @@ def compute_cache_key(
       - imported module dependency digest (cross-file invalidation)
     """
     hasher = hashlib.sha256()
-    hasher.update(file_bytes)
-    hasher.update(b"\x00")
-    hasher.update(version.encode("utf-8"))
-    hasher.update(b"\x00")
-    if flags:
-        hasher.update(json.dumps(flags, sort_keys=True).encode("utf-8"))
-    hasher.update(b"\x00")
-    if rules_hash:
-        hasher.update(rules_hash.encode("utf-8"))
-    if dependency_digest:
-        hasher.update(b"\x00")
-        hasher.update(dependency_digest.encode("utf-8"))
+    flags_bytes = json.dumps(flags, sort_keys=True).encode("utf-8") if flags else b""
+    for component in (
+        file_bytes,
+        version.encode("utf-8"),
+        flags_bytes,
+        (rules_hash or "").encode("utf-8"),
+        (dependency_digest or "").encode("utf-8"),
+    ):
+        hasher.update(len(component).to_bytes(8, "big"))
+        hasher.update(component)
     return hasher.hexdigest()
 
 

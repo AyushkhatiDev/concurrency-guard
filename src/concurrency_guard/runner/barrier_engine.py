@@ -128,6 +128,8 @@ async def run_barrier_test(
     base_metadata: Optional[Any] = None,
 ) -> BarrierResult:
     """Stress test a FastAPI endpoint or async handler using an asyncio.Barrier."""
+    if workers < 2:
+        raise ValueError("workers must be at least 2 to synchronize concurrent contenders.")
     enable_for_update_locking()
 
     # Seed isolated database state if database objects provided
@@ -375,6 +377,8 @@ async def run_dynamic_barrier_verification(
     initial_quota: int = 50,
 ) -> list[DynamicBarrierResult]:
     """Dynamically discover, seed, and stress-test FastAPI routes in any target file."""
+    if workers < 2:
+        raise ValueError("workers must be at least 2 to synchronize concurrent contenders.")
     from concurrency_guard.runner.route_inspector import discover_fastapi_targets
     from concurrency_guard.runner.schema_synthesizer import synthesize_request_payload
 

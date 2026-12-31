@@ -257,16 +257,39 @@ def _assignment_target_name(node: ast.AST) -> str:
 
 def _mutated_targets(node: ast.AST) -> set[str]:
     targets: set[str] = set()
+    mutating_methods = {
+        "append",
+        "appendleft",
+        "extend",
+        "extendleft",
+        "update",
+        "pop",
+        "popleft",
+        "popitem",
+        "remove",
+        "discard",
+        "setdefault",
+        "clear",
+        "add",
+        "insert",
+        "sort",
+        "reverse",
+    }
     for child in _walk_local_nodes(node, include_self=True):
         if isinstance(child, ast.AugAssign):
             targets.add(_assignment_target_name(child.target))
         elif isinstance(child, ast.Assign):
             for target in child.targets:
                 targets.add(_assignment_target_name(target))
+        elif isinstance(child, ast.AnnAssign) and child.value is not None:
+            targets.add(_assignment_target_name(child.target))
+        elif isinstance(child, ast.Delete):
+            for target in child.targets:
+                targets.add(_assignment_target_name(target))
         elif (
             isinstance(child, ast.Call)
             and isinstance(child.func, ast.Attribute)
-            and child.func.attr in {"append", "extend", "update", "pop", "remove", "setdefault", "clear"}
+            and child.func.attr in mutating_methods
         ):
             targets.add(_assignment_target_name(child.func.value))
     return {target for target in targets if target}
@@ -316,9 +339,12 @@ def _is_reentrant_lock(name: str) -> bool:
 
 def _is_file_write(call: ast.Call) -> bool:
     name = _expr_name(call.func)
-    if name not in {"open", "aiofiles.open"} or len(call.args) < 2:
+    if name not in {"open", "aiofiles.open"}:
         return False
-    mode = call.args[1]
+    if len(call.args) >= 2:
+        mode: Optional[ast.expr] = call.args[1]
+    else:
+        mode = next((kw.value for kw in call.keywords if kw.arg == "mode"), None)
     return isinstance(mode, ast.Constant) and isinstance(mode.value, str) and any(x in mode.value for x in "wax+")
 
 
@@ -1562,7 +1588,22 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
             elif can_mutate and isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
                 call = stmt.value
                 if isinstance(call.func, ast.Attribute) and call.func.attr in {
-                    "append", "extend", "update", "pop", "remove", "setdefault", "clear", "add"
+                    "append",
+                    "appendleft",
+                    "extend",
+                    "extendleft",
+                    "update",
+                    "pop",
+                    "popleft",
+                    "popitem",
+                    "remove",
+                    "discard",
+                    "setdefault",
+                    "clear",
+                    "add",
+                    "insert",
+                    "sort",
+                    "reverse",
                 }:
                     root = _target_root_name(call.func.value)
                     if root in entity_sources:
@@ -1570,13 +1611,21 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                         if not q_db_locked or id(stmt) in unlocked:
                             reported_entities.add((root, q_line, q_end_line))
 
-            # Case D: Mutating helper calls, e.g. debit_account(user, 50) or await debit_account(user, 50)
+            # Case D: Mutating helper calls, e.g. debit_account(user, 50) or res = await debit_account(user, 50)
             if can_mutate:
                 call_obj: Optional[ast.Call] = None
                 if isinstance(stmt, ast.Expr):
                     expr_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
                     if isinstance(expr_val, ast.Call):
                         call_obj = expr_val
+                elif (
+                    isinstance(stmt, ast.Assign)
+                    or (isinstance(stmt, (ast.AnnAssign, ast.NamedExpr)) and stmt.value is not None)
+                ):
+                    assert stmt.value is not None
+                    rhs_val = stmt.value.value if isinstance(stmt.value, ast.Await) else stmt.value
+                    if isinstance(rhs_val, ast.Call):
+                        call_obj = rhs_val
                 elif isinstance(stmt, ast.Call):
                     call_obj = stmt
                 elif isinstance(stmt, ast.Await) and isinstance(stmt.value, ast.Call):
@@ -3313,7 +3362,12 @@ def _custom_rule_findings(tree: ast.AST, filename: str, rules: list[dict[str, An
         nodes = list(_walk_local_nodes(function, include_self=False))
         calls = {_expr_name(n.func) for n in nodes if isinstance(n, ast.Call)}
         modified = _mutated_targets(function)
-        contexts = {_expr_name(item.context_expr) for n in ast.walk(function) if isinstance(n, (ast.With, ast.AsyncWith)) for item in n.items}
+        contexts = {
+            _expr_name(item.context_expr)
+            for n in nodes
+            if isinstance(n, (ast.With, ast.AsyncWith))
+            for item in n.items
+        }
         for rule in rules:
             rule_id = str(rule.get("id", rule.get("rule_id", "CUSTOM")))
             wanted_function = rule.get("function") or rule.get("call")
@@ -3338,7 +3392,11 @@ def _custom_rule_findings(tree: ast.AST, filename: str, rules: list[dict[str, An
 def load_yaml_rules(rule_file: Path) -> list[dict[str, Any]]:
     """Load and validate a YAML rule document (a list or ``rules:`` mapping)."""
     try:
-        document = yaml.safe_load(rule_file.read_text(encoding="utf-8"))
+        raw_text = rule_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"Unable to read rule YAML {rule_file}: {error}") from error
+    try:
+        document = yaml.safe_load(raw_text)
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid rule YAML in {rule_file}: {error}") from error
     raw_rules = document.get("rules") if isinstance(document, dict) else document
@@ -3405,13 +3463,13 @@ def discover_python_files(path: Path, config: Optional[Any] = None) -> list[Path
 
     py_files: list[Path] = []
     for root, dirs, files in os.walk(path):
-        dirs[:] = [
+        dirs[:] = sorted(
             d for d in dirs
             if not d.startswith(".")
             and d not in EXCLUDED_DIRS
             and not (Path(root) / d).is_symlink()
             and not (config is not None and hasattr(config, "is_path_excluded") and config.is_path_excluded(Path(root) / d, root_dir=path))
-        ]
+        )
         for f in sorted(files):
             if f.endswith(".py"):
                 fpath = Path(root) / f
@@ -3454,10 +3512,19 @@ def scan_file(
 
                 cached = [dict_to_finding(d) for d in raw_cached]
 
+        rule_root = (
+            config.config_source.parent
+            if config is not None and getattr(config, "config_source", None) is not None
+            else None
+        )
         if cached is not None:
             filtered = suppression_filter.filter_findings(cached, file_path=file_path) if suppression_filter is not None else SuppressionFilter().filter_findings(cached, file_path=file_path)
             if config is not None and hasattr(config, "is_rule_enabled"):
-                return [f for f in filtered if config.is_rule_enabled(f.rule_id, file_path=file_path)]
+                return [
+                    f
+                    for f in filtered
+                    if config.is_rule_enabled(f.rule_id, file_path=file_path, root_dir=rule_root)
+                ]
             return filtered
 
     parsed_tree: Optional[ast.AST] = None
@@ -3494,7 +3561,16 @@ def scan_file(
     filter_obj.parse_source(source_code, filepath=file_path)
     final_findings = filter_obj.filter_findings(findings, file_path=file_path)
     if config is not None and hasattr(config, "is_rule_enabled"):
-        final_findings = [f for f in final_findings if config.is_rule_enabled(f.rule_id, file_path=file_path)]
+        rule_root = (
+            config.config_source.parent
+            if getattr(config, "config_source", None) is not None
+            else None
+        )
+        final_findings = [
+            f
+            for f in final_findings
+            if config.is_rule_enabled(f.rule_id, file_path=file_path, root_dir=rule_root)
+        ]
 
     if cache_manager is not None:
         if hasattr(cache_manager, "set"):

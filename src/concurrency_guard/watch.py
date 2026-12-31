@@ -20,6 +20,7 @@ from concurrency_guard.scanner.ast_rules import (
     discover_python_files,
     load_yaml_rules,
     scan_source_code,
+    sort_findings,
 )
 from concurrency_guard.scanner.suppression import SuppressionFilter
 from concurrency_guard.source_io import read_python_source
@@ -286,14 +287,23 @@ def watch_project(
             selected: dict[Path, set[str]] = {}
             for finding in findings:
                 selected.setdefault(Path(finding.filename), set()).add(finding.rule_id)
+            fixed_paths: set[Path] = set()
             for changed_path, rule_ids in selected.items():
                 try:
-                    fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                    fix_res = fix_file(changed_path, rules=rule_ids, dry_run=False, write_to_disk=True)
+                    if fix_res.modified:
+                        fixed_paths.add(changed_path)
                     refreshed = _snapshot_file(changed_path)
                     if refreshed is not None:
                         snapshots[changed_path] = refreshed
                 except Exception as err:  # noqa: BLE001
                     errors.append(f"Auto-fix error in {changed_path}: {err}")
+            if fixed_paths:
+                fixed_strs = {str(p) for p in fixed_paths}
+                remaining = [f for f in findings if f.filename not in fixed_strs]
+                rescanned, rescan_errors = _scan_files(sorted(fixed_paths), config=config, custom_rules=custom_rules)
+                findings = sort_findings(remaining + rescanned)
+                errors.extend(rescan_errors)
 
         elapsed = (time.perf_counter() - start) * 1000
 

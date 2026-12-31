@@ -300,7 +300,11 @@ class CacheManager:
 
             content_hash = self.compute_content_hash(file_bytes, dependency_digest=dependency_digest)
             norm_path = self._normalize_path(filepath)
-            scan_results_json = json.dumps(findings)
+            try:
+                scan_results_json = json.dumps(findings)
+            except (TypeError, ValueError, OverflowError) as exc:
+                logger.warning("Cache serialization failed for '%s': %s", filepath, exc)
+                return
             now = time.time()
 
             for attempt in range(2):

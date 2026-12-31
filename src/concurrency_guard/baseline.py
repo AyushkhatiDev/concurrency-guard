@@ -124,7 +124,11 @@ class Baseline:
         p = Path(path).resolve()
         if not p.is_file():
             raise FileNotFoundError(f"Baseline file not found: {path}")
-        return cls.from_json(p.read_text(encoding="utf-8"))
+        try:
+            content = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError as err:
+            raise ValueError(f"Baseline file is not valid UTF-8: {path}") from err
+        return cls.from_json(content)
 
     def save(self, path: Union[str, Path]) -> None:
         """Save Baseline deterministically to a file path."""

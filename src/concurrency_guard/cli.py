@@ -668,14 +668,17 @@ def verify(
         )
         raise typer.Exit(code=1 if headless_result["invariant_violated"] else 0)
 
-    results: list[DynamicBarrierResult] = asyncio.run(
-        run_dynamic_barrier_verification(
-            file_path=file_path,
-            function_name=function,
-            workers=workers,
-            initial_quota=50,
+    try:
+        results: list[DynamicBarrierResult] = asyncio.run(
+            run_dynamic_barrier_verification(
+                file_path=file_path,
+                function_name=function,
+                workers=workers,
+                initial_quota=50,
+            )
         )
-    )
+    except (OSError, ValueError, ImportError) as error:
+        raise typer.BadParameter(str(error), param_hint="--workers") from error
 
     if not results:
         console.print(
@@ -1052,6 +1055,10 @@ def gh_review(
 
         if f.filename not in source_cache:
             src_path = Path(f.filename)
+            if not src_path.is_file() and not src_path.is_absolute():
+                repo_candidate = repo_root / src_path
+                if repo_candidate.is_file():
+                    src_path = repo_candidate
             if src_path.is_file():
                 try:
                     source_cache[f.filename] = src_path.read_text(encoding="utf-8", errors="replace")
@@ -1284,7 +1291,7 @@ def fix(
             continue
 
         try:
-            rel_path = str(target.relative_to(Path.cwd()))
+            rel_path = str(target.resolve().relative_to(Path.cwd().resolve()))
         except (ValueError, TypeError, OSError):
             rel_path = str(target).lstrip("/")
 

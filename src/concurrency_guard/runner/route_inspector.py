@@ -47,7 +47,11 @@ def _extract_mutated_attribute(func_ast: ast.AsyncFunctionDef) -> Optional[str]:
 
 def _check_uses_for_update(func_ast: ast.AsyncFunctionDef) -> bool:
     """Check if the function AST uses .with_for_update() or with_for_update=True."""
-    for node in ast.walk(func_ast):
+    stack: list[ast.AST] = list(ast.iter_child_nodes(func_ast))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
         if isinstance(node, ast.Attribute) and node.attr == "with_for_update":
             return True
         if (
@@ -57,6 +61,7 @@ def _check_uses_for_update(func_ast: ast.AsyncFunctionDef) -> bool:
             and bool(node.value.value)
         ):
             return True
+        stack.extend(ast.iter_child_nodes(node))
     return False
 
 
@@ -148,7 +153,10 @@ def discover_fastapi_targets(
 
         pydantic_model = _extract_pydantic_model(endpoint_fn)
         route_path: str = getattr(route, "path", "")
-        method = min(mutating_methods)  # Pick primary method
+        method = next(
+            (m for m in ("POST", "PUT", "PATCH") if m in mutating_methods),
+            min(mutating_methods),
+        )
 
         targets.append(
             DiscoveredTarget(

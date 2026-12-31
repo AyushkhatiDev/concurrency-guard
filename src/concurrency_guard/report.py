@@ -206,11 +206,20 @@ def compute_audit_metrics(
     else:
         grade = "F"
 
+    def _resolve_key(raw: Union[Path, str]) -> str:
+        s = str(raw)
+        if not s or s == "<memory>":
+            return "<memory>"
+        try:
+            return str(Path(s).resolve(strict=False))
+        except (OSError, RuntimeError):
+            return s
+
     # Scanned and clean files calculations
     if scanned_files is not None:
-        unique_scanned = list(dict.fromkeys(str(Path(sf).resolve()) for sf in scanned_files))
+        unique_scanned = list(dict.fromkeys(_resolve_key(sf) for sf in scanned_files))
         total_files = len(unique_scanned)
-        files_with_findings = {str(Path(f).resolve()) for f in file_findings_map}
+        files_with_findings = {_resolve_key(f) for f in file_findings_map}
         clean_count = max(
             0,
             sum(1 for sf in unique_scanned if sf not in files_with_findings),
@@ -268,6 +277,8 @@ def _extract_source_snippet(
     filename: str, lineno: int, context_lines: int = 2
 ) -> Optional[list[tuple[int, str, bool]]]:
     """Read context lines around lineno safely from disk, returning (line_num, line_text, is_target)."""
+    if lineno < 1:
+        return None
     try:
         p = Path(filename)
         if not p.is_file():

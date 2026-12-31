@@ -164,7 +164,7 @@ def project_deadlocks(
                 for stmt in block.stmts:
                     context = [name for name in block.context if is_lock(name)]
                     for rows, bindings in states:
-                        prior = [*sorted(rows), *context]
+                        prior = list(dict.fromkeys([*sorted(rows), *context]))
                         acquired: list[str] = []
                         if isinstance(stmt, (ast.With, ast.AsyncWith)):
                             acquired = [
@@ -183,5 +183,6 @@ def project_deadlocks(
                                     identity(name),
                                     Acquisition(file, qualified, stmt.lineno),
                                 )
-                            prior.append(name)
+                            if name not in prior:
+                                prior.append(name)
     return orders.findings(graph.roots[0])

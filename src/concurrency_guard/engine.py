@@ -64,9 +64,9 @@ class ParsedModule:
     @classmethod
     def from_source(cls, source: str, path: Union[Path, str] = "<memory>") -> ParsedModule:
         """Parse source code string into a ParsedModule."""
-        p = Path(path).resolve() if isinstance(path, (Path, str)) and path != "<memory>" else Path("<memory>")
-        tree = ast.parse(source, filename=str(path))
-        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        p = Path(path).resolve() if path and path != "<memory>" else Path("<memory>")
+        tree = ast.parse(source, filename=str(path or "<memory>"))
+        digest = hashlib.sha256(source.encode("utf-8", errors="surrogatepass")).hexdigest()
         return cls(path=p, source=source, tree=tree, sha256=digest)
 
 

@@ -396,7 +396,9 @@ def _is_shared_mutation(statement: cst.SimpleStatementLine) -> bool:
         if isinstance(child, cst.Expr) and isinstance(child.value, cst.Call):
             function = child.value.func
             if isinstance(function, cst.Attribute) and function.attr.value in {
-                "append", "extend", "update", "pop", "remove", "clear", "setdefault", "add",
+                "append", "appendleft", "extend", "extendleft", "update", "pop",
+                "popleft", "popitem", "remove", "discard", "insert", "clear",
+                "setdefault", "add", "sort", "reverse",
             }:
                 return True
     return False
@@ -408,18 +410,24 @@ class SharedStateLockTransformer(cst.CSTTransformer):
     def __init__(self, target_functions: set[str], asynchronous: bool) -> None:
         self.target_functions = target_functions
         self.asynchronous = asynchronous
+        self._stack: list[tuple[bool, int]] = []
         self._active = False
         self._lock_depth = 0
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+        self._stack.append((self._active, self._lock_depth))
         self._active = node.name.value in self.target_functions and (
             node.asynchronous is not None if self.asynchronous else node.asynchronous is None
         )
+        self._lock_depth = 0
         return True
 
     def leave_FunctionDef(self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef) -> cst.FunctionDef:
-        if original_node.name.value in self.target_functions:
+        if self._stack:
+            self._active, self._lock_depth = self._stack.pop()
+        else:
             self._active = False
+            self._lock_depth = 0
         return updated_node
 
     def visit_With(self, node: cst.With) -> bool:
@@ -447,9 +455,17 @@ def _is_write_open(item: cst.WithItem) -> bool:
     """Return whether a with-item opens a file in a destructive/write mode."""
     if not isinstance(item.item, cst.Call) or _get_module_name(item.item.func) not in {"open", "aiofiles.open"}:
         return False
-    if len(item.item.args) < 2 or not isinstance(item.item.args[1].value, cst.SimpleString):
+    mode_arg: Optional[cst.BaseExpression] = None
+    if len(item.item.args) >= 2 and not item.item.args[1].keyword:
+        mode_arg = item.item.args[1].value
+    else:
+        for arg in item.item.args:
+            if arg.keyword is not None and arg.keyword.value == "mode":
+                mode_arg = arg.value
+                break
+    if not isinstance(mode_arg, cst.SimpleString):
         return False
-    return any(mode in item.item.args[1].value.evaluated_value for mode in "wax+")
+    return any(mode in mode_arg.evaluated_value for mode in "wax+")
 
 
 class FileLockTransformer(cst.CSTTransformer):
@@ -1437,11 +1453,11 @@ def apply_all_fixes_with_report(
     if modified:
         file_str = str(filepath) if filepath is not None else "file.py"
         try:
-            p = Path(file_str)
+            p = Path(file_str).resolve(strict=False)
             try:
-                rel_str = str(p.relative_to(Path.cwd()))
+                rel_str = str(p.relative_to(Path.cwd().resolve()))
             except ValueError:
-                rel_str = str(p).lstrip("/")
+                rel_str = str(Path(file_str)).lstrip("/")
         except (ValueError, TypeError, OSError):
             rel_str = file_str.lstrip("/")
         diff = generate_unified_diff(

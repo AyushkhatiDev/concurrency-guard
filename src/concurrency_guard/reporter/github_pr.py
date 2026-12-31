@@ -21,7 +21,7 @@ def generate_github_pr_markdown(
     lines: list[str] = []
 
     if original_code is None and file_path.is_file():
-        original_code = file_path.read_text(encoding="utf-8")
+        original_code = file_path.read_text(encoding="utf-8", errors="replace")
 
     has_violation = bool(findings or (barrier_result and barrier_result.get("invariant_violated")))
 
@@ -79,23 +79,26 @@ def generate_github_pr_markdown(
             lines.append(f"> - **Final State**: `${barrier_result.get('final_balance')}`\n")
 
     # Collapsible LibCST Patch Diff
-    if patched_code is not None and original_code is not None and patched_code != original_code:
-        diff_lines = list(
-            difflib.unified_diff(
-                original_code.splitlines(keepends=True),
-                patched_code.splitlines(keepends=True),
-                fromfile=str(file_path),
-                tofile=f"{file_path} (patched)",
+    if patched_code is not None and original_code is not None:
+        norm_orig = original_code.replace("\r\n", "\n")
+        norm_patched = patched_code.replace("\r\n", "\n")
+        if norm_patched != norm_orig:
+            diff_lines = list(
+                difflib.unified_diff(
+                    norm_orig.splitlines(keepends=True),
+                    norm_patched.splitlines(keepends=True),
+                    fromfile=str(file_path),
+                    tofile=f"{file_path} (patched)",
+                )
             )
-        )
-        if diff_lines:
-            diff_str = "".join(diff_lines)
-            lines.append("<details>")
-            lines.append("<summary>🔧 Deterministic LibCST Auto-Patch Diff</summary>\n")
-            lines.append("```diff")
-            lines.append(diff_str.rstrip())
-            lines.append("```")
-            lines.append("</details>\n")
+            if diff_lines:
+                diff_str = "".join(diff_lines)
+                lines.append("<details>")
+                lines.append("<summary>🔧 Deterministic LibCST Auto-Patch Diff</summary>\n")
+                lines.append("```diff")
+                lines.append(diff_str.rstrip())
+                lines.append("```")
+                lines.append("</details>\n")
 
     lines.append("---")
     lines.append(
