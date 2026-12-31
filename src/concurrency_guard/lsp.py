@@ -486,6 +486,12 @@ class LanguageServer:
     ) -> None:
         """Handle initialize request."""
         root_uri = params.get("rootUri") or params.get("rootPath")
+        if not (isinstance(root_uri, str) and root_uri):
+            folders = params.get("workspaceFolders")
+            if isinstance(folders, list) and folders and isinstance(folders[0], dict):
+                folder_uri = folders[0].get("uri")
+                if isinstance(folder_uri, str) and folder_uri:
+                    root_uri = folder_uri
         if isinstance(root_uri, str) and root_uri:
             self._workspace_root = Path(_uri_to_filepath(root_uri))
         capabilities: dict[str, Any] = {
