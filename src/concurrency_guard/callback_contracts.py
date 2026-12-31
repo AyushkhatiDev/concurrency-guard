@@ -25,8 +25,6 @@ CONTRACTS: dict[str, tuple[Selector, ...]] = {
     "sqlalchemy.event.listen": (2, "fn"),
     "sqlalchemy.event.api.listen": (2, "fn"),
 }
-
-
 def argument(call: ast.Call, selector: Selector) -> ast.expr | None:
     if isinstance(selector, int):
         if len(call.args) <= selector or any(isinstance(a, ast.Starred) for a in call.args[:selector + 1]):
@@ -136,7 +134,7 @@ def sync_hooks(
             for selector in selectors:
                 value = argument(node, selector)
                 if (isinstance(value, ast.Call) and qualified(value.func, bindings) == "functools.partial"
-                        and value.args):
+                        and value.args and not isinstance(value.args[0], ast.Starred)):
                     value = value.args[0]
                 if isinstance(value, ast.Name) and value in definitions:
                     yield node, definitions[value], False
