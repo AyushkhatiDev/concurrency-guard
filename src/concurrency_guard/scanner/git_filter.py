@@ -38,11 +38,14 @@ def get_changed_python_files(
         run_git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRTUXB", "--"),
         run_git("ls-files", "--others", "--exclude-standard", "-z", "--"),
     ]
-    if base_ref:
-        resolved_ref = run_git("rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
+    if base_ref is not None:
+        clean_ref = base_ref.strip()
+        if not clean_ref:
+            raise ValueError("Git base revision must not be empty")
+        resolved_ref = run_git("rev-parse", "--verify", "--end-of-options", f"{clean_ref}^{{commit}}")
         if resolved_ref is None:
             raise ValueError(f"Unknown Git base revision: {base_ref}")
-        revision = resolved_ref.decode("ascii").strip()
+        revision = resolved_ref.decode("utf-8", errors="replace").strip()
         committed = run_git(*diff, f"{revision}...HEAD", "--")
         outputs.append(committed if committed is not None else run_git(*diff, revision, "--"))
 
