@@ -85,9 +85,13 @@ def invalid_callbacks(
                 continue
             callback = expr.args[offset]
             args = expr.args[offset + 1:]
+            partial_kws: list[ast.keyword] = []
             if (isinstance(callback, ast.Call) and qualified(callback.func, scope) == "functools.partial"
-                    and callback.args and not callback.keywords):
+                    and callback.args and not isinstance(callback.args[0], ast.Starred)
+                    and not any(isinstance(a, ast.Starred) for a in callback.args[1:])
+                    and all(k.arg is not None for k in callback.keywords)):
                 args = [*callback.args[1:], *args]
+                partial_kws = list(callback.keywords)
                 callback = callback.args[0]
             if any(isinstance(arg, ast.Starred) for arg in args):
                 continue
@@ -97,5 +101,5 @@ def invalid_callbacks(
                 yield expr, callback, "This callback attempts to enter another event loop on the active loop thread."
             if isinstance(callback, ast.Name) and callback in definitions:
                 fn = definitions[callback]
-                if accepts_arguments(ast.Call(func=callback, args=args, keywords=[]), fn):
+                if accepts_arguments(ast.Call(func=callback, args=args, keywords=partial_kws), fn):
                     yield expr, fn, "An async callback returns a coroutine that the event loop will not await."
