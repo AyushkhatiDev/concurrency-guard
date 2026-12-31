@@ -168,7 +168,7 @@ def normalize_relative_path(path_str: str, root_dir: Optional[Union[str, Path]] 
         resolved = candidate.resolve()
         rel = resolved.relative_to(root)
         return str(rel).replace("\\", "/")
-    except (ValueError, RuntimeError):
+    except (ValueError, RuntimeError, OSError):
         pass
 
     norm = path_str.replace("\\", "/")
