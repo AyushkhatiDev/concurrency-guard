@@ -162,6 +162,12 @@ class SuppressionFilter:
 
         return record
 
+    def clear(self) -> None:
+        """Reset parsed suppression state and counter."""
+        with self._lock:
+            self._file_records.clear()
+            self.suppressed_count = 0
+
     def parse_file(self, filepath: Path) -> FileSuppressionRecord:
         """Read and parse suppression directives for a file on disk."""
         try:
@@ -178,7 +184,7 @@ class SuppressionFilter:
         end_line_number: Optional[int] = None,
     ) -> bool:
         """Check if finding for rule_id on filepath:[line_number, end_line_number] is suppressed."""
-        if self.ignore_pragma:
+        if self.ignore_pragma or line_number < 1:
             return False
 
         norm_path = self._normalize_path(filepath)
