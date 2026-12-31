@@ -39,12 +39,21 @@ def string_guard(test: ast.Call, values: frozenset[str], truth: bool) -> frozens
         predicate = STRING_PREDICATES[method.attr]
         return frozenset(v for v in values if not v.startswith(PREFIX) or predicate(v[len(PREFIX):]) == truth)
     if (not isinstance(method, ast.Attribute) or method.attr not in {"startswith", "endswith"}
-            or len(test.args) != 1 or test.keywords or not isinstance(test.args[0], ast.Constant)
-            or not isinstance(test.args[0].value, str)):
+            or len(test.args) != 1 or test.keywords):
         return values
-    suffix = test.args[0].value
+    arg = test.args[0]
+    suffixes: tuple[str, ...]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        suffixes = (arg.value,)
+    elif (isinstance(arg, ast.Tuple)
+          and all(isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in arg.elts)):
+        suffixes = tuple(str(elt.value) for elt in arg.elts if isinstance(elt, ast.Constant))
+    else:
+        return values
+    if not suffixes:
+        return frozenset() if truth else values
     check = str.startswith if method.attr == "startswith" else str.endswith
-    return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffix) == truth)
+    return frozenset(v for v in values if not v.startswith(PREFIX) or check(v[len(PREFIX):], suffixes) == truth)
 
 
 def field(value: str, method: str, delimiter: str | None, index: int, limit: int) -> str:
