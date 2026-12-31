@@ -67,6 +67,13 @@ def _canonical(path: str) -> str:
         "get_running_loop", "get_event_loop", "new_event_loop",
     } and path.count(".") == 2:
         return "asyncio." + path.rsplit(".", 1)[1]
+    if path.startswith(("asyncio.BaseEventLoop.", "asyncio.AbstractEventLoop.", "asyncio.events.BaseEventLoop.", "asyncio.events.AbstractEventLoop.")):
+        method = path.rsplit(".", 1)[-1]
+        if method in {
+            "create_task", "create_future", "call_soon", "call_later",
+            "call_at", "call_soon_threadsafe", "run_forever", "run_until_complete",
+        }:
+            return "asyncio.loop." + method
     if path == "asyncio.taskgroups.TaskGroup":
         return "asyncio.TaskGroup"
     return path
