@@ -15,17 +15,17 @@ def nested_runs(function: ast.AsyncFunctionDef, stable: dict[str, str]) -> Itera
         contexts = {key: owner for key, owner in contexts.items()
                     if isinstance(owner, (ast.Assign, ast.AnnAssign))
                     or stmt.lineno <= (owner.end_lineno or owner.lineno)}
-        if isinstance(stmt, ast.With):
-            for item in stmt.items:
-                if (isinstance(item.optional_vars, ast.Name) and isinstance(item.context_expr, ast.Call)
-                        and qualified(item.context_expr.func, names) == "asyncio.Runner"):
-                    contexts[item.optional_vars.id] = stmt
         if contexts:
             for target in ast.walk(stmt):
                 if isinstance(target, ast.Name) and isinstance(target.ctx, (ast.Store, ast.Del)):
                     contexts.pop(target.id, None)
                 elif isinstance(target, ast.NamedExpr):
                     contexts.pop(target.target.id, None)
+        if isinstance(stmt, ast.With):
+            for item in stmt.items:
+                if (isinstance(item.optional_vars, ast.Name) and isinstance(item.context_expr, ast.Call)
+                        and qualified(item.context_expr.func, names) == "asyncio.Runner"):
+                    contexts[item.optional_vars.id] = stmt
         if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
                 and isinstance(stmt.targets[0], ast.Name) and isinstance(stmt.value, ast.Call)
                 and qualified(stmt.value.func, names) == "asyncio.Runner"):
