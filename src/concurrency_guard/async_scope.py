@@ -67,6 +67,13 @@ def _canonical(path: str) -> str:
         "get_running_loop", "get_event_loop", "new_event_loop",
     } and path.count(".") == 2:
         return "asyncio." + path.rsplit(".", 1)[1]
+    if path.startswith(("asyncio.BaseEventLoop.", "asyncio.AbstractEventLoop.", "asyncio.events.BaseEventLoop.", "asyncio.events.AbstractEventLoop.")):
+        method = path.rsplit(".", 1)[-1]
+        if method in {
+            "create_task", "create_future", "call_soon", "call_later",
+            "call_at", "call_soon_threadsafe", "run_forever", "run_until_complete",
+        }:
+            return "asyncio.loop." + method
     if path == "asyncio.taskgroups.TaskGroup":
         return "asyncio.TaskGroup"
     return path
@@ -155,7 +162,7 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
                 owner = qualified(expr.args[0], aliases)
                 if owner == "asyncio" or owner.startswith("asyncio."):
                     return _member(owner, attr)
-        if factory == "functools.partial" and len(expr.args) == 1 and not expr.keywords:
+        if factory == "functools.partial" and expr.args and not isinstance(expr.args[0], ast.Starred):
             return qualified(expr.args[0], aliases)
         if factory == "asyncio.Runner":
             return "asyncio.Runner.instance"

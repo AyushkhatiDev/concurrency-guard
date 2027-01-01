@@ -77,12 +77,23 @@ COMPARISONS: dict[type[ast.cmpop], Callable[[int, int], bool]] = {
 
 
 def compare(test: ast.Compare, values: Bindings) -> bool | None:
-    op = COMPARISONS.get(type(test.ops[0]))
-    if op is None:
+    if len(test.ops) != len(test.comparators) or not test.ops:
         return None
-    left = number(test.left, values)
-    right = number(test.comparators[0], values)
-    return None if left is None or right is None else op(left, right)
+    lhs = number(test.left, values)
+    if lhs is None:
+        return None
+    overall = True
+    for op_node, comp_expr in zip(test.ops, test.comparators):
+        op = COMPARISONS.get(type(op_node))
+        if op is None:
+            return None
+        rhs = number(comp_expr, values)
+        if rhs is None:
+            return None
+        if not op(lhs, rhs):
+            overall = False
+        lhs = rhs
+    return overall
 
 
 def leading_control(stmt: ast.For) -> ast.If | None:

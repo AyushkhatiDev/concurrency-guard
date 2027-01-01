@@ -77,6 +77,10 @@ def cardinality(expr: ast.expr, names: dict[str, str], depth: int = 0) -> int | 
     span = static_range(expr, names)
     if span is not None:
         return 0 if span == range(0) else (span[-1] - span[0]) // span.step + 1
+    if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
+            and names.get(expr.func.id, expr.func.id).removeprefix("builtins.") in {"reversed", "iter"}
+            and len(expr.args) == 1 and not expr.keywords):
+        return cardinality(expr.args[0], names, depth + 1)
     if isinstance(expr, ast.Call) and empty_adapter(expr, names):
         return 0
     return None

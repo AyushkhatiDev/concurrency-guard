@@ -162,13 +162,13 @@ class BaselineFilterResult:
 def normalize_relative_path(path_str: str, root_dir: Optional[Union[str, Path]] = None) -> str:
     """Normalize file path to a POSIX-compliant relative path."""
     p = Path(path_str)
-    root = Path(root_dir).resolve() if root_dir is not None else Path.cwd().resolve()
     try:
+        root = Path(root_dir).resolve() if root_dir is not None else Path.cwd().resolve()
         candidate = (root / p) if not p.is_absolute() and root_dir is not None else p
         resolved = candidate.resolve()
         rel = resolved.relative_to(root)
         return str(rel).replace("\\", "/")
-    except (ValueError, RuntimeError):
+    except (ValueError, RuntimeError, OSError):
         pass
 
     norm = path_str.replace("\\", "/")

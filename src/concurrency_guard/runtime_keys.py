@@ -43,7 +43,7 @@ def _fold(node: ast.AST, names: dict[str, str], depth: int) -> str | None:
         text = _fold(node.func.value, names, depth + 1)
         if text is None:
             return None
-        if not node.args and node.func.attr in {"lower", "upper", "strip", "capitalize", "swapcase"}:
+        if not node.args and node.func.attr in {"lower", "upper", "strip", "lstrip", "rstrip", "capitalize", "swapcase", "title"}:
             normalized = getattr(text, node.func.attr)()
             return normalized if isinstance(normalized, str) and len(normalized) <= MAX_KEY else None
         if node.func.attr in {"removeprefix", "removesuffix"} and len(node.args) == 1:

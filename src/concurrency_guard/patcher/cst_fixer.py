@@ -912,13 +912,13 @@ class TransactionOnCommitTransformer(cst.CSTTransformer):
     def __init__(self, target_functions: Optional[set[str]] = None) -> None:
         super().__init__()
         self.target_functions = target_functions
-        self._stack: list[tuple[bool, int]] = []
+        self._stack: list[tuple[bool, int, bool]] = []
         self._active = False
         self._atomic_depth = 0
         self._func_decorated_atomic = False
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-        self._stack.append((self._active, self._atomic_depth))
+        self._stack.append((self._active, self._atomic_depth, self._func_decorated_atomic))
         self._active = (
             self.target_functions is None
             or node.name.value in self.target_functions
@@ -938,11 +938,11 @@ class TransactionOnCommitTransformer(cst.CSTTransformer):
         self, original_node: cst.FunctionDef, updated_node: cst.FunctionDef
     ) -> cst.FunctionDef:
         if self._stack:
-            self._active, self._atomic_depth = self._stack.pop()
+            self._active, self._atomic_depth, self._func_decorated_atomic = self._stack.pop()
         else:
             self._active = False
             self._atomic_depth = 0
-        self._func_decorated_atomic = False
+            self._func_decorated_atomic = False
         return updated_node
 
     def visit_With(self, node: cst.With) -> bool:

@@ -263,15 +263,18 @@ def watch_project(
         if cycle == 1:
             # First cycle: scan all files
             changed_files = py_files
+            removed_files: set[Path] = set()
             # Build initial snapshots
             for f in py_files:
                 snap = _snapshot_file(f)
                 if snap is not None:
                     snapshots[f] = snap
         else:
+            prev_paths = set(snapshots)
             changed_files, snapshots = _detect_changes(py_files, snapshots)
+            removed_files = prev_paths - set(snapshots)
 
-        if not changed_files and cycle > 1:
+        if not changed_files and not removed_files and cycle > 1:
             # No changes detected, skip scan
             elapsed = (time.perf_counter() - start) * 1000
             if max_cycles is not None and cycle >= max_cycles:

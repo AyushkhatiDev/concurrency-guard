@@ -197,8 +197,10 @@ def _extract_cguard_table(data: dict[str, Any], is_pyproject: bool) -> Optional[
         return None
 
     # Dedicated .cguard.toml or cguard.toml
-    if "cguard" in data and isinstance(data["cguard"], dict):
-        return data["cguard"]
+    for key in ("cguard", "concurrency-guard"):
+        section = data.get(key)
+        if isinstance(section, dict):
+            return section
     if "tool" in data and isinstance(data["tool"], dict):
         tool = data["tool"]
         cguard = tool.get("cguard", tool.get("concurrency-guard"))

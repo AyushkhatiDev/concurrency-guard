@@ -599,7 +599,7 @@ def compute_primary_location_hash(rule_id: str, uri: str, start_line: int, messa
 
 def map_confidence_to_level(confidence: str, rule_id: str) -> str:
     """Map ASTFinding confidence to SARIF result level ('error', 'warning', 'note')."""
-    conf = confidence.upper()
+    conf = confidence.strip().upper()
     if conf == "HIGH":
         return "error"
     elif conf == "MEDIUM":

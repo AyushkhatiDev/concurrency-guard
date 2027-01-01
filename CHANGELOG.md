@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.21.0
+
+- Harden flow, dispatch, and async scoping engines: canonicalize `BaseEventLoop`/`AbstractEventLoop` async methods and unwrap multi-arg `functools.partial` calls in `async_scope`, forward keyword `functools.partial` args in `callbacks`, guard starred `partial` args in `callback_contracts`, fold `reversed()`/`iter()` cardinality in `iterations`, evaluate full chained comparisons in `loop_values`, support `.lstrip()`/`.rstrip()`/`.title()` in `runtime_keys`, filter tuple prefix/suffix arguments in `selector_values`, invalidate `asyncio.Runner` handles on walrus `NamedExpr` rebinding in `event_loop`, and validate signed scalar digits in `dispatch`.
+- Harden AST, CFG, taint, and call-graph scanners: detect `with_for_update=True` and `select_for_update()` (including keyword-only ORM calls) in `cfg.query_info`, track `AnnAssign` mutations in `CG-022` and typed `AnnAssign` locals in dynamic dispatch analysis, track `collections` containers, comprehensions, and `Delete` sinks across `taint_tracker` and `call_graph`, and add `SuppressionFilter.clear()` with positive line bounds and `git_filter` `base_ref` validation.
+- Harden tooling, patchers, reporters, CLI, and LSP: preserve nested `@transaction.atomic` state in `TransactionOnCommitTransformer`, escape Markdown table delimiters in `report`, preserve dotfiles in `gh_review` path normalization, strip whitespace in SARIF confidence mapping, support standalone `[concurrency-guard]` TOML sections in `config`, use `workspaceFolders` fallback in `lsp`, emit watch cycles on file deletions, use `atomic_write_text` for CLI plain-text reports, guard `OSError` / `UnicodeError` across `baseline` and `diff_utils`, and add 24 dedicated regression test suites.
+
 ## 4.20.0
 
 - Harden async, callback, coroutine, and deadlock analysis: track `AnnAssign` and `Semaphore`/`BoundedSemaphore` locks in project deadlock identity graphs (`CG-029`), preserve coroutine ownership and `AsyncSession` flow across `match`/`case` and `try`/`except`/`finally` arms (`CG-031`, `CG-034`, `CG-036`), track `__init__` `self.<attr>` state and locks (`CG-030`), detect `asyncio.Runner` assignments (`CG-037`) and keyword `callback=` runners (`CG-040`), pair nested block siblings for callback review (`CG-042`), and canonicalize `asyncio.locks`/`exceptions`/`futures` aliases.

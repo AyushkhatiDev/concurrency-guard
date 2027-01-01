@@ -551,7 +551,7 @@ def scan(
             f"[{f.rule_id}] {f.filename}:{f.lineno} {f.function_name}: {f.message} (Fix: {f.suggested_fix_hint})"
             for f in findings_to_report
         ]
-        output.write_text("\n".join(summary_lines) + ("\n" if summary_lines else ""), encoding="utf-8")
+        atomic_write_text(output, "\n".join(summary_lines) + ("\n" if summary_lines else ""))
 
     if findings_to_report:
         table = Table(

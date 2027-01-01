@@ -136,7 +136,7 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
     if isinstance(left, ast.Name) and isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
         bound = integer(right)
         old = state.values.get(left.id, UNKNOWN)
-        if bound is not None and old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+        if bound is not None and old and all(v.startswith("scalar:") and v[7:].removeprefix("-").isdigit() for v in old):
             keep = set()
             for value in old:
                 candidate = int(value[7:])
@@ -157,14 +157,14 @@ def narrow(test: ast.expr, state: State, truth: bool) -> None:
             left, right = right, left
         if isinstance(left, ast.Name) and integer(right) is not None:
             old = state.values.get(left.id, UNKNOWN)
-            if old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old):
+            if old and all(v.startswith("scalar:") and v[7:].removeprefix("-").isdigit() for v in old):
                 state.restrict(left.id, frozenset({f"scalar:{integer(right)}"}), truth == isinstance(op, ast.Eq))
         if isinstance(left, ast.Name) and isinstance(right, ast.Constant) and isinstance(right.value, str):
             state.restrict(left.id, frozenset({PREFIX + right.value}), truth == isinstance(op, ast.Eq))
     elif (isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name)
           and isinstance(right, (ast.List, ast.Tuple, ast.Set)) and len(right.elts) <= MAX_VALUES):
         old = state.values.get(left.id, UNKNOWN)
-        if (old and all(v.startswith("scalar:") and v[7:].lstrip("-").isdigit() for v in old)
+        if (old and all(v.startswith("scalar:") and v[7:].removeprefix("-").isdigit() for v in old)
                 and all(integer(e) is not None for e in right.elts)):
             state.restrict(left.id, frozenset(f"scalar:{integer(e)}" for e in right.elts), truth == isinstance(op, ast.In))
             return

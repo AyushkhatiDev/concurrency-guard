@@ -105,18 +105,46 @@ def _module_aliases(tree: ast.Module, module: str, *, is_package: bool = False) 
 
 def _shared_names(tree: ast.Module) -> set[str]:
     names: set[str] = set()
+    container_exprs = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
     for statement in tree.body:
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, (ast.List, ast.Dict, ast.Set)):
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, container_exprs):
             names.update(target.id for target in statement.targets if isinstance(target, ast.Name))
-        elif isinstance(statement, ast.AnnAssign) and isinstance(statement.value, (ast.List, ast.Dict, ast.Set)) and isinstance(statement.target, ast.Name):
+        elif (
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.value, container_exprs)
+            and isinstance(statement.target, ast.Name)
+        ):
             names.add(statement.target.id)
     return names
 
 
 def _mutates_shared(function: Union[ast.FunctionDef, ast.AsyncFunctionDef], shared: set[str]) -> bool:
+    mutators = {
+        "append",
+        "appendleft",
+        "extend",
+        "extendleft",
+        "update",
+        "pop",
+        "popleft",
+        "popitem",
+        "remove",
+        "discard",
+        "clear",
+        "setdefault",
+        "add",
+        "insert",
+        "sort",
+        "reverse",
+    }
     for node in ast.walk(function):
-        if isinstance(node, (ast.Assign, ast.AugAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+            if isinstance(node, (ast.Assign, ast.Delete)):
+                targets = node.targets
+            elif isinstance(node, ast.AugAssign):
+                targets = [node.target]
+            else:
+                targets = [node.target] if node.value is not None else []
             for target in targets:
                 root = target.value.id if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) else getattr(target, "id", "")
                 if root in shared:
@@ -126,7 +154,7 @@ def _mutates_shared(function: Union[ast.FunctionDef, ast.AsyncFunctionDef], shar
             and isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
             and node.func.value.id in shared
-            and node.func.attr in {"append", "extend", "update", "pop", "remove", "clear", "setdefault"}
+            and node.func.attr in mutators
         ):
             return True
     return False

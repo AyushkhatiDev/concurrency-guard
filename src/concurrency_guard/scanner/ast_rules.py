@@ -2434,9 +2434,10 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         # Also detect entity attribute mutations (e.g. order.status = "paid")
         entity_mutation_nodes = [
             n for n in local_nodes
-            if isinstance(n, (ast.Assign, ast.AugAssign))
+            if isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
             and (
                 (isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute))
+                or (isinstance(n, ast.AnnAssign) and n.value is not None and isinstance(n.target, ast.Attribute))
                 or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Attribute) for t in n.targets))
             )
         ]
@@ -3223,6 +3224,7 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 or isinstance(n, ast.Name) and n.id == "getattr"
                 or isinstance(n, ast.Subscript) and isinstance(n.value, ast.Dict)
                 or isinstance(n, ast.Assign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))
+                or isinstance(n, ast.AnnAssign) and isinstance(n.value, (ast.Call, ast.IfExp, ast.Dict))
                 for n in scope_nodes(node))
         if self.module_tree is not None and (review or dynamic):
             flow = Analysis(node, async_names, self.parents, self.filename, self.module_tree, self.project_graph,

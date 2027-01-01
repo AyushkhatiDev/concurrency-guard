@@ -200,11 +200,18 @@ def query_info(expr: ast.AST, bindings: dict[str, str]) -> tuple[str, bool, bool
             name = ast.unparse(node.func).split(".")[-1]
             if name == "select" and node.args:
                 model = ast.unparse(node.args[0])
-            if name in {"get", "execute", "exec", "scalar", "scalars"} and node.args:
+            if name in {"get", "execute", "exec", "scalar", "scalars"} and (node.args or node.keywords):
                 executes = True
-                if name == "get":
+                if name == "get" and node.args:
                     model = ast.unparse(node.args[0])
-            locked |= name == "with_for_update"
+            locked |= name in {"with_for_update", "select_for_update"}
+            if any(
+                kw.arg == "with_for_update"
+                and isinstance(kw.value, ast.Constant)
+                and bool(kw.value.value)
+                for kw in node.keywords
+            ):
+                locked = True
         if isinstance(node, ast.Name) and node.id in bindings:
             source = bindings[node.id]
             if source.startswith(("query:", "lockedquery:")):
