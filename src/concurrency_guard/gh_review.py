@@ -454,7 +454,7 @@ def detect_github_environment() -> dict[str, Optional[str]]:
                     )
                     if raw_num is not None:
                         pr_num_str = str(raw_num)
-            except (json.JSONDecodeError, OSError):
+            except (json.JSONDecodeError, OSError, UnicodeDecodeError):
                 pass
 
     commit_sha = os.environ.get("GITHUB_SHA")
@@ -503,7 +503,7 @@ def github_api_request(
         headers.update(headers_extra)
 
     req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         content = resp.read().decode("utf-8")
         if not content:
             return None
