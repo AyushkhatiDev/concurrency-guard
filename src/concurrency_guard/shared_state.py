@@ -133,6 +133,17 @@ def shared_writes(tree: ast.Module) -> Iterator[tuple[ast.AST, str, str]]:
                     for t in n.targets:
                         yield from events(t)
                     return
+                if isinstance(n, ast.AnnAssign):
+                    if n.value is not None:
+                        yield from events(n.value)
+                    yield from events(n.target)
+                    return
+                if isinstance(n, ast.Delete):
+                    for t in n.targets:
+                        key = ast.unparse(t).split("[")[0]
+                        if key in names and isinstance(t, (ast.Subscript, ast.Attribute)):
+                            yield "write", names[key], n
+                    return
                 if isinstance(n, ast.AugAssign):
                     key = ast.unparse(n.target).split("[")[0]
                     if key in names:
