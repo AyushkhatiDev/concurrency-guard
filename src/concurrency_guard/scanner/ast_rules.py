@@ -468,11 +468,11 @@ def _is_add_call(node: ast.AST) -> bool:
 
 
 def _is_commit_call(node: ast.AST) -> bool:
-    """Check if node is a .commit() or .save() call."""
+    """Check if node is a .commit(), .save(), or .asave() call."""
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr in ("commit", "save")
+        and node.func.attr in ("commit", "save", "asave")
     )
 
 
@@ -2601,12 +2601,13 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
         has_mutation = any(
             isinstance(n, ast.Call)
             and isinstance(n.func, ast.Attribute)
-            and n.func.attr in ("commit", "save", "update", "add")
+            and n.func.attr in ("commit", "save", "asave", "update", "add", "add_all", "merge")
             for n in local_nodes
         ) or any(
-            isinstance(n, (ast.Assign, ast.AugAssign))
+            isinstance(n, (ast.Assign, ast.AugAssign, ast.AnnAssign))
             and (
                 (isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Attribute))
+                or (isinstance(n, ast.AnnAssign) and n.value is not None and isinstance(n.target, ast.Attribute))
                 or (isinstance(n, ast.Assign) and any(isinstance(t, ast.Attribute) for t in n.targets))
             )
             for n in local_nodes
