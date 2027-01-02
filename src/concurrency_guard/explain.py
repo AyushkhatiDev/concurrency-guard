@@ -78,6 +78,11 @@ def list_supported_rules() -> list[str]:
     return sorted(RULE_REGISTRY)
 
 
+def list_auto_fixable_rules() -> list[str]:
+    """Return sorted rule IDs supported by automated LibCST patching."""
+    return sorted(AUTO_FIXABLE_RULES)
+
+
 def format_rule_summary() -> str:
     """Return a multi-line summary index of all built-in ConcurrencyGuard rules."""
     rows: list[str] = []
