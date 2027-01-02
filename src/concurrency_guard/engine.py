@@ -150,8 +150,11 @@ def scan_project_parallel(
             max_workers=max(1, effective_jobs),
         )
     else:
-        missing = [p for p in file_paths if p not in parsed_modules and p.resolve() not in parsed_modules]
-        modules_map = {**parsed_modules, **parse_modules_parallel(missing, max_workers=effective_jobs)}
+        normalized_parsed = {
+            (k.resolve() if str(k) != "<memory>" else k): v for k, v in parsed_modules.items()
+        }
+        missing = [p for p in file_paths if p not in normalized_parsed and p.resolve() not in normalized_parsed]
+        modules_map = {**normalized_parsed, **parse_modules_parallel(missing, max_workers=effective_jobs)}
 
     file_paths = [p for p in file_paths if p in modules_map or p.resolve() in modules_map]
 

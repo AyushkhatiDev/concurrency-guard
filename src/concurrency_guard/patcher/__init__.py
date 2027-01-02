@@ -1,10 +1,16 @@
 """Deterministic LibCST code auto-patcher for concurrency safety."""
 
 from concurrency_guard.patcher.cst_fixer import (
+    AsyncSleepTransformer,
+    DjangoFExpressionTransformer,
+    DjangoSelectForUpdateTransformer,
+    FileLockTransformer,
     IdempotencyHeaderTransformer,
     IntegrityErrorGuardTransformer,
     PatchResult,
     PatchSkip,
+    SharedStateLockTransformer,
+    TransactionOnCommitTransformer,
     WithForUpdateTransformer,
     apply_all_fixes,
     apply_all_fixes_with_report,
@@ -20,12 +26,18 @@ from concurrency_guard.patcher.diff_utils import (
 )
 
 __all__ = [
+    "AsyncSleepTransformer",
     "DiffGenerator",
     "DiffResult",
+    "DjangoFExpressionTransformer",
+    "DjangoSelectForUpdateTransformer",
+    "FileLockTransformer",
     "IdempotencyHeaderTransformer",
     "IntegrityErrorGuardTransformer",
     "PatchResult",
     "PatchSkip",
+    "SharedStateLockTransformer",
+    "TransactionOnCommitTransformer",
     "WithForUpdateTransformer",
     "apply_all_fixes",
     "apply_all_fixes_with_report",

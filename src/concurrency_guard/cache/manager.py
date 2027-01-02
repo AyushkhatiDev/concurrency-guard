@@ -340,11 +340,18 @@ class CacheManager:
                     cursor = conn.cursor()
                     cursor.execute("SELECT filepath FROM file_cache")
                     rows = cursor.fetchall()
-                    stale_paths = [
-                        row[0]
-                        for row in rows
-                        if row[0] not in valid_paths or not Path(row[0]).exists()
-                    ]
+                    stale_paths: list[str] = []
+                    for row in rows:
+                        row_path = row[0]
+                        if row_path not in valid_paths:
+                            stale_paths.append(row_path)
+                            continue
+                        try:
+                            exists = Path(row_path).exists()
+                        except OSError:
+                            exists = False
+                        if not exists:
+                            stale_paths.append(row_path)
                     if stale_paths:
                         cursor.executemany("DELETE FROM file_cache WHERE filepath = ?", [(p,) for p in stale_paths])
                         conn.commit()

@@ -42,6 +42,14 @@ def _extract_mutated_attribute(func_ast: ast.AsyncFunctionDef) -> Optional[str]:
         # AnnAssign to an attribute: e.g. wallet.status: str = "paid"
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute) and node.value is not None:
             return node.target.attr
+        # Mutating collection calls on an entity attribute: e.g. wallet.tags.append("vip")
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Attribute)
+            and node.func.attr in {"append", "extend", "update", "add", "discard", "remove", "pop", "clear"}
+        ):
+            return node.func.value.attr
     return None
 
 

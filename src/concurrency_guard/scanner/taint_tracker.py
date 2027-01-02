@@ -153,6 +153,13 @@ class _FunctionFlow:
                 continue
             if isinstance(statement, (ast.With, ast.AsyncWith)):
                 protected = locked or any(_is_lock_context(item.context_expr) for item in statement.items)
+                for item in statement.items:
+                    if item.optional_vars is not None:
+                        target_names = _target_names(item.optional_vars)
+                        if _has_taint(item.context_expr, self.tainted):
+                            self.tainted.update(target_names)
+                        elif isinstance(item.optional_vars, ast.Name):
+                            self.tainted.discard(item.optional_vars.id)
                 self._statements(statement.body, protected)
             elif isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
                 if isinstance(statement, ast.If):

@@ -44,10 +44,12 @@ def generate_github_pr_markdown(
         lines.append("| Rule ID | Location | Function | Issue | Suggested Fix |")
         lines.append("|:---|:---|:---|:---|:---|")
         for f in sorted_findings:
+            clean_rule = f.rule_id.replace("|", "\\|").replace("`", "\\`")
+            clean_fn = f.function_name.replace("|", "\\|").replace("`", "\\`")
             clean_message = " ".join(f.message.replace("|", "\\|").splitlines())
             clean_hint = " ".join(f.suggested_fix_hint.replace("|", "\\|").splitlines())
             lines.append(
-                f"| `{f.rule_id}` | `line {f.lineno}` | `{f.function_name}` | {clean_message} | {clean_hint} |"
+                f"| `{clean_rule}` | `line {max(1, f.lineno)}` | `{clean_fn}` | {clean_message} | {clean_hint} |"
             )
         lines.append("")
 

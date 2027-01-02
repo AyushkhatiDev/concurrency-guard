@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 4.22.0
+
+- Harden AST, taint, call-graph, shared-state, and deadlock analyzers: support Django `.asave()` commits and `AnnAssign` mutations in `CG-023`, track `file=` keyword paths in `CG-010` and `AnnAssign` reads in `CG-008`, invalidate taint cleanly across `with ... as` `optional_vars`, emit `AnnAssign` and `Delete` write events across `await` in `shared_writes`, treat `mutex` identifiers alongside `lock` names in `project_deadlocks`, and encode `ProjectSymbolGraph` dependency digests with length prefixes.
+- Harden flow, scoping, and runtime runners: canonicalize `BaseEventLoop`/`AbstractEventLoop` async methods and integer `Dict` subscripts in `async_scope`, forward keyword `functools.partial` args in `callbacks`, support `NamedExpr` walrus targets in `callback_choices`, accept signed constants in `iterations` and `loop_values`, discover `SessionLocal`/`session_factory` aliases and collection mutators in `runner`, and validate non-empty function names and baseline failures in headless verification.
+- Harden patchers, caches, IDE/reporting tooling, and `cguard` compatibility: handle `cst.AnnAssign` mutations in `SharedStateLockTransformer`, normalize dot segments in `FileCache`, survive stat `OSError` in `CacheManager.purge_stale_entries`, export all public symbols from `scanner`, `patcher`, `runner`, `cguard.explain`, and new `cguard.{runner,patcher,reporter,taint_tracker,suppression}` compatibility mirrors, enforce 30s timeouts and encoding safety in `gh_review`, handle untracked `didSave` URIs and trimmed confidence severities in `lsp`, validate bool options in `watch`, and add 59 dedicated regression and E2E test suites.
+
 ## 4.21.0
 
 - Harden flow, dispatch, and async scoping engines: canonicalize `BaseEventLoop`/`AbstractEventLoop` async methods and unwrap multi-arg `functools.partial` calls in `async_scope`, forward keyword `functools.partial` args in `callbacks`, guard starred `partial` args in `callback_contracts`, fold `reversed()`/`iter()` cardinality in `iterations`, evaluate full chained comparisons in `loop_values`, support `.lstrip()`/`.rstrip()`/`.title()` in `runtime_keys`, filter tuple prefix/suffix arguments in `selector_values`, invalidate `asyncio.Runner` handles on walrus `NamedExpr` rebinding in `event_loop`, and validate signed scalar digits in `dispatch`.

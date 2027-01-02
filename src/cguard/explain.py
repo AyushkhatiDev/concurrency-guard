@@ -5,6 +5,7 @@ from concurrency_guard.explain import (
     IMPACT,
     explain_rule,
     format_rule_summary,
+    list_auto_fixable_rules,
     list_supported_rules,
 )
 
@@ -13,5 +14,6 @@ __all__ = [
     "IMPACT",
     "explain_rule",
     "format_rule_summary",
+    "list_auto_fixable_rules",
     "list_supported_rules",
 ]

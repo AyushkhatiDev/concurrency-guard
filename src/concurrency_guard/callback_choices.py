@@ -100,11 +100,16 @@ def candidates(value: ast.expr, bindings: dict[str, str] | None = None) -> list[
 def assignment(stmt: ast.stmt, name: str) -> ast.expr | None:
     if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
         target = stmt.targets[0]
+        value: ast.expr | None = stmt.value
     elif isinstance(stmt, ast.AnnAssign):
         target = stmt.target
+        value = stmt.value
+    elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.NamedExpr):
+        target = stmt.value.target
+        value = stmt.value.value
     else:
         return None
-    return stmt.value if isinstance(target, ast.Name) and target.id == name else None
+    return value if isinstance(target, ast.Name) and target.id == name else None
 
 
 def possible_handler(

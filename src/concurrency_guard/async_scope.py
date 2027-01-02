@@ -191,13 +191,21 @@ def qualified(expr: ast.AST, aliases: dict[str, str]) -> str:
             if any(key_node is None for key_node in expr.value.keys):
                 return ""
             return _consensus(expr.value.values, aliases)
-        if isinstance(expr.value, ast.Dict) and isinstance(key, str):
+        if isinstance(expr.value, ast.Dict) and (isinstance(key, str) or type(key) is int):
             for k, value in reversed(list(zip(expr.value.keys, expr.value.values))):
-                field_name = literal_key(k, aliases) if k is not None else None
-                if field_name is None:
+                if k is None:
                     return ""
-                if field_name == key:
-                    return qualified(value, aliases)
+                if isinstance(key, str):
+                    field_name = literal_key(k, aliases)
+                    if field_name is None:
+                        return ""
+                    if field_name == key:
+                        return qualified(value, aliases)
+                else:
+                    if not (isinstance(k, ast.Constant) and type(k.value) is int):
+                        return ""
+                    if k.value == key:
+                        return qualified(value, aliases)
         if (isinstance(expr.slice, ast.UnaryOp) and isinstance(expr.slice.op, ast.USub)
                 and isinstance(expr.slice.operand, ast.Constant) and type(expr.slice.operand.value) is int):
             key = -expr.slice.operand.value

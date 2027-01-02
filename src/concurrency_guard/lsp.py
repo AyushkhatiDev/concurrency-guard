@@ -89,7 +89,7 @@ def _severity_for_finding(finding: ASTFinding) -> int:
 
     1 = Error, 2 = Warning, 3 = Information, 4 = Hint.
     """
-    confidence = (finding.confidence or "HIGH").upper()
+    confidence = (finding.confidence or "HIGH").strip().upper()
     if confidence == "HIGH" or finding.rule_id in _HIGH_CONFIDENCE_RULES:
         return 1
     if confidence == "MEDIUM":
@@ -107,7 +107,7 @@ def finding_to_diagnostic(finding: ASTFinding, source_lines: Optional[list[str]]
         prefix = source_lines[line].encode()[:column].decode(errors="ignore")
         return len(prefix.encode("utf-16-le")) // 2
 
-    col = utf16_column(start_line, finding.col_offset or 0)
+    col = utf16_column(start_line, max(0, finding.col_offset or 0))
 
     message_parts = [finding.message]
     if finding.suggested_fix_hint:
@@ -560,7 +560,8 @@ class LanguageServer:
         text = params.get("text")
 
         if text is not None:
-            self._documents.update(uri, text)
+            if self._documents.update(uri, text) is None:
+                self._documents.open(uri, text, 0)
             self._publish_diagnostics(uri, text)
         else:
             doc = self._documents.get(uri)

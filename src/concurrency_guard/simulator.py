@@ -132,7 +132,10 @@ def extract_execution_steps(
     if source_code is None:
         p = Path(finding.filename)
         if p.is_file():
-            source_code = p.read_text(encoding="utf-8", errors="replace")
+            try:
+                source_code = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                source_code = ""
         else:
             source_code = ""
 
@@ -148,9 +151,10 @@ def extract_execution_steps(
     if tree is not None:
         func_node = _find_function_node(tree, finding.function_name)
 
-    read_line = finding.lineno
-    mutate_line = finding.lineno
-    commit_line = finding.lineno
+    base_line = max(1, finding.lineno)
+    read_line = base_line
+    mutate_line = base_line
+    commit_line = base_line
 
     steps: list[ExecutionStep] = []
 

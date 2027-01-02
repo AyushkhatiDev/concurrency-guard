@@ -310,8 +310,10 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
         raise ValueError("plugins must be a list of nonempty Python file paths")
 
     rules_file = raw.get("rules_file")
-    if rules_file is not None and not (isinstance(rules_file, str) and rules_file.strip()):
-        raise ValueError("rules_file must be a nonempty path")
+    if rules_file is not None:
+        if not (isinstance(rules_file, str) and rules_file.strip()):
+            raise ValueError("rules_file must be a nonempty path")
+        rules_file = rules_file.strip()
     cache = raw.get("cache", True)
     if not isinstance(cache, bool):
         raise ValueError("cache must be a boolean")  # noqa: TRY004
@@ -322,8 +324,10 @@ def parse_toml_config(file_path: Path) -> CGuardConfig:
     if not isinstance(review_dispatch, bool):
         raise ValueError("review_dispatch must be a boolean")  # noqa: TRY004
     baseline = raw.get("baseline")
-    if baseline is not None and not (isinstance(baseline, str) and baseline.strip()):
-        raise ValueError("baseline must be a nonempty path")
+    if baseline is not None:
+        if not (isinstance(baseline, str) and baseline.strip()):
+            raise ValueError("baseline must be a nonempty path")
+        baseline = baseline.strip()
 
     return CGuardConfig(
         select=select_list,

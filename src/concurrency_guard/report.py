@@ -59,8 +59,8 @@ CWE_DESCRIPTIONS: dict[str, str] = {
 def get_finding_severity(finding: ASTFinding) -> str:
     """Return normalized severity ('HIGH', 'MEDIUM', 'LOW') for an AST finding."""
     explicit_sev = getattr(finding, "severity", None)
-    if explicit_sev and str(explicit_sev).upper() in SEVERITY_DEDUCTIONS:
-        return str(explicit_sev).upper()
+    if explicit_sev and str(explicit_sev).strip().upper() in SEVERITY_DEDUCTIONS:
+        return str(explicit_sev).strip().upper()
 
     meta = RULE_REGISTRY.get(finding.rule_id, {})
     level = meta.get("defaultConfiguration", {}).get("level", "").lower()
@@ -72,7 +72,7 @@ def get_finding_severity(finding: ASTFinding) -> str:
         return "LOW"
 
     conf = getattr(finding, "confidence", "HIGH") or "HIGH"
-    conf_upper = str(conf).upper()
+    conf_upper = str(conf).strip().upper()
     if conf_upper in SEVERITY_DEDUCTIONS:
         return conf_upper
     return "MEDIUM"
