@@ -212,7 +212,8 @@ def triangle(stmt: ast.For, span: range, names: dict[str, str]) -> tuple[str, in
         return None
     write = guard.body[0]
     if (len(write.targets) != 1 or not isinstance(write.targets[0], ast.Name)
-            or write.targets[0].id in {outer, inner, call.func.id} or not isinstance(write.value, ast.Constant)):
+            or write.targets[0].id in {outer, inner, call.func.id}
+            or not (isinstance(write.value, ast.Constant) or integer(write.value) is not None)):
         return None
     pair, bound = test.left, test.comparators[0]
     reversed_test = isinstance(bound, ast.BinOp)
