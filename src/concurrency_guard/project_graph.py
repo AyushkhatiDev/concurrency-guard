@@ -478,9 +478,12 @@ class ProjectSymbolGraph:
 
         hasher = hashlib.sha256()
         for dep in deps:
-            hasher.update(dep.as_posix().encode("utf-8"))
-            hasher.update(b"\0")
-            hasher.update(self.source_digests.get(dep, b""))
+            dep_bytes = dep.as_posix().encode("utf-8")
+            digest_bytes = self.source_digests.get(dep, b"")
+            hasher.update(len(dep_bytes).to_bytes(8, "big"))
+            hasher.update(dep_bytes)
+            hasher.update(len(digest_bytes).to_bytes(8, "big"))
+            hasher.update(digest_bytes)
         return hasher.hexdigest()
 
     def get_dependency_digest(self, file_path: Union[Path, str]) -> str:
