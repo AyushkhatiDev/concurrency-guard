@@ -387,6 +387,12 @@ def _ensure_module_lock(tree: cst.Module, asynchronous: bool) -> cst.Module:
 def _is_shared_mutation(statement: cst.SimpleStatementLine) -> bool:
     """Recognize assignments and built-in mutator calls suitable for lock wrapping."""
     for child in statement.body:
+        if (
+            isinstance(child, cst.AnnAssign)
+            and child.value is not None
+            and isinstance(child.target, (cst.Subscript, cst.Attribute))
+        ):
+            return True
         if isinstance(child, (cst.Assign, cst.AugAssign)):
             targets = child.targets if isinstance(child, cst.Assign) else (child.target,)
             for target in targets:
