@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 from pathlib import Path
@@ -102,7 +103,9 @@ class FileCache:
         return compute_cache_key(
             file_bytes=file_bytes,
             version=self.version,
-            flags={**self.flags, "path": str(filepath.absolute())} if filepath is not None else self.flags,
+            flags={**self.flags, "path": os.path.normpath(str(filepath.absolute()))}
+            if filepath is not None
+            else self.flags,
             rules_hash=self.rules_hash,
             dependency_digest=dependency_digest,
         )
