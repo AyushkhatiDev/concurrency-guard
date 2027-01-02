@@ -1792,7 +1792,10 @@ def baseline_create(
         root_dir=workspace_root,
         cguard_version=__version__,
     )
-    base_obj.save(output)
+    try:
+        base_obj.save(output)
+    except (OSError, ValueError) as err:
+        raise typer.BadParameter(str(err), param_hint="--output") from err
 
     console.print(
         Panel(
