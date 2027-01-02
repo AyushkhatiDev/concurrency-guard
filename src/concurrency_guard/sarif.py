@@ -744,8 +744,9 @@ def findings_to_sarif(
             result_obj["codeFlows"] = [{"threadFlows": [{"locations": locations}]}]
 
         # A SARIF fix requires concrete artifact edits. Keep textual advice as metadata.
-        if finding.suggested_fix_hint:
-            result_obj["properties"] = {"remediation": finding.suggested_fix_hint}
+        hint_text = (finding.suggested_fix_hint or "").strip()
+        if hint_text:
+            result_obj["properties"] = {"remediation": hint_text}
 
         results.append(result_obj)
 
