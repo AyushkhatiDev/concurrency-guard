@@ -560,7 +560,8 @@ class LanguageServer:
         text = params.get("text")
 
         if text is not None:
-            self._documents.update(uri, text)
+            if self._documents.update(uri, text) is None:
+                self._documents.open(uri, text, 0)
             self._publish_diagnostics(uri, text)
         else:
             doc = self._documents.get(uri)
