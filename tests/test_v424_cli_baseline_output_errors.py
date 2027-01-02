@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -17,4 +18,5 @@ def test_cli_baseline_reports_clean_error_when_output_is_directory(tmp_path: Pat
 
     res = CliRunner().invoke(app, ["baseline", "create", str(src), "--output", str(out_dir)])
     assert res.exit_code == 2
-    assert "--output" in res.output
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", res.output)
+    assert "--output" in plain
