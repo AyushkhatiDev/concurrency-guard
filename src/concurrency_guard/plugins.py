@@ -33,6 +33,8 @@ def load_plugins(root: Path, paths: list[str]) -> list[CGuardRulePlugin]:
     seen_paths: set[Path] = set()
     used_ids = set(RULE_REGISTRY)
     for relative in paths:
+        if not isinstance(relative, str) or not relative.strip():
+            raise PluginError(f"Failed to load rule plugin {relative!r}: plugin path must be a non-empty string")
         supplied = Path(relative)
         try:
             path = (root / supplied).resolve(strict=True)
