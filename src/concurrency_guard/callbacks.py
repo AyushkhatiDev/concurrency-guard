@@ -70,13 +70,23 @@ def invalid_callbacks(
             if offset == 0 and not expr.args and all(k.arg in {"callback", "context"} for k in expr.keywords):
                 named = next((kw.value for kw in expr.keywords if kw.arg == "callback"), None)
                 if named is not None:
+                    named_args: list[ast.expr] = []
+                    named_kws: list[ast.keyword] = []
+                    if (isinstance(named, ast.Call) and qualified(named.func, scope) == "functools.partial"
+                            and named.args and not isinstance(named.args[0], ast.Starred)
+                            and not any(isinstance(a, ast.Starred) for a in named.args[1:])
+                            and all(k.arg is not None for k in named.keywords)):
+                        named_args = list(named.args[1:])
+                        named_kws = list(named.keywords)
+                        named = named.args[0]
                     runner = qualified(named, scope)
-                    if runner in {"asyncio.run", "asyncio.Runner.instance.run",
-                                  "asyncio.loop.run_until_complete", "asyncio.loop.run_forever"}:
+                    if ((runner in {"asyncio.run", "asyncio.Runner.instance.run", "asyncio.loop.run_until_complete"}
+                         and len(named_args) == 1 and not named_kws)
+                            or (runner == "asyncio.loop.run_forever" and not named_args and not named_kws)):
                         yield expr, named, "This callback attempts to enter another event loop on the active loop thread."
                     elif isinstance(named, ast.Name) and named in definitions:
                         definition = definitions[named]
-                        if accepts_arguments(ast.Call(func=named, args=[], keywords=[]), definition):
+                        if accepts_arguments(ast.Call(func=named, args=named_args, keywords=named_kws), definition):
                             yield expr, definition, "An async callback returns a coroutine that the event loop will not await."
                 continue
             if offset is None or len(expr.args) <= offset or any(k.arg != "context" for k in expr.keywords):
