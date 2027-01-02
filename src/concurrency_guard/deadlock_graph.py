@@ -137,7 +137,7 @@ def project_deadlocks(
             head, _, tail = name.partition(".")
             dest, symbol = imports.get(head, (file, head))
             key = (dest, tail if symbol == "*" else symbol)
-            return key in known_locks or "lock" in name.lower()
+            return key in known_locks or "lock" in name.lower() or "mutex" in name.lower()
 
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
