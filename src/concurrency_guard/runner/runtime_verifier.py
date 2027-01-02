@@ -40,6 +40,9 @@ class HeadlessVerificationResult(TypedDict):
 
 def load_function(file_path: Path, function_name: str) -> tuple[ModuleType, Callable[..., Any]]:
     """Import ``function_name`` from a source file under an isolated module name."""
+    clean_name = function_name.strip()
+    if not clean_name:
+        raise ValueError("Function name must not be empty.")
     resolved = file_path.resolve()
     package_parts: list[str] = []
     cursor = resolved.parent
@@ -74,7 +77,7 @@ def load_function(file_path: Path, function_name: str) -> tuple[ModuleType, Call
     finally:
         if added_sys_path and cursor_str in sys.path:
             sys.path.remove(cursor_str)
-    target = getattr(module, function_name, None)
+    target = getattr(module, clean_name, None)
     if target is None or not callable(target):
         raise ValueError(f"Function '{function_name}' was not found in {file_path}.")
     return module, target
@@ -179,10 +182,13 @@ def verify_function(file_path: Path, function_name: str, workers: int = 20) -> H
     _, baseline_state = _select_state(baseline_module)
     baseline_args, baseline_kwargs = _synthesize_arguments(baseline_target, baseline_state)
     baseline_key, baseline_initial = _numeric_state(baseline_state)
-    if inspect.iscoroutinefunction(baseline_target):
-        asyncio.run(baseline_target(*baseline_args, **baseline_kwargs))
-    else:
-        baseline_target(*baseline_args, **baseline_kwargs)
+    try:
+        if inspect.iscoroutinefunction(baseline_target):
+            asyncio.run(baseline_target(*baseline_args, **baseline_kwargs))
+        else:
+            baseline_target(*baseline_args, **baseline_kwargs)
+    except Exception as exc:
+        raise ValueError(f"Baseline invocation for '{function_name}' failed: {exc}") from exc
     baseline_after = baseline_state.get(baseline_key, baseline_initial)
     single_delta = baseline_after - baseline_initial if type(baseline_after) is int else 0
 
