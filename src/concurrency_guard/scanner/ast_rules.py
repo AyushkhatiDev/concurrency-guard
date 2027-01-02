@@ -349,8 +349,13 @@ def _is_file_write(call: ast.Call) -> bool:
 
 
 def _literal_path(call: ast.Call) -> Optional[str]:
-    if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
-        return call.args[0].value
+    path_expr: Optional[ast.expr] = (
+        call.args[0]
+        if call.args
+        else next((kw.value for kw in call.keywords if kw.arg == "file"), None)
+    )
+    if isinstance(path_expr, ast.Constant) and isinstance(path_expr.value, str):
+        return path_expr.value
     return None
 
 
@@ -1169,6 +1174,15 @@ class ConcurrencyASTVisitor(ast.NodeVisitor):
                 value = statement.value
                 if isinstance(value, (ast.Attribute, ast.Subscript)):
                     rmw_reads[statement.targets[0].id] = (ast.unparse(value), getattr(statement, "lineno", 0))
+            elif (
+                isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.target, ast.Name)
+                and isinstance(statement.value, (ast.Attribute, ast.Subscript))
+            ):
+                rmw_reads[statement.target.id] = (
+                    ast.unparse(statement.value),
+                    getattr(statement, "lineno", 0),
+                )
             if isinstance(statement, ast.Assign):
                 for target in statement.targets:
                     target_name = _assignment_target_name(target)
