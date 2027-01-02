@@ -203,7 +203,7 @@ def repeats_fixed_writes(body: list[ast.stmt], names: dict[str, str], depth: int
         if isinstance(stmt, ast.Pass):
             continue
         if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-                and isinstance(stmt.value, ast.Constant)):
+                and (isinstance(stmt.value, ast.Constant) or integer(stmt.value) is not None)):
             continue
         if (isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name) and not stmt.orelse
                 and static_range(stmt.iter, names) is not None and (
