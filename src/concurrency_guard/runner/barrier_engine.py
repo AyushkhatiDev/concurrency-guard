@@ -326,7 +326,13 @@ def _find_sqlalchemy_model_for_field(
 
     engine: Any = getattr(module, "engine", None)
     session_factory: Any = getattr(
-        module, "async_session", getattr(module, "AsyncSessionLocal", None)
+        module,
+        "async_session",
+        getattr(
+            module,
+            "AsyncSessionLocal",
+            getattr(module, "SessionLocal", getattr(module, "session_factory", None)),
+        ),
     )
     if engine is None or session_factory is None:
         return None
